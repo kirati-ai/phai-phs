@@ -56,6 +56,11 @@ Rules of this repository:
   Studio "open source". Website copy never names other products to compare.
 - **Back the owner's vision.** Don't answer each idea with "but". Raise a risk once, briefly, only
   when it changes a decision in front of you.
+- **AI is a tool people choose, never pushed on them.** No Phai program has AI built in: no AI button, no model in
+  its installer, nothing running behind. Phai AI is a program of its own that people choose to install; it runs on
+  the machine, free, with no account and no monthly fee, never offers itself, and leaves nothing behind when removed.
+  Only when it is installed may a program add plain menu items (translate this page, summarise) that appear when
+  people ask. Every Phai program does all its work without AI.
 - Write down what you did, as the repository's HANDOFF does, so the next person or AI can carry on.
 - **Never copy `passwords.txt`** (test machines' passwords) into a commit, an image or a chat.
 
