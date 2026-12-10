@@ -1,0 +1,23 @@
+# เว็บไผ่ · Phai Serve
+
+Rust บนเว็บแบบที่ PHP ทำ: หนึ่งไฟล์เป็นหนึ่งหน้า เซิร์ฟเวอร์สร้าง HTML ส่งไป แก้ไฟล์แล้วรีเฟรชก็เห็นผล
+แต่ทุกหน้า compile เป็น Rust ก่อนขึ้นเว็บ ความผิดจึงเจอตั้งแต่ build และค่าที่แสดงถูก escape ให้เสมอ
+
+```html
+<?phs layout "main" ?>
+<h1>สวัสดี <?= user.name ?></h1>
+<ul>
+<?phs for p in products { ?>
+  <li><?= p.name ?> · <?= baht(p.price) ?></li>
+<?phs } ?>
+</ul>
+```
+
+หน้า (`shop.phg`) คู่กับโค้ดของมัน (`shop.rs`) เหมือนฟอร์ม `.phf` กับ `.rs` ของสตูดิโอไผ่ (Phai Studio):
+หน้าแสดงค่า โค้ดดึงข้อมูลและตอบ event
+
+- สเปก: [docs/phg.md](docs/phg.md)
+- มีใครทำแล้วบ้าง: [docs/research.md](docs/research.md)
+- ทำถึงไหน: [HANDOFF.md](HANDOFF.md)
+
+สถานะ: สเปกร่าง ยังไม่มีโค้ด (2026-12-10) · ใบอนุญาต MIT

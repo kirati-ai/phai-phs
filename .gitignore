@@ -1,0 +1,7 @@
+/target
+# Agents' worktrees and local tool settings
+/.claude/
+# Kept on this computer only
+CLAUDE.md
+# Test machines' passwords never go into git
+passwords.txt

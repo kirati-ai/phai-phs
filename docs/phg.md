@@ -1,0 +1,141 @@
+# หน้าเว็บไผ่ `.phg`: สเปก (ร่าง 2026-12-10)
+
+เว็บไผ่ (Phai Serve) ทำให้ Rust ทำงานบนเว็บแบบที่ PHP ทำ คือหนึ่งไฟล์เป็นหนึ่งหน้า เซิร์ฟเวอร์สร้าง HTML ส่งไป
+และแก้ไฟล์แล้วรีเฟรชก็เห็นผล ต่างจาก PHP ตรงที่ทุกหน้าถูก compile เป็น Rust ก่อนขึ้นเว็บ ความผิดจึงเจอตั้งแต่ build
+และทำงานเร็วกว่ามาก
+
+ที่มา: เจ้านาย 2026-12-10 ("ฉันอยากเอา rust ไปรันบนเว็บ เหมือน php") และสิ่งที่ตกลงกันวันนั้น:
+แท็กต้องบอกชัดว่าเป็นโค้ด ไม่ใช่ `{...}` ลอย ๆ ("มันจะต้องมี tag <?= หรือ <?phs"), ไม่มี echo/print,
+ฟังก์ชันเขียนใน `.rs` และหน้าจอแยกจากโค้ดเหมือนฟอร์ม `.phf` กับ `.rs` ของ Studio
+
+> ชื่อไฟล์: `.phs` มีอยู่แล้วใน Studio เป็นไฟล์คำแปลของฟอร์ม (`topbar.en.phs`, docs/phaiform.md) หน้าเว็บจึงใช้
+> `.phg` (Phai page) ส่วนแท็กยังเป็น `<?phs` ตามที่เจ้านายให้ไว้ (ถ้าจะให้ตรงกัน เปลี่ยนเป็น `<?phg` ได้ทั้งชุด)
+
+## 1. โครงของเว็บหนึ่งเว็บ
+
+```
+mysite/
+  Cargo.toml          [package.metadata.phai-serve]
+  mysite.phj          ไฟล์โปรเจกต์ของ Studio
+  pages/              ที่อยู่ของไฟล์คือที่อยู่ของหน้า
+    index.phg  index.rs            /
+    shop.phg   shop.rs             /shop
+    product/[id].phg  [id].rs      /product/42      req.param("id")
+    สินค้า.phg  สินค้า.rs            /สินค้า
+    api/stock.rs                   /api/stock       ไม่มี .phg: คืน Reply::json
+  parts/card.phg  card.rs          ส่วนที่ใช้ซ้ำ
+  layouts/main.phg                 โครงของทุกหน้า
+  public/                          css รูป ไฟล์ที่ส่งตรง
+  src/site.rs                      ฟังก์ชันที่ทุกหน้าเห็น
+```
+
+Studio เขียน `<หน้า>_page.rs` จาก `.phg` ตอน build (เหมือน `_ui.rs` ของฟอร์ม: ไม่แก้ในโค้ด)
+
+## 2. แท็ก (6 แท็ก)
+
+| แท็ก | ทำอะไร |
+|---|---|
+| `<?= expr ?>` | แสดงค่า escape เสมอ ตามที่ที่ค่าไปอยู่ (ข้อ 5) |
+| `<?raw expr ?>` | แสดง HTML ดิบ ค่าต้องเป็นชนิด `Html` เท่านั้น |
+| `<?phs ... ?>` | คำสั่ง (ข้อ 3) |
+| `<?part "card" expr ?>` | ใส่ `parts/card.phg` โดยส่งค่าให้ |
+| `<?# ... ?>` | หมายเหตุ ไม่ถูกส่งไปเบราว์เซอร์ |
+| `<?debug expr ?>` | แสดงค่าเฉพาะตอนรันจาก Studio; Publish ไม่ผ่านถ้ายังเหลืออยู่ |
+| `<?slot ?>` | ใน layout เท่านั้น: ที่ที่เนื้อหาของหน้าลง |
+
+ข้อความนอกแท็กถูกส่งไปตามที่เขียน ไม่มี echo และ print: `<?=` คือทางเดียวที่แสดงค่า
+
+## 3. คำสั่งใน `<?phs ?>`
+
+เขียนแบบ Rust มีปีกกาเปิดปิด:
+
+```html
+<?phs layout "main" ?>
+<?phs let title = t("ร้านค้า"); ?>
+
+<?phs for p in products { ?> ... <?phs } ?>
+<?phs for (i, p) in products.iter().enumerate() { ?> ... <?phs } ?>
+
+<?phs if user.is_admin() { ?> ... <?phs } else if x { ?> ... <?phs } else { ?> ... <?phs } ?>
+<?phs if let Some(c) = cart { ?> ... <?phs } ?>
+
+<?phs match order.status { ?>
+  <?phs Status::Paid => { ?>จ่ายแล้ว<?phs } ?>
+  <?phs _ => { ?>รอจ่าย<?phs } ?>
+<?phs } ?>
+```
+
+ไม่มีใน `.phg`: `fn`, `mut`, การเปลี่ยนค่า, `?`, `unsafe`, `loop`/`while`, macro (ยกเว้น `t!`), echo/print
+และการใช้ `Db` (Studio ไม่ให้ build ผ่าน)
+
+## 4. นิพจน์
+
+ของ Rust: ฟิลด์ `p.name`, เมธอด `p.on_sale()`, ฟังก์ชัน `baht(x)`, ตัวดำเนินการ, ค่าคงที่, index `rows[0]`, `&`
+
+มองเห็น: ฟิลด์ของ struct ที่ `load()` คืน, ฟังก์ชันใน `.rs` ของหน้า, ใน `src/site.rs`, และของที่มีมาให้
+(`req`, `t`, `thai_date`, `baht`, เลขไทย)
+
+## 5. escape ตามที่ที่ค่าไปอยู่
+
+| ที่ | `<?=` ทำอะไร |
+|---|---|
+| ข้อความ | `& < > " '` เป็น entity |
+| ค่าของ attribute | เหมือนข้อความ; attribute ไม่มีเครื่องหมายคำพูดไม่ยอม build |
+| `href` `src` `action` `formaction` | เหมือนข้อความ และไม่ยอม `javascript:` `data:` `vbscript:` (ตอบเป็น `#`) |
+| `on...="..."` | ไม่ยอม build |
+| ใน `<script>` | เป็น JSON (`<` เป็น `<` กัน `</script>`) |
+| ใน `<style>` | ไม่ยอม build |
+| ชื่อแท็กหรือชื่อ attribute | ไม่ยอม build |
+
+`Html` มาได้จาก `Html::trusted(...)` ใน `.rs` เท่านั้น (ตั้งใจ และค้นเจอง่าย) หรือจากส่วนที่ `.phg` สร้าง
+
+## 6. `.rs` ของหน้า
+
+```rust
+pub struct Page { pub user: User, pub products: Vec<Product> }
+
+pub fn load(req: &Request, db: &Db) -> Result<Page> { ... }
+
+// <form method="post" action="?buy">
+pub fn post_buy(req: &Request, db: &Db, f: BuyForm) -> Result<Reply> {
+    ...
+    Ok(Reply::redirect("/cart"))
+}
+```
+
+- ทุก `<form method="post">` ได้ token กัน CSRF ใส่ให้และตรวจให้
+- `BuyForm` แปลงชนิดให้; กรอกผิดชนิดกลับมาหน้าเดิมพร้อมบอกช่องที่ผิด
+- `Reply::html`, `json`, `file`, `csv`, `redirect`, `not_found`, `status`
+
+## 7. layout และ part
+
+```html
+<!-- layouts/main.phg -->
+<!DOCTYPE html>
+<html lang="th"><head><title><?= title ?> · ร้านไผ่</title></head>
+<body><nav>...</nav><?slot ?><footer>...</footer></body></html>
+```
+
+part รับค่าเป็น struct ของตัวเอง ประกาศใน `parts/card.rs`
+
+## 8. "ถ้า..." ที่สเปกนี้ต้องรับ
+
+- บรรทัดที่มีแต่ `<?phs ... ?>`: ตัดทั้งบรรทัด HTML ที่ได้ไม่มีบรรทัดว่างเกลื่อน
+- `>` `=>` `->` ในโค้ด: อ่านจนเจอ `?>` จึงไม่หลุด; `?>` ในข้อความของโค้ดเขียน `"?\x3e"`
+- ปีกกาไม่ครบคู่ หรือแท็ก HTML เปิดใน `if` ปิดนอก `if`: บอกไฟล์และบรรทัดใน `.phg`
+- error ของ compiler ชี้กลับมาบรรทัดใน `.phg` / `.rs` ที่คนเขียน ไม่ใช่ไฟล์ที่ Studio เขียน
+- หน้า 10,000 แถว: ส่งออกทีละส่วน ไม่สร้างทั้งหน้าในหน่วยความจำก่อน
+- ฟังก์ชันที่ `.phg` เรียก panic: หน้านั้นตอบ 500 หน้าอื่นทำงานต่อ; รันจาก Studio บอกฟังก์ชันและบรรทัด
+- ลูปที่เรียก SQL ทีละแถว: ทำไม่ได้ เพราะ `.phg` ไม่เห็น `Db`
+- URL ภาษาไทย, `%E0%B8...`, `../`, `//`, `\`: ถอดรหัสครั้งเดียว และไม่ออกนอก `pages/` `public/`
+- ชื่อไฟล์ซ้ำที่ต่างแค่ตัวใหญ่เล็ก (Windows ไม่แยก Linux แยก): Studio เตือนตอน build
+- `[id].phg` กับ `new.phg` ในโฟลเดอร์เดียวกัน: ชื่อตรงชนะเสมอ
+
+## 9. ระยะ
+
+| ระยะ | อะไร |
+|---|---|
+| ร1 | เซิร์ฟเวอร์ HTTP/1.1 ของเราเอง (ยกจาก `phai_data::server` ใน Studio), แปลง `.phg` เป็น Rust, หน้าตามไฟล์, layout, part, escape ข้อ 5, Studio: โปรเจกต์ "เว็บไซต์ไผ่" Run แล้วรีเฟรชเอง |
+| ร2 | ฟอร์ม `.phf` บนเซิร์ฟเวอร์: ส่งเป็น HTML ใช้ CSS ของธีม event กลับมาที่ `.rs` เดิม |
+| ร3 | session, login, CSRF, อัปโหลด, phai-sql ในโปรแกรมเดียว, Publish ขึ้น Phai Server เป็น service |
+| ร4 | หลายเว็บบนเซิร์ฟเวอร์เดียว แต่ละเว็บเป็น WASM ที่วางแล้วใช้ได้เลย ตัวรัน WASM เขียนจากสเปกเอง |
