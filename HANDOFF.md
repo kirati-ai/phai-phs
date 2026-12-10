@@ -23,7 +23,8 @@
 ## 2026-12-10 (ต่อ): ชื่อ PHS (Phai Studio's session)
 
 เจ้านาย: "รับ PHS" และ "ชื่อ ภาษาไทย ฉันขอ เป็น ภาษาไผ่ โดย รัส"
-- ชื่อ: **ภาษาไผ่ · PHS (Phai Hypertext Server)** คำโปรย "ภาษาไผ่ โดย รัส"
+- ชื่อ: **ภาษาไผ่ · PHS (Phai Hypertext Server)** คำโปรย "ภาษาไผ่ โดย รัสต์"
 - โฟลเดอร์ phai-serve → **phai-phs**, crate `phai-serve` → `phs`, `.phj` → `phai-phs.phj`, สเปก docs/phg.md → **docs/phs.md**, ไฟล์หน้า `.phg` → **`.phs`**
 - ไฟล์คำแปลของฟอร์มใน Studio (`x.en.phs`) จะย้ายไป `.pht` ใน ร1.6 (blueprint ร-ข) ยังไม่ได้ย้าย
 - แก้ Phai.phw, ตาราง garden ใน D:\Project.Rust\CLAUDE.md และตารางชื่อ (CLAUDE.md, phai-names.md)
+- คำโปรยเป็น **"ภาษาไผ่ โดย รัสต์"** (Rust ทับศัพท์ตามหลัก -st = -สต์ แบบ โพสต์ ลิสต์; เจ้านาย: "อนุมัติ")
