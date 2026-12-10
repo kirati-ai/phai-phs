@@ -3,6 +3,7 @@
 เว็บไผ่ (Phai Serve), part of the Phai family by Monrak Net: Rust on the web the way PHP is,
 one file a page, the server makes the HTML, change a file and reload. Read this first, then:
 
+1. **docs/blueprint.md** (Thai): the plan, stage by stage (ร1-ร4), and what waits for the owner.
 1. **docs/phg.md** (Thai): the page language `.phg` (tags `<?= ?>`, `<?phs ?>`...), the spec everything is built from.
 2. **docs/research.md** (Thai): who has done parts of this already, and what we take as ideas (never code).
 3. **HANDOFF.md**, its last section: where the work stands and what comes next.

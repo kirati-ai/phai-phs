@@ -9,7 +9,7 @@
 - ไม่มี echo/print; `<?=` แสดงค่าทางเดียว
 - ฟังก์ชันเขียนใน `.rs` (ของหน้า, `src/site.rs`) `.phg` เรียกใช้ได้ ประกาศเองไม่ได้
 
-มีแล้ว: `docs/phg.md` (สเปกร่าง), `docs/research.md` (ผลค้น), crate `phai-serve` ว่าง (build --offline ได้),
+มีแล้ว: `docs/blueprint.md` (แผนทั้งหมด ร1-ร4, ข้อที่รอเจ้านาย ร-ก ถึง ร-จ), `docs/phg.md` (สเปกร่าง), `docs/research.md` (ผลค้น), crate `phai-serve` ว่าง (build --offline ได้),
 `phai-serve.phj`, อยู่ใน `D:\Project.Rust\Phai.phw` และตาราง garden ของ D:\Project.Rust\CLAUDE.md
 (ตาราง garden ใน AGENTS.md ของ repository อื่นยังไม่มีแถวนี้: แต่ละ session เพิ่มเองเมื่อแก้ไฟล์นั้น)
 

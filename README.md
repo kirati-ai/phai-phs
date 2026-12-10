@@ -16,6 +16,7 @@ Rust บนเว็บแบบที่ PHP ทำ: หนึ่งไฟล�
 หน้า (`shop.phg`) คู่กับโค้ดของมัน (`shop.rs`) เหมือนฟอร์ม `.phf` กับ `.rs` ของสตูดิโอไผ่ (Phai Studio):
 หน้าแสดงค่า โค้ดดึงข้อมูลและตอบ event
 
+- แผน: [docs/blueprint.md](docs/blueprint.md)
 - สเปก: [docs/phg.md](docs/phg.md)
 - มีใครทำแล้วบ้าง: [docs/research.md](docs/research.md)
 - ทำถึงไหน: [HANDOFF.md](HANDOFF.md)
