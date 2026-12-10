@@ -62,3 +62,42 @@ subsecond (ของ Dioxus) เปลี่ยนฟังก์ชันที
 - nextrs: https://docs.rs/crate/nextrs/0.3.4
 - Densha: https://docs.rs/crate/densha/0.1.0 ; Ruxt: https://github.com/duncanlutz/ruxt
 - subsecond: https://docs.rs/subsecond/
+
+## รีวิวรายเจ้าบน GitHub (2026-12-10): หยุดไหม ทำไม เอามาทำต่อคุ้มไหม
+
+ดูจาก GitHub API และ crates.io (ดาว, push ล่าสุด, ผู้ทำ, issue, ใบอนุญาต, README) ไม่ได้ clone ไม่ได้ดาวน์โหลด
+"ทำไมหยุด" ที่ไม่มีใครเขียนบอกไว้ เป็นการอ่านจากร่องรอย (ทำคนเดียว, commit สุดท้าย, roadmap ค้าง)
+
+| เจ้า | สถานะ | ทำไมหยุด / เป็นอย่างไร | ใบอนุญาต | เอามาต่อ |
+|---|---|---|---|---|
+| sailfish `<% %>` | **ไม่หยุด** 1,000 ดาว, push 2026-12-05 | คนเขียนเดิม (Kogia-sima, 409 commit) หยุดปี 2023 คนอื่นรับช่วงต่อ; README ยังบอก "ยังไม่นิ่ง"; issue ค้างตั้งแต่ 2023 (whitespace, cache ไม่โหลดใหม่เมื่อแก้ไฟล์) | MIT | 20% |
+| ructe `@` | ช้าลง push 2026-06 | คนเดียวดูแล 10 ปี ยังรับแก้เล็กน้อย | MIT/Apache | 15% |
+| askama Jinja | **ไม่หยุด** ใช้กันมาก (6.8 ล้านดาวน์โหลด) | ย้ายบ้านไป askama-rs ปี 2025 | Apache | 15% (ความคิด) |
+| maud, markup.rs | ไม่หยุด | HTML เขียนใน macro ของ Rust | Apache | 0% ขัดหลักหน้าจอแยกจากโค้ด |
+| hust `<%= %>` | **หยุด** 2024-01-18 วันเดียว | ชิ้นหนึ่งของ "tracks" (Rails ของ Rust) ที่ทำ 4 วันแล้วเลิกทั้งชุด 0 ดาว | MIT | 5% |
+| Cogs `{...}` | **หยุด** 2024-12 | ทำเดือนเดียว roadmap ค้างที่ "Full axum integration"; 3 ดาว | **ไม่มีใบอนุญาต** ใช้โค้ดไม่ได้ตามกฎหมาย | 0% |
+| ruxt | **หยุด** 2024-05 | คนเดียว บอกเองว่า "ยังไม่พร้อมใช้จริง" บน Actix + HTMX | MIT | 5% |
+| rejoice | ซาลง 2026-02, คนเดียว 47 commit | ต้องลง Bun, Tailwind, SolidJS, Maud, sqlx; หน้าเป็น `.rs` ไม่ใช่ HTML | MIT | 5-10% (หน้าตามไฟล์, layout) |
+| densha | หยุด 2025-09, 0 ดาว | เอกสารเป็น roadmap | ไม่ชัด | 0% |
+| nextrs | ยังทำ 2026-11, 10 ดาว | axum + askama ทำคนเดียว | Apache | 10% |
+| rshtml `@` | ยังทำ 2026-11, คนเดียว 531 commit | ไวยากรณ์ `@` | MIT | 10% |
+| Topcoat | **ไม่หยุด** 7,500 ดาว tokio-rs | เฟรมเวิร์กใหญ่ หน้าเขียนด้วย macro `view!` แบบ React | MIT | 5% |
+| Tuono | ไม่หยุด | หน้าเป็น React ต้องมี Node | MIT | 0% |
+
+**ภาพรวม:** ตัวเล็กที่หยุด (hust, Cogs, ruxt, densha) เป็นงานคนเดียวช่วงสั้น ๆ เลิกก่อนถึงส่วนยาก คือ
+"แก้แล้วเห็นผลทันที" ของภาษาที่ต้อง compile และการต่อกับเซิร์ฟเวอร์ ตัวที่รอดเป็นแค่ template (sailfish, askama, ructe)
+หรือเป็นเฟรมเวิร์กใหญ่ที่หน้าไม่ใช่ HTML (Topcoat, Tuono) ยังไม่มีตัวไหนมีเครื่องมือออกแบบรอบตัวแบบที่ Studio มี
+
+**ข้อเสนอ:** ไม่ fork ใคร เขียนเองตาม docs/phg.md เพราะ
+- ตัวที่หยุดเล็กเกินจะเอามาต่อ (โค้ดของ hust ทั้งหมดเป็นงานวันเดียว) และ Cogs ไม่มีใบอนุญาต
+- ตัวที่ยังเดินมีเจ้าของอยู่แล้ว fork ไปก็ต้องวิ่งตามเขา และทุกตัวใช้ crate นอก (syn, quote, tokio, axum) ซึ่งขัดกับ `--offline` และหลักเอนจินของเราเอง
+- ส่วนที่ยากจริงของเรา (escape ตามที่ที่ค่าไปอยู่, `.phg` ไม่เห็นฐานข้อมูล, Studio, เซิร์ฟเวอร์ของเราเอง) ไม่มีใครทำ
+
+**บทเรียนจาก issue ของเขา ใส่ใน "ถ้า..." ของเราแล้ว:**
+- sailfish 2026-12-07 "include! เดินออกนอกโฟลเดอร์ได้ด้วย path เต็ม": `<?part` ของเรารับแค่ชื่อใน `parts/` (phg.md ข้อ 8)
+- sailfish 2023 "แก้ไฟล์แล้วหน้าไม่เปลี่ยน": Studio ดูไฟล์แล้ว build ใหม่เสมอ
+- sailfish 2023 "ขอควบคุมช่องว่าง": บรรทัดที่มีแต่ `<?phs ?>` ถูกตัดทั้งบรรทัดตั้งแต่แรก
+
+ที่มาเพิ่ม: https://github.com/rust-sailfish/sailfish , https://github.com/askama-rs/askama , https://github.com/kiahjh/rejoice ,
+https://github.com/rshtml/rshtml , https://github.com/drewhirschi/nextrs , https://github.com/duncanlutz/ruxt.rs ,
+https://github.com/tokio-rs/topcoat , https://github.com/tuono-labs/tuono , https://github.com/lambda-fairy/maud
