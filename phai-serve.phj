@@ -1,5 +1,0 @@
-# Phai Studio project: double-click to open it in Phai Studio (docs/phaiproject.md in phai-studio).
-name = "เว็บไผ่ · Phai Serve"
-about = "Rust บนเว็บแบบ PHP: หน้าละไฟล์ .phg แท็ก <?= ?> <?phs ?> compile เป็น Rust (ร่าง 2026-12-10)"
-cargo = "Cargo.toml"
-open = "crates/phai-serve/src/lib.rs"

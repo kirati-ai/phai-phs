@@ -1,8 +1,8 @@
-# เว็บไผ่ (Phai Serve): Rust on the web as PHP; pages .phg (docs/phg.md).
+# ภาษาไผ่ · PHS (Phai Hypertext Server): Rust on the web as PHP; pages .phs (docs/phs.md).
 # One workspace; every crate in crates/. No outside crates: it builds --offline.
 [workspace]
 resolver = "2"
-members = ["crates/phai-serve"]
+members = ["crates/phs"]
 
 [workspace.package]
 version = "0.1.0"

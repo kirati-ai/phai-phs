@@ -1,0 +1,5 @@
+# Phai Studio project: double-click to open it in Phai Studio (docs/phaiproject.md in phai-studio).
+name = "ภาษาไผ่ · PHS"
+about = "Rust บนเว็บแบบ PHP: หน้าละไฟล์ .phs แท็ก <?= ?> <?phs ?> compile เป็น Rust (ร่าง 2026-12-10)"
+cargo = "Cargo.toml"
+open = "crates/phs/src/lib.rs"

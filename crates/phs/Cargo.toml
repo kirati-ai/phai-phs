@@ -1,0 +1,10 @@
+[package]
+name = "phs"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "ภาษาไผ่ · PHS: pages written as HTML with <?= ?> and <?phs ?>, compiled to Rust, served by Phai's own HTTP server"
+
+[dependencies]

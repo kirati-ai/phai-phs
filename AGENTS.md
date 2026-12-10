@@ -1,17 +1,17 @@
 # Instructions for AI assistants (any assistant, not only Claude)
 
-เว็บไผ่ (Phai Serve), part of the Phai family by Monrak Net: Rust on the web the way PHP is,
+ภาษาไผ่ · PHS (Phai Hypertext Server), part of the Phai family by Monrak Net: Rust on the web the way PHP is,
 one file a page, the server makes the HTML, change a file and reload. Read this first, then:
 
 1. **docs/blueprint.md** (Thai): the plan, stage by stage (ร1-ร4), and what waits for the owner.
-2. **docs/phg.md** (Thai): the page language `.phg` (tags `<?= ?>`, `<?phs ?>`...), the spec everything is built from.
+2. **docs/phs.md** (Thai): the page language: pages `.phs` (tags `<?= ?>`, `<?phs ?>`...), the spec everything is built from.
 3. **docs/research.md** (Thai): who has done parts of this already, and what we take as ideas (never code).
 4. **HANDOFF.md**, its last section: where the work stands and what comes next.
 
 Rules of this repository:
-- No outside crates: it builds `--offline`. The HTTP server is Phai's own, lifted from Phai Studio's
-  `phai_data::server`, not tokio, hyper or axum.
-- Pages are made through Phai Studio (a "เว็บไซต์ไผ่" project); Studio writes `<page>_page.rs` from `.phg`,
+- No outside crates: it builds `--offline`. The HTTP server is Phai's own, phai-os's `phai-http`
+  (RFC 9110/9112; docs/blueprint.md ร-ค), not tokio, hyper or axum.
+- Pages are made through Phai Studio (a "เว็บไซต์ไผ่" project); Studio writes `<page>_page.rs` from `.phs`,
   never edited in code, as `_ui.rs` from `.phf`.
 
 ## The owner
@@ -78,7 +78,7 @@ includes AI: Phai AI is to be a local AI, so the work never depends on any one A
 | D:\Project.Rust\phai-studio | **Phai Studio**: design programs in Rust (phai-ui, phai-form, phai-data, phai-editor...) |
 | D:\Project.Rust\phai-office | **Phai Office**: documents, spreadsheets, presentations and PDF, from the specifications (local only) |
 | D:\Project.Rust\phai-saphan | **สะพานไผ่ (Saphan Phai)**: runs Windows programs on Phai OS, Rust from Microsoft's documentation (local only) |
-| D:\Project.Rust\phai-serve | **เว็บไผ่ (Phai Serve)**: Rust on the web as PHP, pages `.phg` made through Studio (local only) |
+| D:\Project.Rust\phai-phs | **ภาษาไผ่ · PHS (Phai Hypertext Server)**: Rust on the web as PHP, pages `.phs` made through Studio (local only) |
 | D:\Project.Rust\phai-suite | **Phai Suite**: a server plus all Phai programs, installed in one go |
 | Phai ERP (phai-erp.monrak.net) | Thai ERP on the web (PHP), MIT |
 
