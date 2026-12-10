@@ -17,6 +17,7 @@ Rust บนเว็บแบบที่ PHP ทำ: หนึ่งไฟล�
 หน้าแสดงค่า โค้ดดึงข้อมูลและตอบ event
 
 - แผน: [docs/blueprint.md](docs/blueprint.md)
+- ชุดไผ่ทั้งชุด (PWA + PHS + phai-sql + Studio): `D:\Project.Rust\phai-stack.md`
 - สเปก: [docs/phs.md](docs/phs.md)
 - มีใครทำแล้วบ้าง: [docs/research.md](docs/research.md)
 - ทำถึงไหน: [HANDOFF.md](HANDOFF.md)
