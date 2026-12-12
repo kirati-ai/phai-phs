@@ -164,6 +164,29 @@ commit ทีละขั้น ทุกขั้นมีเทสต์ (ร�
 
 ต่อไป: ป1 ข้อสุดท้าย (เชื่อ `X-Forwarded-Proto` เฉพาะจาก proxy ที่ตั้งไว้) แล้ว ป2 fuzz
 
+## 2026-12-12 (ต่อ): ป1ช ถึง ป7, GitHub, logo (phai-phs's session)
+
+เจ้านาย: "และทำตาม ป อื่นๆ ไปเรื่อยๆ ให้จบ", "และผูก github ที่นี่ และ ยังมี icon ที่ gemini ออกแบบมาให้ด้วย"
+
+- `d348ba4` ป1ช `X-Forwarded-Proto` เชื่อเฉพาะจาก proxy ที่ตั้งไว้ (`trust_proxy`), FastCGI ใช้ param `HTTPS` เท่านั้น
+- `1e63c1f` logo ของเจ้านายจาก Gemini ใน `docs/brand/logo/` (3D, 2D, ขาวดำ; SVG ตรวจแล้วไม่มี script/ลิงก์) README แสดง 2D;
+  `phs-logos.zip` ที่เจ้านายวางไว้ยังอยู่ที่รากและไม่ได้ commit
+- remote `origin` = https://github.com/kirati-ai/phai-phs.git (private, ว่าง) **ยังไม่ push**
+- `cda6c1b` ป2 `apps/phs-fuzz` + ชุดโจมตี; แก้ชื่อ header/framing จากหน้า และ open redirect `/\t/evil`
+- `c332d9f` ป4 ลงนาม `.phsa`; `ef57a90` ป3 กำแพง (+ 503 ตอนคิวเต็มไม่หายเป็น reset);
+  `e5435e3` ป5 + log การปฏิเสธ; `52bd444` `phs serve status`, `phs firewall`; `05e4741` ป7 SECURITY.md, docs/release.md
+- เทสต์บน Windows: phs 36 + เซิร์ฟเวอร์ 18, phs-cli 14 + serve 1 (รวมรุ่นที่ลงนาม/ไม่ลงนาม/ถูกแก้), phs-compile 37, phs-fuzz 5 ผ่านทั้งหมด;
+  บน Alpine-Phai: กำแพง 1 + lib 32 ผ่าน (เปิด VM เองแล้วปิดแล้ว)
+
+**ขอ phai-os (ไม่ได้แก้ที่นั่น: ไม่ใช่ repository ของเรา):**
+- phai-box: rlimit (หน่วยความจำ, จำนวน process) ให้กำแพงของเว็บใช้
+- phai-http: ตรวจชื่อ header ตอนเขียนคำตอบ (วันนี้ตรวจแค่ค่า; PHS กรองเองแล้วใน `out::clean_fields`) และ keep-alive
+
+**รอเจ้านาย:** push ขึ้น GitHub; เวลาที่สัญญาใน SECURITY.md; เปิด private vulnerability reporting; บล็อกอัตโนมัติเปิดเป็นค่าเริ่มต้นไหม;
+ไม่มีกุญแจแล้วยังรับ `.phsa` ที่ไม่ลงนาม (ข้อเสนอวันนี้) หรือให้เข้มเสมอ
+
+ต่อไป: fuzz 2 ชั่วโมงต่อตัวตอนเครื่องว่าง, ล1ก/ล1ข (phai-data), อ1/อ2
+
 ## เริ่มตรงนี้ หลังโควตา 5 ชั่วโมง reset (เจ้านาย 2026-12-12: "จดไว้ใน handoff เริ่มเขียนทีละขั้น หลัง reset")
 
 แผนครบใน docs/blueprint.md แล้ว (3.2 ทุก OS, 3.3 ทุกอย่างที่ PHP มี, 3.4 ครอบครัวก่อน, 3.5 ชื่อ/logo/รุ่น/กฎหมาย, 6.1 ความปลอดภัย)
