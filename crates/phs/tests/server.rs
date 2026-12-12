@@ -18,7 +18,11 @@ static ROUTES: &[Route] = &[
     Route { segs: &[Seg::Lit("me")], file: "pages/me.phs", open: false },
     Route { segs: &[Seg::Lit("logout")], file: "pages/logout.phs", open: false },
     Route { segs: &[Seg::Lit("hook")], file: "pages/api/hook.rs", open: true },
+    Route { segs: &[Seg::Lit("hold")], file: "pages/hold.phs", open: false },
 ];
+
+/// `/hold` waits while this is set: a page as busy as a test needs, without guessing a time.
+static HOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 phs::form! {
     struct Buy { qty: u32 }
@@ -83,6 +87,12 @@ fn call(i: usize, req: &mut Request, _db: &(), ans: &mut Answer) -> Result<()> {
             ans.reply(Reply::redirect("/me"))
         }
         11 => ans.reply(Reply::text("hook ok")),
+        12 => {
+            while HOLD.load(std::sync::atomic::Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            ans.page(200, |out| out.text("held"))
+        }
         _ => Err(phs::not_found()),
     }
 }
@@ -179,7 +189,8 @@ fn a_full_queue_answers_503_at_once() {
     let (s, a) = start(Config { threads: 1, queue: 1, page_limit: Duration::from_secs(30), ..Config::default() });
     let a1 = a.clone();
     let a2 = a.clone();
-    let busy = std::thread::spawn(move || phai_http::get(&a1, "/slow?ms=1500").map(|r| r.status));
+    HOLD.store(true, std::sync::atomic::Ordering::SeqCst);
+    let busy = std::thread::spawn(move || phai_http::get(&a1, "/hold").map(|r| r.status));
     let until = |what: &dyn Fn() -> bool| {
         let t = Instant::now();
         while !what() {
@@ -188,12 +199,13 @@ fn a_full_queue_answers_503_at_once() {
         }
     };
     until(&|| s.busy.load(std::sync::atomic::Ordering::SeqCst) == 1);
-    let queued = std::thread::spawn(move || phai_http::get(&a2, "/slow?ms=10").map(|r| r.status));
+    let queued = std::thread::spawn(move || phai_http::get(&a2, "/hold").map(|r| r.status));
     until(&|| s.waiting.load(std::sync::atomic::Ordering::SeqCst) == 1);
     let t = Instant::now();
     let r = phai_http::get(&a, "/").unwrap();
     assert_eq!(r.status, 503);
     assert!(t.elapsed() < Duration::from_millis(500));
+    HOLD.store(false, std::sync::atomic::Ordering::SeqCst);
     assert_eq!(busy.join().unwrap().unwrap(), 200);
     assert_eq!(queued.join().unwrap().unwrap(), 200);
     s.stop();
@@ -229,6 +241,11 @@ fn many_requests_one_after_another_keep_nothing() {
         .collect();
     for w in workers {
         w.join().unwrap();
+    }
+    // a request is counted after its answer went out: wait for the last few to be counted
+    let w = Instant::now();
+    while s.served.load(std::sync::atomic::Ordering::SeqCst) < 2000 && w.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(5));
     }
     let n = s.served.load(std::sync::atomic::Ordering::SeqCst);
     assert!(n >= 2000, "{n}");
