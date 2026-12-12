@@ -1,0 +1,389 @@
+//! Step 3b: a page's pieces checked together: the Rust of every tag, the blocks `{ }` the
+//! statements open and close, and the HTML around every value. What comes out is a list of
+//! [`Node`]s that only needs writing out as Rust ([`crate::gen`]).
+
+use crate::html::{Place, Tokenizer};
+use crate::rust::{self, Kind, Tok, Token};
+use crate::tags::{self, Code, Piece};
+use crate::{Error, Pos, Result};
+
+/// Where a value goes, once checked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum At {
+    Text,
+    Attr,
+    Url,
+    Script,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Node {
+    Text(String),
+    Value { code: Code, at: At },
+    Raw(Code),
+    Debug { code: Code, at: At },
+    Stmt(Code),
+    Part { name: String, arg: Option<Code>, pos: Pos },
+    Slot(Pos),
+}
+
+/// What kind of file a page is: a layout holds one `<?slot ?>`, a page or part none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileKind {
+    Page,
+    Part,
+    Layout,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Page {
+    pub nodes: Vec<Node>,
+    /// `<?phs layout "main" ?>`, and where.
+    pub layout: Option<(String, Pos)>,
+    /// How many of the first nodes are `let` statements that come before any text: with a layout
+    /// they run first, so the layout sees them (`<?= title ?>` in the layout's `<title>`).
+    pub lets_first: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BlockKind {
+    If,
+    For,
+    Match,
+    Arm,
+    Other,
+}
+
+struct Block {
+    kind: BlockKind,
+    pos: Pos,
+    mark: crate::html::Mark,
+    floor: usize,
+}
+
+/// Checks a page and gives its nodes. `file` names it in errors.
+pub fn parse(src: &str, kind: FileKind) -> Result<Page> {
+    let items = tags::read(src)?;
+    let mut html = Tokenizer::new();
+    let mut nodes = Vec::new();
+    let mut layout = None;
+    let mut lets_first = 0;
+    let mut only_lets_so_far = true;
+    let mut blocks: Vec<Block> = Vec::new();
+    let mut slots = 0;
+    for item in items {
+        let in_match = blocks.last().is_some_and(|b| b.kind == BlockKind::Match);
+        match item.piece {
+            Piece::Text(t) => {
+                if in_match {
+                    if t.trim().is_empty() {
+                        continue;
+                    }
+                    return Err(Error::new(item.pos, "มีข้อความระหว่างแขนของ match: ใส่ไว้ในแขน { }", "text between the arms of a match: put it inside an arm { }"));
+                }
+                if !t.trim().is_empty() {
+                    only_lets_so_far = false;
+                }
+                html.feed(&t, item.pos);
+                nodes.push(Node::Text(t));
+            }
+            Piece::Echo(code) => {
+                no_arms(in_match, item.pos)?;
+                only_lets_so_far = false;
+                let at = value_place(&code, &mut html, item.pos)?;
+                nodes.push(Node::Value { code, at });
+            }
+            Piece::Debug(code) => {
+                no_arms(in_match, item.pos)?;
+                only_lets_so_far = false;
+                let at = value_place(&code, &mut html, item.pos)?;
+                nodes.push(Node::Debug { code, at });
+            }
+            Piece::Raw(code) => {
+                let tokens = rust::lex(&code)?;
+                rust::check(&tokens, Kind::Expr)?;
+                no_arms(in_match, item.pos)?;
+                only_lets_so_far = false;
+                need_text(&mut html, item.pos, "<?raw ?>")?;
+                nodes.push(Node::Raw(code));
+            }
+            Piece::Part { name, arg } => {
+                if let Some(a) = &arg {
+                    let tokens = rust::lex(a)?;
+                    rust::check(&tokens, Kind::Expr)?;
+                }
+                no_arms(in_match, item.pos)?;
+                only_lets_so_far = false;
+                need_text(&mut html, item.pos, "<?part ?>")?;
+                nodes.push(Node::Part { name, arg, pos: item.pos });
+            }
+            Piece::Slot => {
+                if kind != FileKind::Layout {
+                    return Err(Error::new(item.pos, "<?slot ?> มีได้ใน layouts/ เท่านั้น", "<?slot ?> belongs in layouts/ only"));
+                }
+                if !blocks.is_empty() {
+                    return Err(Error::new(item.pos, "<?slot ?> อยู่ใน { } ไม่ได้: หน้าลงที่เดียวครั้งเดียว", "<?slot ?> cannot be inside { }: the page goes in once, in one place"));
+                }
+                need_text(&mut html, item.pos, "<?slot ?>")?;
+                slots += 1;
+                if slots > 1 {
+                    return Err(Error::new(item.pos, "layout มี <?slot ?> ได้ตัวเดียว", "a layout has one <?slot ?>"));
+                }
+                nodes.push(Node::Slot(item.pos));
+            }
+            Piece::Comment => {}
+            Piece::Stmt(code) => {
+                let tokens = rust::lex(&code)?;
+                if let Some(name) = layout_directive(&tokens)? {
+                    if kind != FileKind::Page {
+                        return Err(Error::new(item.pos, "layout ใช้ได้ในหน้าเท่านั้น", "layout is for pages only"));
+                    }
+                    if layout.is_some() || !blocks.is_empty() || nodes.iter().any(|n| !matches!(n, Node::Text(t) if t.trim().is_empty()) && !is_let(n)) {
+                        return Err(Error::new(item.pos, "<?phs layout ?> ต้องอยู่บนสุดของหน้า ครั้งเดียว", "<?phs layout ?> goes once, at the top of the page"));
+                    }
+                    layout = Some((name, item.pos));
+                    continue;
+                }
+                rust::check(&tokens, Kind::Stmt)?;
+                let first = tokens.first().and_then(Token::ident).unwrap_or("");
+                if first == "let" {
+                    if !tokens.last().is_some_and(|t| t.is(";")) {
+                        return Err(Error::new(item.pos, "let ต้องจบด้วย ;", "a let ends with ;"));
+                    }
+                    if blocks.is_empty() && only_lets_so_far {
+                        lets_first = nodes.iter().filter(|n| !matches!(n, Node::Text(_))).count() + 1;
+                    }
+                } else if in_match && !opens_arm(&tokens) && !tokens.first().is_some_and(|t| t.is("}")) {
+                    return Err(Error::new(item.pos, "ใน match มีได้แค่แขน (Pattern => { )", "inside a match only arms may go (Pattern => { )"));
+                } else if !tokens.iter().any(|t| t.is("{") || t.is("}")) {
+                    return Err(Error::new(
+                        item.pos,
+                        "<?phs ?> รับ let, if, for, match, else และ } : แสดงค่าใช้ <?= ?>",
+                        "<?phs ?> takes let, if, for, match, else and }: to show a value use <?= ?>",
+                    ));
+                } else {
+                    only_lets_so_far = false;
+                }
+                blocks_of(&tokens, &mut blocks, &mut html)?;
+                nodes.push(Node::Stmt(code));
+                // a `match x {` block takes arms; an arm's own block is ordinary
+            }
+        }
+    }
+    if let Some(b) = blocks.last() {
+        return Err(Error::new(b.pos, "{ นี้ไม่มี } ปิด", "this { is never closed by }"));
+    }
+    html.finish();
+    if let Some(p) = html.problems.first() {
+        return Err(Error::new(p.pos, p.th.clone(), p.en.clone()));
+    }
+    if kind == FileKind::Layout && slots == 0 {
+        return Err(Error::new(Pos::new(1, 1), "layout ต้องมี <?slot ?> บอกที่ที่หน้าลง", "a layout needs a <?slot ?> where the page goes"));
+    }
+    Ok(Page { nodes, layout, lets_first })
+}
+
+/// Checks a value's Rust and gives the place it falls.
+fn value_place(code: &Code, html: &mut Tokenizer, pos: Pos) -> Result<At> {
+    let tokens = rust::lex(code)?;
+    rust::check(&tokens, Kind::Expr)?;
+    let at = match html.place() {
+        Place::Text => At::Text,
+        Place::Attr => At::Attr,
+        Place::Url => At::Url,
+        Place::Script => At::Script,
+        Place::Refused(th, en) => return Err(Error::new(pos, th, en)),
+    };
+    html.placed();
+    Ok(at)
+}
+
+fn is_let(n: &Node) -> bool {
+    matches!(n, Node::Stmt(c) if c.text.trim_start().starts_with("let"))
+}
+
+fn no_arms(in_match: bool, pos: Pos) -> Result<()> {
+    if in_match {
+        return Err(Error::new(pos, "ค่าอยู่ระหว่างแขนของ match ไม่ได้: ใส่ไว้ในแขน { }", "a value cannot sit between the arms of a match: put it inside an arm { }"));
+    }
+    Ok(())
+}
+
+/// `<?raw ?>`, `<?part ?>` and `<?slot ?>` bring HTML: only where HTML may start (the text of an
+/// element, not `title`, `textarea`, an attribute or a script).
+fn need_text(html: &mut Tokenizer, pos: Pos, what: &str) -> Result<()> {
+    if html.place() == Place::Text && html.in_data() {
+        Ok(())
+    } else {
+        Err(Error::new(pos, format!("{what} ใส่ HTML ได้เฉพาะในเนื้อความของแท็ก ไม่ใช่ใน attribute, title, textarea หรือ script"), format!("{what} brings HTML: only in an element's text, not in an attribute, title, textarea or script")))
+    }
+}
+
+/// `layout "main"`: the name, or `None` when the statement is something else.
+fn layout_directive(tokens: &[Token]) -> Result<Option<String>> {
+    if tokens.first().and_then(Token::ident) != Some("layout") {
+        return Ok(None);
+    }
+    match (tokens.get(1).map(|t| &t.tok), tokens.len()) {
+        (Some(Tok::Str(s)), 2) if s.starts_with('"') => {
+            let name = &s[1..s.len() - 1];
+            if !tags::part_name_ok(name) {
+                return Err(Error::new(tokens[1].pos, format!("ชื่อ layout \"{name}\" ใช้ไม่ได้: ชื่อไฟล์ใน layouts/ เท่านั้น"), format!("the layout name \"{name}\" is not allowed: only a file of layouts/")));
+            }
+            Ok(Some(name.to_string()))
+        }
+        _ => Err(Error::new(tokens[0].pos, "เขียน layout แบบนี้: <?phs layout \"main\" ?>", "write a layout as <?phs layout \"main\" ?>")),
+    }
+}
+
+fn opens_arm(tokens: &[Token]) -> bool {
+    tokens.iter().any(|t| t.is("=>")) && tokens.last().is_some_and(|t| t.is("{"))
+}
+
+/// Opens and closes blocks for every `{` and `}` of a statement.
+fn blocks_of(tokens: &[Token], blocks: &mut Vec<Block>, html: &mut Tokenizer) -> Result<()> {
+    let first = tokens.first().and_then(Token::ident).unwrap_or("");
+    for (i, t) in tokens.iter().enumerate() {
+        if t.is("{") {
+            let kind = if opens_arm(&tokens[..=i]) && blocks.last().is_some_and(|b| b.kind == BlockKind::Match) {
+                BlockKind::Arm
+            } else {
+                // the word that begins this part of the statement: `} else if x {` is an if
+                let words: Vec<&str> = tokens[..i].iter().filter_map(Token::ident).collect();
+                match words.iter().rev().find(|w| matches!(**w, "if" | "for" | "match" | "else")).copied().unwrap_or(first) {
+                    "if" | "else" => BlockKind::If,
+                    "for" => BlockKind::For,
+                    "match" => BlockKind::Match,
+                    _ => BlockKind::Other,
+                }
+            };
+            let mark = html.mark();
+            let floor = html.enter_block();
+            blocks.push(Block { kind, pos: t.pos, mark, floor });
+        } else if t.is("}") {
+            let Some(b) = blocks.pop() else {
+                return Err(Error::new(t.pos, "} นี้ไม่มี { ให้ปิด", "this } closes no {"));
+            };
+            let what = match b.kind {
+                BlockKind::If => ("if", "if"),
+                BlockKind::For => ("for", "for"),
+                BlockKind::Match => ("match", "match"),
+                BlockKind::Arm => ("แขนของ match", "a match arm"),
+                BlockKind::Other => ("{ }", "{ }"),
+            };
+            html.leave_block(&b.mark, b.floor, t.pos, what);
+            if let Some(p) = html.problems.first() {
+                return Err(Error::new(p.pos, p.th.clone(), p.en.clone()));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn nodes(src: &str) -> Vec<String> {
+        parse(src, FileKind::Page)
+            .unwrap()
+            .nodes
+            .iter()
+            .map(|n| match n {
+                Node::Text(t) => format!("T{t}"),
+                Node::Value { code, at } => format!("{at:?}:{}", code.text.trim()),
+                Node::Raw(c) => format!("Raw:{}", c.text.trim()),
+                Node::Debug { code, at } => format!("Debug{at:?}:{}", code.text.trim()),
+                Node::Stmt(c) => format!("S:{}", c.text.trim()),
+                Node::Part { name, .. } => format!("Part:{name}"),
+                Node::Slot(_) => "Slot".into(),
+            })
+            .collect()
+    }
+
+    fn err(src: &str) -> Error {
+        parse(src, FileKind::Page).unwrap_err()
+    }
+
+    #[test]
+    fn each_value_knows_its_place() {
+        let n = nodes("<a href=\"<?= u ?>\" title=\"<?= t ?>\"><?= x ?></a><script>var a = <?= j ?>;</script><img src=\"/i/<?= id ?>.png\">");
+        assert_eq!(n, vec!["T<a href=\"", "Url:u", "T\" title=\"", "Attr:t", "T\">", "Text:x", "T</a><script>var a = ", "Script:j", "T;</script><img src=\"/i/", "Attr:id", "T.png\">"]);
+        assert_eq!(nodes("<p><?debug a ?></p>")[1], "DebugText:a");
+    }
+
+    #[test]
+    fn spec_section_5_refusals() {
+        for (src, says) in [
+            ("<a onclick=\"<?= x ?>\">", "on...="),
+            ("<style><?= x ?></style>", "<style>"),
+            ("<a href=<?= x ?>>", "quotes"),
+            ("<<?= tag ?>>", "tag's name"),
+            ("<a <?= attr ?>=\"1\">", "attribute's name"),
+            ("<script>var s = \"<?= x ?>\";</script>", "outside quotes"),
+            ("<p style=\"color: <?= c ?>\">", "style="),
+            ("<!-- <?= x ?> -->", "comment"),
+        ] {
+            let e = err(src);
+            assert!(e.en.contains(says), "{src}: {e}");
+            assert_eq!(e.pos.line, 1);
+        }
+    }
+
+    #[test]
+    fn blocks() {
+        let n = nodes("<ul>\n<?phs for p in ps { ?>\n<li><?= p ?></li>\n<?phs } ?>\n</ul>");
+        assert_eq!(n, vec!["T<ul>\n", "S:for p in ps {", "T<li>", "Text:p", "T</li>\n", "S:}", "T</ul>"]);
+        nodes("<?phs if a { ?>x<?phs } else if b { ?>y<?phs } else { ?>z<?phs } ?>");
+        nodes("<?phs match s { ?>\n  <?phs Status::Paid => { ?>จ่ายแล้ว<?phs } ?>\n  <?phs _ => { ?>รอ<?phs } ?>\n<?phs } ?>");
+        nodes("<input type=\"checkbox\" <?phs if c { ?>checked<?phs } ?>>");
+        nodes("<p class=\"a <?phs if on { ?>on<?phs } ?>\">x</p>");
+        nodes("<table><?phs for r in rows { ?><tr><td><?= r ?><?phs } ?></table>");
+    }
+
+    #[test]
+    fn broken_blocks_say_where() {
+        let e = err("a\n<?phs if x { ?>\nb");
+        assert_eq!(e.pos, Pos::new(2, 12));
+        assert!(e.en.contains("never closed"));
+        assert_eq!(err("<?phs } ?>").pos, Pos::new(1, 7));
+        let e = err("<?phs if x { ?><div><?phs } ?></div>");
+        assert!(e.en.contains("<div> is opened in if"), "{e}");
+        let e = err("<div><?phs if x { ?></div><?phs } ?>");
+        assert!(e.en.contains("opened outside"), "{e}");
+        let e = err("<?phs if x { ?><a href=\"<?phs } ?>\">");
+        assert!(e.en.contains("cut in two"), "{e}");
+        let e = err("<?phs match s { ?>x<?phs } ?>");
+        assert!(e.en.contains("between the arms"), "{e}");
+        assert!(err("<?phs a.b() ?>").en.contains("to show a value"));
+        assert!(err("<?phs let a = 1 ?>").en.contains("ends with ;"));
+    }
+
+    #[test]
+    fn a_url_started_in_an_if_is_still_checked_after_it() {
+        let n = nodes("<a href=\"<?phs if a { ?>/p/<?phs } ?><?= x ?>\">");
+        assert!(n.contains(&"Url:x".to_string()), "{n:?}");
+    }
+
+    #[test]
+    fn layout_and_lets() {
+        let p = parse("<?phs layout \"main\" ?>\n<?phs let title = \"ร้าน\"; ?>\n<h1><?= title ?></h1>", FileKind::Page).unwrap();
+        assert_eq!(p.layout.as_ref().unwrap().0, "main");
+        assert_eq!(p.lets_first, 1);
+        assert!(err("<p>x</p><?phs layout \"main\" ?>").en.contains("at the top"));
+        assert!(err("<?phs layout \"../x\" ?>").en.contains("not allowed"));
+        assert!(err("<?slot ?>").en.contains("layouts/ only"));
+        let l = parse("<html><body><?slot ?></body></html>", FileKind::Layout).unwrap();
+        assert!(matches!(l.nodes[1], Node::Slot(_)));
+        assert!(parse("<html></html>", FileKind::Layout).is_err());
+        assert!(parse("<title><?slot ?></title>", FileKind::Layout).is_err());
+    }
+
+    #[test]
+    fn raw_and_parts_only_in_text() {
+        nodes("<div><?raw intro ?><?part \"card\" p ?></div>");
+        assert!(err("<a title=\"<?raw x ?>\">").en.contains("brings HTML"));
+        assert!(err("<title><?part \"x\" ?></title>").en.contains("brings HTML"));
+        assert!(err("<script><?raw x ?></script>").en.contains("brings HTML"));
+    }
+}
