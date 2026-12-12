@@ -9,7 +9,7 @@
 **สองฝั่ง**
 - PHS: `examples/raan-phai` build release (`phs build --release`) รันเอง `--listen 127.0.0.1:18086` ค่าเริ่มต้นทุกอย่าง
   ข้อมูลอ่านจาก phai-sql (`data/shop.phdb`) **ทุกคำขอ**
-- PHP: Apache 2.4 + mod_php 8.4.25 (ZTS) + OPcache ของ DesktopServer ตามที่ตั้งไว้ (ไม่ได้แก้ค่าใด) หน้าเดียวกันเขียนเป็น PHP ใน
+- PHP: Apache 2.4 + mod_php 8.4 (ZTS) + OPcache ของ DesktopServer ตามที่ตั้งไว้ (ไม่ได้แก้ค่าใด) หน้าเดียวกันเขียนเป็น PHP ใน
   `D:\DesktopServer\www\phs-bench\` ข้อมูล 100 สินค้าเป็น array ของ PHP (`data.php` ที่ OPcache เก็บไว้ จึงเบากว่าอ่านฐานข้อมูล)
   PHP 8.4 ของที่นี่ไม่ได้เปิด pdo_sqlite จึงอ่าน `.phdb` ไม่ได้ ถ้าเปิดได้ รอบหน้าจะให้ PHP อ่านไฟล์เดียวกัน
 - หน้าออกมาเท่ากันทุกไบต์: `/products` 19,049 ไบต์ทั้งสองฝั่ง (PHP 5.6, 7.4, 8.2, 8.4 ก็ 19,049 เท่ากัน)

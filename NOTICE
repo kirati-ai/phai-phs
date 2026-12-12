@@ -1,0 +1,13 @@
+ภาษาไผ่ · PHS (Phai Hypertext Server)
+Copyright (c) 2026 Monrak Net (Kirati Kittikhun)
+
+ทุกไฟล์ใน repository นี้ใช้ใบอนุญาต MIT (ไฟล์ LICENSE) ยกเว้นไฟล์ต่อไปนี้
+Every file in this repository is under the MIT License (the file LICENSE), except:
+
+  manual/public/help.css
+  manual/public/help.js
+
+สองไฟล์นี้เป็นหน้าตาของคู่มือที่ยกมาจาก Phai Studio (สตูดิโอไผ่) และใช้ใบอนุญาตของ Phai Studio
+คือ PolyForm Perimeter License 1.0.1 (ไฟล์ LICENSES/PolyForm-Perimeter-1.0.1.md)
+These two files give the manual its look; they come from Phai Studio and are under
+Phai Studio's license, the PolyForm Perimeter License 1.0.1 (LICENSES/PolyForm-Perimeter-1.0.1.md).
