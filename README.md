@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/brand/logo/phs-logo-2d.svg" width="200" alt="ภาษาไผ่ · PHS"></p>
+<p align="center"><img src="docs/brand/logo/phs-logo-3d-wide.png" width="560" alt="ภาษาไผ่ · PHS"></p>
 
 <h1 align="center">ภาษาไผ่ · PHS</h1>
 
