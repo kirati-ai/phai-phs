@@ -19,6 +19,13 @@ pub struct Curve {
     gy: Limbs,
 }
 
+/// Zeros over a point's coordinates: the accumulator of a ladder over a secret scalar.
+fn wipe_point(p: &mut (Limbs, Limbs, Limbs)) {
+    for c in [&mut p.0, &mut p.1, &mut p.2] {
+        crate::wipe(c);
+    }
+}
+
 fn hex(s: &str) -> Vec<u8> {
     (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap_or(0)).collect()
 }
@@ -122,21 +129,31 @@ impl Curve {
         (x3, y3, z3)
     }
 
-    /// u1 G + u2 Q (scalars big-endian), Shamir's trick.
+    /// u1 G + u2 Q (scalars big-endian), Shamir's trick. For ECDH one scalar is the secret: each
+    /// accumulator is wiped when the next one replaces it (the steps' own temporaries are not).
     fn twin(&self, u1: &[u8], q: &(Limbs, Limbs, Limbs), u2: &[u8]) -> (Limbs, Limbs, Limbs) {
         let f = &self.p;
         let g = (self.gx.clone(), self.gy.clone(), f.one());
         let gq = self.add(&g, q);
         let mut acc = (f.one(), f.one(), vec![0; f.limbs()]);
         for i in 0..u1.len() * 8 {
-            acc = self.double(&acc);
+            let mut doubled = self.double(&acc);
+            wipe_point(&mut acc);
             let b1 = (u1[i / 8] >> (7 - i % 8)) & 1;
             let b2 = (u2[i / 8] >> (7 - i % 8)) & 1;
-            acc = match (b1, b2) {
-                (1, 1) => self.add(&acc, &gq),
-                (1, 0) => self.add(&acc, &g),
-                (0, 1) => self.add(&acc, q),
-                _ => acc,
+            let plus = match (b1, b2) {
+                (1, 1) => Some(&gq),
+                (1, 0) => Some(&g),
+                (0, 1) => Some(q),
+                _ => None,
+            };
+            acc = match plus {
+                Some(p) => {
+                    let sum = self.add(&doubled, p);
+                    wipe_point(&mut doubled);
+                    sum
+                }
+                None => doubled,
             };
         }
         acc
@@ -148,24 +165,35 @@ impl Curve {
             return None;
         }
         let f = &self.p;
-        let zi = f.inv(z);
-        let zi2 = f.mul(&zi, &zi);
-        let zi3 = f.mul(&zi2, &zi);
-        Some((to_be(&f.from(&f.mul(x, &zi2)), self.bytes), to_be(&f.from(&f.mul(y, &zi3)), self.bytes)))
+        let mut zi = f.inv(z);
+        let mut zi2 = f.mul(&zi, &zi);
+        let mut zi3 = f.mul(&zi2, &zi);
+        let (mut xm, mut ym) = (f.mul(x, &zi2), f.mul(y, &zi3));
+        let (mut xa, mut ya) = (f.from(&xm), f.from(&ym));
+        let out = (to_be(&xa, self.bytes), to_be(&ya, self.bytes));
+        // Z belongs to a point made from a secret in ECDH
+        for v in [&mut zi, &mut zi2, &mut zi3, &mut xm, &mut ym, &mut xa, &mut ya] {
+            crate::wipe(v);
+        }
+        Some(out)
     }
 
     /// A private key from random bytes (as many as the curve's size), when they make one: not 0
     /// and below n (SP 800-56A 5.6.1.2.2, "testing candidates"); otherwise draw again.
     pub fn secret(&self, random: &[u8]) -> Option<Vec<u8>> {
-        let k = from_be(random, self.bytes / 4).filter(|_| random.len() == self.bytes)?;
-        (!is_zero(&k) && cmp(&k, &self.n.m) == std::cmp::Ordering::Less).then(|| random.to_vec())
+        let mut k = from_be(random, self.bytes / 4).filter(|_| random.len() == self.bytes)?;
+        let good = !is_zero(&k) && cmp(&k, &self.n.m) == std::cmp::Ordering::Less;
+        crate::wipe(&mut k);
+        good.then(|| random.to_vec())
     }
 
     /// The public key of `secret`: 04 || x || y (SEC 1 2.3.3, uncompressed), as TLS sends it.
     pub fn public(&self, secret: &[u8]) -> Vec<u8> {
         let g = (self.gx.clone(), self.gy.clone(), self.p.one());
         let zero = vec![0u8; secret.len()];
-        let (x, y) = self.affine(&self.twin(secret, &g, &zero)).unwrap_or_default();
+        let mut point = self.twin(secret, &g, &zero);
+        let (x, y) = self.affine(&point).unwrap_or_default();
+        wipe_point(&mut point);
         let mut out = vec![4u8];
         out.extend_from_slice(&x);
         out.extend_from_slice(&y);
@@ -189,7 +217,13 @@ impl Curve {
             return None;
         }
         let zero = vec![0u8; secret.len()];
-        self.affine(&self.twin(&zero, &(qx, qy, self.p.one()), secret)).map(|(x, _)| x)
+        let mut point = self.twin(&zero, &(qx, qy, self.p.one()), secret);
+        let shared = self.affine(&point).map(|(x, mut y)| {
+            crate::zeroize(&mut y);
+            x
+        });
+        wipe_point(&mut point);
+        shared
     }
 
     /// Verifies (r, s) over `hash` with the public point (uncompressed: 04 || x || y).

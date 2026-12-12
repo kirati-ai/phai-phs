@@ -146,6 +146,8 @@ impl Sha512 {
         for (x, y) in self.h.iter_mut().zip([a, b, c, d, e, f, g, h]) {
             *x = x.wrapping_add(y);
         }
+        // the message schedule is the block itself, and the block may be a seed or a password
+        crate::wipe(&mut w);
     }
 }
 

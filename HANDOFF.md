@@ -354,3 +354,12 @@ phai-os แก้ในสำเนาของเรา (crates/FROM-PHAI-OS.md
   `data_folder_only_under_roots_folders`) ผ่านทั้งหมด; เทสต์ `serve` ครบวงจรต้องมี cargo บนเครื่อง จึงรันบน Windows (ผ่าน)
 - ยังเหลือตามธรรมชาติ (เขียนใน doc ของ crate): hard link ออกนอก root (RESOLVE_BENEATH ก็ไม่กัน), ตัวแปรชั่วคราวของเลขใหญ่ใน ed25519/ecdsa;
   การแก้ใน crates ของ phai-os ทั้งหมดต้องส่งกลับให้ session ของ phai-os (crates/FROM-PHAI-OS.md)
+
+## 2026-12-12 (ต่อ): สองช่องสุดท้าย (phai-phs's session)
+
+- phai-beneath: ไฟล์ที่มีมากกว่าหนึ่งชื่อ (hard link) เปิด/stat/may/set_times ไม่ได้ (EMLINK, ดูจาก handle ที่เปิดแล้ว: Linux nlink,
+  Windows nNumberOfLinks); การ truncate รอจนตรวจผ่าน (เดิมล้างไฟล์ตอนเปิด ก่อนตรวจ); remove/rename ชื่อนั้นยังได้; ไฟล์จาก backup ที่ทำ hard link
+  ต้องคัดลอกธรรมดาก่อน
+- phai-crypto: ค่าชั่วคราวจากกุญแจ/nonce ใน ed25519, p256, ecdsa (ECDH), x25519 ถูกล้าง + `wipe_stack` 16 KiB; W ของ SHA ล้างทุก block;
+  เวลาวัดไม่เห็นต่าง (เครื่องไม่ว่าง ±30%); ที่ยังไม่ถึง: register, Vec บน heap ของ bignum ใน ECDH แบบใช้ครั้งเดียว (ต้องเปลี่ยน API ของ Limbs)
+- เทสต์: Windows ผ่านทั้งหมด; Alpine-Phai (ผู้ช่วยเปิดเองแล้วปิดแล้ว): crypto 52, beneath 5, phs 58 + server 34 + wall 1, phs-cli 25 + 1 ผ่าน

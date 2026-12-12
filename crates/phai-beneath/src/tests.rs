@@ -280,3 +280,49 @@ fn inside_is_part_by_part() {
     assert!(inside(Path::new(r"\\?\UNC\host\s\dir"), Path::new(r"\\host\S\dir\x")));
     assert!(inside(Path::new(r"\\?\C:\"), Path::new(r"\\?\C:\anything")));
 }
+
+/// A hard link is a second name no path shows: one inside the share to a file outside (as to
+/// /etc/shadow), and one inside to a file inside, are both refused (EMLINK) for every open, for
+/// stat, may and set_times; nothing outside is read, emptied or touched. Taking the inside name
+/// away, or moving it, is still allowed (only that name goes), and a file with one name again
+/// opens as before.
+#[test]
+fn a_hard_link_is_refused() {
+    let d = fresh("hardlinks");
+    let root = d.join("share");
+    let secret = d.join("secret.txt");
+    let then = std::fs::metadata(&secret).unwrap().modified().unwrap();
+    std::fs::hard_link(&secret, root.join("Docs").join("shadow.txt")).unwrap();
+    std::fs::hard_link(root.join("Docs").join("รายงาน.txt"), root.join("second.txt")).unwrap();
+    let emlink = |r: io::Result<()>, what: &str| assert_eq!(r.unwrap_err().raw_os_error(), Some(31), "{what}");
+    for name in ["Docs/shadow.txt", "Docs/รายงาน.txt", "second.txt"] {
+        let rel = Path::new(name);
+        emlink(open(&root, rel, How::READ).map(drop), name);
+        emlink(open(&root, rel, How::WRITE).map(drop), name);
+        emlink(open(&root, rel, How::READ_WRITE).map(drop), name);
+        emlink(open(&root, rel, How { truncate: true, ..How::WRITE }).map(drop), name);
+        emlink(open(&root, rel, How::PATH).map(drop), name);
+        emlink(stat(&root, rel).map(drop), name);
+        emlink(set_times(&root, rel, None, Some((0, 0))), name);
+        assert!(!may(&root, rel, R_OK), "{name}");
+    }
+    assert_eq!(std::fs::read_to_string(&secret).unwrap(), "outside", "nothing emptied outside");
+    assert_eq!(std::fs::metadata(&secret).unwrap().modified().unwrap(), then, "no time changed outside");
+    assert_eq!(std::fs::read_to_string(root.join("Docs").join("รายงาน.txt")).unwrap(), "ไผ่");
+    // the folder holding them is still listed, its own attributes asked as before
+    assert!(stat(&root, Path::new("Docs")).unwrap().is_dir() && list(&root, Path::new("Docs")).is_ok());
+    // the inside names may be moved and taken away; the files they named stay
+    rename(&root, Path::new("Docs/shadow.txt"), Path::new("moved.txt")).unwrap();
+    remove(&root, Path::new("moved.txt"), false).unwrap();
+    remove(&root, Path::new("second.txt"), false).unwrap();
+    assert_eq!(std::fs::read_to_string(&secret).unwrap(), "outside");
+    // one name again: opens, is emptied and its times set as before
+    let mut s = String::new();
+    std::io::Read::read_to_string(&mut open(&root, Path::new("Docs/รายงาน.txt"), How::READ).unwrap(), &mut s).unwrap();
+    assert_eq!(s, "ไผ่");
+    assert!(stat(&root, Path::new("Docs/รายงาน.txt")).unwrap().is_file() && may(&root, Path::new("Docs/รายงาน.txt"), R_OK));
+    set_times(&root, Path::new("Docs/รายงาน.txt"), None, Some((1_765_000_000, 0))).unwrap();
+    open(&root, Path::new("Docs/รายงาน.txt"), How { truncate: true, ..How::WRITE }).unwrap();
+    assert_eq!(stat(&root, Path::new("Docs/รายงาน.txt")).unwrap().len(), 0);
+    let _ = std::fs::remove_dir_all(&d);
+}

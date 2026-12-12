@@ -28,16 +28,31 @@
 //!   FILE_SHARE_DELETE, and Windows renames or removes neither that folder nor any above it
 //!   while it is open, so no part can be swapped until the call is done (a test swaps one at
 //!   that very moment, and tries again once the folder is held). A file opened is checked the same
-//!   way, from its own handle, without following a link at its end. What is left: a hard link
-//!   to a file outside, made by someone who may write in the share and can reach that file (its
-//!   real path is the link's own, inside), as Linux's RESOLVE_BENEATH does not refuse hard links
-//!   either; and names are folded with Unicode's lower case, not NTFS's own table (a name that
+//!   way, from its own handle, without following a link at its end. What is left: names are
+//!   folded with Unicode's lower case, not NTFS's own table (a name that
 //!   differs only there is refused, never let out), so in a folder marked case-sensitive a
 //!   sibling named as the share in another case would pass: the share's parent must be the
 //!   administrator's alone.
 //! - Elsewhere again (not Linux, not Windows: macOS for a preview) only the looks before and
 //!   after: a part swapped for a link and back between the two is not seen; no share is served
 //!   from there.
+//! - A hard link: a second name, inside the share, of a file that may be outside it (made by
+//!   someone who may write in the share and can reach that file, e.g. /etc/shadow on the same
+//!   file system). No path shows it (its real path is the inside name, and RESOLVE_BENEATH does
+//!   not refuse hard links), so a regular file is asked, from the very descriptor or handle opened
+//!   (fstat's st_nlink; GetFileInformationByHandle's nNumberOfLinks on Windows), how many names it
+//!   has: more than one, and it is refused with EMLINK's number (31, as Linux says it, on every
+//!   system), whatever the other names are, inside or out (where they are cannot be asked
+//!   safely). Refused so: `open` for reading or writing (a file to be emptied is emptied only after
+//!   that look, never by O_TRUNC at the open), `stat` (its size and times are the outside file's),
+//!   `may` (false) and `set_times` (it would change the outside file's; on Linux the times are
+//!   set through the descriptor so checked, as `/proc/self/fd/N`). Folders have no hard links and
+//!   are not asked. Left as they are: `remove` and `rename` of such a name (unlinkat and renameat
+//!   take or move only that one name; the file and its other names are not touched), so a share's
+//!   owner can still take a planted link away; and `list`, which shows the name with its size and
+//!   times as any listing does (never its content). A site's own files have one name (a file
+//!   written to a temporary name and renamed keeps one); a backup tool that hard-links copies
+//!   (rsync --link-dest, cp -al) gives each two, and those are refused here until copied plainly.
 
 use std::ffi::OsString;
 use std::fs::{File, Metadata, ReadDir};
@@ -105,6 +120,7 @@ fn split(rel: &Path) -> io::Result<(PathBuf, OsString)> {
 }
 
 /// The share's own entry, for where a name is needed: "." in the folder itself.
+#[cfg_attr(all(target_os = "linux", not(test)), allow(dead_code))]
 fn split_or_self(rel: &Path) -> io::Result<(PathBuf, OsString)> {
     if plain(rel)?.is_empty() {
         return Ok((PathBuf::from("."), OsString::from(".")));
@@ -122,6 +138,8 @@ mod sys {
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::io::{AsRawFd, FromRawFd};
     use std::path::Path;
+
+    const AT_FDCWD_INT: c_int = -100;
 
     extern "C" {
         fn syscall(n: c_long, ...) -> c_long;
@@ -146,7 +164,6 @@ mod sys {
     const O_PATH: u64 = 0o10000000;
     const AT_FDCWD: c_long = -100;
     const AT_REMOVEDIR: c_int = 0x200;
-    const AT_SYMLINK_NOFOLLOW: c_int = 0x100;
     const AT_EACCESS: c_long = 0x200;
     const AT_EMPTY_PATH: c_long = 0x1000;
     const RESOLVE_NO_MAGICLINKS: u64 = 0x02;
@@ -235,11 +252,13 @@ mod sys {
         done(unsafe { renameat(from.as_raw_fd(), a.as_ptr(), to.as_raw_fd(), b.as_ptr()) })
     }
 
-    pub fn set_times(parent: &File, name: &OsStr, t: [Timespec; 2]) -> io::Result<()> {
-        let n = c(name)?;
-        // SAFETY: a NUL-ended name and two timespecs living through the call; a link at the end
-        // is never followed
-        done(unsafe { utimensat(parent.as_raw_fd(), n.as_ptr(), t.as_ptr(), AT_SYMLINK_NOFOLLOW) })
+    /// The times of the very file `f` (opened beneath the share, O_PATH), set through its magic
+    /// link `/proc/self/fd/N`: utimensat cannot be given an O_PATH descriptor itself, and by its
+    /// name in the folder the name could be swapped (for a hard link) after `f` was checked.
+    pub fn set_times(f: &File, t: [Timespec; 2]) -> io::Result<()> {
+        let p = CString::new(format!("/proc/self/fd/{}", f.as_raw_fd())).map_err(|_| invalid())?;
+        // SAFETY: a NUL-ended path and two timespecs living through the call
+        done(unsafe { utimensat(AT_FDCWD_INT, p.as_ptr(), t.as_ptr(), 0) })
     }
 
     /// faccessat2(2) with AT_EACCESS on the opened file itself (AT_EMPTY_PATH): asked as the
@@ -252,10 +271,46 @@ mod sys {
     }
 }
 
-/// `rel` under the folder `root`, never out of it.
+/// EMLINK's number, as Linux says it: a regular file with more than one name (a hard link).
+const EMLINK: i32 = 31;
+
+/// How many names the file opened as `f` has (its hard links), asked of the open file itself.
+#[cfg(unix)]
+fn links(_f: &File, m: &Metadata) -> io::Result<u64> {
+    Ok(std::os::unix::fs::MetadataExt::nlink(m))
+}
+
+#[cfg(windows)]
+fn links(f: &File, _m: &Metadata) -> io::Result<u64> {
+    win::links(f)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn links(_f: &File, _m: &Metadata) -> io::Result<u64> {
+    Ok(1) // nothing to ask with: no share is served from there
+}
+
+/// `f`'s attributes, from the open file; a regular file with more than one name refused (EMLINK).
+fn one_name(f: &File) -> io::Result<Metadata> {
+    let m = f.metadata()?;
+    if m.is_file() && links(f, &m)? > 1 {
+        return Err(io::Error::from_raw_os_error(EMLINK));
+    }
+    Ok(m)
+}
+
+/// `rel` under the folder `root`, never out of it; a regular file with more than one name
+/// (a hard link, perhaps to a file outside) is refused with EMLINK's number.
 #[cfg(target_os = "linux")]
 pub fn open(root: &Path, rel: &Path, how: How) -> io::Result<File> {
-    sys::open(root, &joined(rel)?, how)
+    // emptied only once it is known to have one name: never by O_TRUNC at the open
+    let empty = how.truncate && how.write && !how.path_only && !how.create_new;
+    let f = sys::open(root, &joined(rel)?, How { truncate: false, ..how })?;
+    let m = one_name(&f)?;
+    if empty && m.is_file() {
+        f.set_len(0)?;
+    }
+    Ok(f)
 }
 
 /// `rel` under `root` with no link on the way (and, with `last`, none at its end either): each
@@ -383,6 +438,42 @@ mod win {
         std::fs::canonicalize(root)
     }
 
+    #[repr(C)]
+    #[derive(Default)]
+    struct ByHandleFileInformation {
+        attributes: u32,
+        times: [u32; 6], // creation, last access, last write: FILETIMEs
+        volume_serial: u32,
+        size_high: u32,
+        size_low: u32,
+        number_of_links: u32,
+        index_high: u32,
+        index_low: u32,
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        // fileapi.h: BY_HANDLE_FILE_INFORMATION
+        fn GetFileInformationByHandle(file: *mut c_void, info: *mut ByHandleFileInformation) -> i32;
+    }
+
+    /// How many names (hard links) the file open as `f` has.
+    pub fn links(f: &File) -> io::Result<u64> {
+        let mut info = ByHandleFileInformation::default();
+        // SAFETY: an open handle that lives through the call and a BY_HANDLE_FILE_INFORMATION
+        // the function fills
+        if unsafe { GetFileInformationByHandle(f.as_raw_handle(), &mut info) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(info.number_of_links as u64)
+    }
+
+    /// A file or folder opened only for its attributes (FILE_READ_ATTRIBUTES), a link or
+    /// junction at its end itself, shared with everyone (it is held only for the look).
+    pub fn attributes(p: &Path) -> io::Result<File> {
+        std::fs::OpenOptions::new().access_mode(0x80).share_mode(0x7).custom_flags(BACKUP_SEMANTICS | OPEN_REPARSE_POINT).open(p)
+    }
+
     /// Where `f` really is, refused with EXDEV unless beneath the share's real folder.
     pub fn check(root: &Path, f: &File) -> io::Result<PathBuf> {
         let (r, real) = (real_root(root)?, final_path(f)?);
@@ -453,32 +544,55 @@ pub fn open(root: &Path, rel: &Path, how: How) -> io::Result<File> {
         }
         options().read(true).open(&p)?
     } else {
-        options().read(how.read || !how.write).write(how.write).truncate(how.truncate && how.write).create_new(how.create_new).open(&p)?
+        // emptied only after the looks below, never at the open
+        options().read(how.read || !how.write).write(how.write).create_new(how.create_new).open(&p)?
     };
     // what was opened is no link, and it is where the system says, beneath the share (Windows);
-    // the way to it still has no link
+    // the way to it still has no link; a regular file has one name only
     if f.metadata()?.file_type().is_symlink() {
         return Err(io::Error::from_raw_os_error(ELOOP));
     }
     #[cfg(windows)]
     win::check(root, &f)?;
     no_link(root, rel, true)?;
+    let m = one_name(&f)?;
+    if how.truncate && how.write && !how.path_only && !how.create_new && m.is_file() {
+        f.set_len(0)?;
+    }
     Ok(f)
 }
 
-/// The attributes of `rel` (a link is never followed: ELOOP on Linux).
+/// The attributes of `rel` (a link is never followed: ELOOP on Linux; a regular file with more
+/// than one name: EMLINK, its attributes may be an outside file's).
 #[cfg(target_os = "linux")]
 pub fn stat(root: &Path, rel: &Path) -> io::Result<Metadata> {
     open(root, rel, How::PATH)?.metadata()
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+pub fn stat(root: &Path, rel: &Path) -> io::Result<Metadata> {
+    no_link(root, rel, true)?;
+    let (_dir, p) = held_name(root, rel)?;
+    // asked of a handle, not the name: the names it has, and where it really is
+    let f = win::attributes(&p)?;
+    if f.metadata()?.file_type().is_symlink() {
+        return Err(io::Error::from_raw_os_error(ELOOP));
+    }
+    win::check(root, &f)?;
+    one_name(&f)
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
 pub fn stat(root: &Path, rel: &Path) -> io::Result<Metadata> {
     no_link(root, rel, true)?;
     let (_dir, p) = held_name(root, rel)?;
     let m = std::fs::symlink_metadata(p)?;
     if m.file_type().is_symlink() {
         return Err(io::Error::from_raw_os_error(ELOOP));
+    }
+    #[cfg(unix)]
+    if m.is_file() && std::os::unix::fs::MetadataExt::nlink(&m) > 1 {
+        return Err(io::Error::from_raw_os_error(EMLINK));
     }
     Ok(m)
 }
@@ -567,12 +681,13 @@ pub fn rename(root: &Path, from: &Path, to: &Path) -> io::Result<()> {
 }
 
 /// The last access and last write times of `rel` (seconds and nanoseconds since 1970; None: left
-/// as it is). On Linux only the owner (or root) may set a time of their choosing.
+/// as it is). On Linux only the owner (or root) may set a time of their choosing. A regular file
+/// with more than one name is refused (EMLINK): its times may be an outside file's.
 #[cfg(target_os = "linux")]
 pub fn set_times(root: &Path, rel: &Path, accessed: Option<(i64, i64)>, modified: Option<(i64, i64)>) -> io::Result<()> {
-    let (up, name) = split_or_self(rel)?;
     let ts = |t: Option<(i64, i64)>| t.map_or(sys::Timespec { sec: 0, nsec: sys::UTIME_OMIT }, |(sec, nsec)| sys::Timespec { sec, nsec });
-    sys::set_times(&open(root, &up, How { dir: true, ..How::PATH })?, &name, [ts(accessed), ts(modified)])
+    // the very file opened (and checked) beneath the share, not its name again
+    sys::set_times(&open(root, rel, How::PATH)?, [ts(accessed), ts(modified)])
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -589,7 +704,10 @@ pub fn set_times(root: &Path, rel: &Path, accessed: Option<(i64, i64)>, modified
     let (_dir, p) = held_name(root, rel)?;
     // a folder opens for its times only with backup semantics on Windows: left as it is there
     match options().write(true).open(&p) {
-        Ok(f) => f.set_times(t),
+        Ok(f) => {
+            one_name(&f)?;
+            f.set_times(t)
+        }
         Err(_) if p.is_dir() => Ok(()),
         Err(e) => Err(e),
     }

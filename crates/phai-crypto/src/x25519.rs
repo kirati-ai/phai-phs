@@ -45,12 +45,15 @@ pub fn x25519(k: &[u8; 32], u: &[u8; 32]) -> [u8; 32] {
     }
     cswap(swap, &mut x2, &mut x3);
     cswap(swap, &mut z2, &mut z3);
-    let out = x2.mul(z2.invert()).to_bytes();
-    // the copy of the private key, and the ladder that follows its bits
+    let mut zi = z2.invert();
+    let out = x2.mul(zi).to_bytes();
+    // the copy of the private key, and the ladder that follows its bits; then the stack where
+    // each step's temporaries (a, b, da, cb... and the limbs inside them) were kept
     crate::zeroize(&mut k);
-    for f in [&mut x2, &mut z2, &mut x3, &mut z3] {
+    for f in [&mut x2, &mut z2, &mut x3, &mut z3, &mut zi] {
         crate::wipe(&mut f.0);
     }
+    crate::wipe_stack();
     out
 }
 

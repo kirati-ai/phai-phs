@@ -28,6 +28,16 @@ pub mod x25519;
 /// Writes zeros over a secret that is no longer needed, with volatile writes the compiler must
 /// keep (see [`wipe`]). Copies made earlier (a `Vec` that grew and moved, values moved on the
 /// stack or held in registers) are not reached: wipe each buffer that held the secret.
+///
+/// Inside the crate, what holds a private key, a nonce or a value made from them is wiped before
+/// the function returns, on every way out: the scalars and their copies, the ladders' and
+/// accumulators' points, the inverses, the 512-bit numbers reduced mod L, the hashes' message
+/// schedules (W) and buffered blocks. The many short-lived temporaries of each field step (the
+/// limbs and partial products inside one multiplication, values the compiler spilled) are not
+/// named one by one: after signing, making a key or an X25519 ladder, [`wipe_stack`] writes zeros
+/// over the stack those steps used. Still not reached: values left in registers (overwritten by
+/// the next code that runs), the heap values of `ecdsa.rs`'s variable-time ECDH (`Limbs` are
+/// `Vec`s freed by each step; that path is for key shares used once), and what the caller keeps.
 pub fn zeroize(buf: &mut [u8]) {
     wipe(buf);
 }
@@ -45,6 +55,9 @@ impl Word for u32 {
 impl Word for u64 {
     const ZERO: u64 = 0;
 }
+impl Word for u128 {
+    const ZERO: u128 = 0;
+}
 
 /// Zeros over every element of `buf` (bytes, or the words of a key schedule, a hash state or a
 /// field element), one volatile write each, then a fence: the writes cannot be dropped as dead
@@ -58,6 +71,26 @@ pub(crate) fn wipe<T: Word>(buf: &mut [T]) {
         unsafe { core::ptr::write_volatile(x as *mut T, T::ZERO) };
     }
     core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::SeqCst);
+    #[cfg(test)]
+    tests::WIPES.with(|n| n.set(n.get() + 1));
+}
+
+/// How much stack [`wipe_stack`] clears: the deepest signing path (Ed25519's sign down to one
+/// field multiplication, P-256's ladder, SHA-512's compress) went about 3 KiB below its caller,
+/// in release and in dev builds (measured 2026-12-12, x86-64); 16 KiB leaves room for builds at
+/// opt-level 0 and other targets, at about 2 us a call.
+const STACK_WIPE: usize = 16 * 1024;
+
+/// Zeros over the stack just below the caller, where the functions it called kept their
+/// temporaries (a field element's limbs, a product's partial sums, spilled values). Called by a
+/// function that worked on a secret, after that work and before it returns: its callees' frames
+/// lay where this function's frame lies now. Never inlined, so it has a frame of its own.
+#[inline(never)]
+pub(crate) fn wipe_stack() {
+    let mut below = [0u64; STACK_WIPE / 8];
+    wipe(&mut below);
+    #[cfg(test)]
+    tests::STACK_WIPES.with(|n| n.set(n.get() + 1));
 }
 
 /// SHA-256's constants K (FIPS 180-4, 4.2.2): the first 32 bits of the fractional parts of the
@@ -185,6 +218,8 @@ fn compress(h: &mut [u32; 8], block: &[u8; 64]) {
     for (x, y) in h.iter_mut().zip([a, b, c, d, e, f, g, hh]) {
         *x = x.wrapping_add(y);
     }
+    // the message schedule is the block itself, and the block may be a key or a password
+    wipe(&mut w);
 }
 
 /// Lowercase hexadecimal, as `sha256sum` prints a digest.
@@ -201,6 +236,12 @@ pub fn hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    thread_local! {
+        /// How many times [`wipe`] and [`wipe_stack`] ran on this thread (tests run in threads).
+        pub(crate) static WIPES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        pub(crate) static STACK_WIPES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
 
     const PRIMES: [u128; 64] = [
         2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109, 113, 127, 131, 137, 139, 149, 151, 157, 163,
@@ -261,6 +302,68 @@ mod tests {
         assert_eq!(p256::sign(&k, &k), p256::sign(&k, &k));
         let s = chacha::seal(&k, &[1; 12], b"a", b"plain");
         assert_eq!(chacha::open(&k, &[1; 12], b"a", &s).as_deref(), Some(&b"plain"[..]));
+    }
+
+    /// Every way that works on a private key or a nonce runs its wipes and clears the stack
+    /// after itself (counted on this thread), and the answers stay those of the known-answer tests.
+    #[test]
+    fn the_secret_paths_wipe() {
+        let count = |f: &dyn Fn()| {
+            let (w, s) = (WIPES.with(|n| n.get()), STACK_WIPES.with(|n| n.get()));
+            f();
+            (WIPES.with(|n| n.get()) - w, STACK_WIPES.with(|n| n.get()) - s)
+        };
+        let k = [9u8; 32];
+        use std::hint::black_box as keep;
+        let paths: [(&str, usize, &dyn Fn()); 6] = [
+            ("ed25519 sign", 20, &|| { keep(ed25519::sign(&k, b"m")); }),
+            ("ed25519 public key", 10, &|| { keep(ed25519::public_key(&k)); }),
+            ("p256 sign", 15, &|| { keep(p256::sign(&k, &k)); }),
+            ("p256 public key", 5, &|| { keep(p256::public_key(&k)); }),
+            ("p256 nonce", 5, &|| { keep(p256::rfc6979_k(&k, &k)); }),
+            ("x25519", 5, &|| { keep(x25519::public(&k)); }),
+        ];
+        for (name, at_least, f) in paths {
+            let (wipes, stacks) = count(f);
+            assert!(wipes >= at_least, "{name}: {wipes} wipes");
+            assert!(stacks >= 1, "{name}: the stack was not cleared");
+        }
+        // a message schedule wiped per block: two blocks, at least two wipes
+        let (wipes, _) = count(&|| { keep(Sha256::digest(&[1; 100])); });
+        assert!(wipes >= 2);
+        let (wipes, _) = count(&|| { keep(sha512::Sha512::digest(&[1; 200])); });
+        assert!(wipes >= 2);
+        // the same signatures as before the wipes (RFC 8032 7.1 test 1, RFC 6979 A.2.5)
+        let seed: [u8; 32] = core::array::from_fn(|i| u8::from_str_radix(&"9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"[i * 2..i * 2 + 2], 16).unwrap());
+        assert_eq!(hex(&ed25519::sign(&seed, b"")), "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b");
+        let x: [u8; 32] = core::array::from_fn(|i| u8::from_str_radix(&"C9AFA9D845BA75166B5C215767B1D6934E50C3DB36E89B127B8A622B120F6721"[i * 2..i * 2 + 2], 16).unwrap());
+        let (_, s) = p256::sign(&x, &Sha256::digest(b"sample")).unwrap();
+        assert_eq!(hex(&s), "f7cb1c942d657c41d436c7a1b6e29f65f3e900dbb9aff4064dc4ab2f843acda8");
+    }
+
+    /// What the work costs (run on purpose: `cargo test --release -p phai-crypto -- --ignored
+    /// --nocapture timings`): signing, the key ladder and hashing, per call.
+    #[test]
+    #[ignore]
+    fn timings() {
+        let time = |name: &str, n: u32, f: &mut dyn FnMut()| {
+            f();
+            let t = std::time::Instant::now();
+            for _ in 0..n {
+                f();
+            }
+            println!("{name}: {:.1} us", t.elapsed().as_secs_f64() * 1e6 / n as f64);
+        };
+        let k = [9u8; 32];
+        let mut sink = 0u8;
+        time("ed25519 sign", 300, &mut || sink ^= ed25519::sign(&k, b"message")[0]);
+        time("p256 sign", 100, &mut || sink ^= p256::sign(&k, &k).unwrap().0[0]);
+        time("x25519", 300, &mut || sink ^= x25519::public(&k)[0]);
+        let mb = vec![7u8; 1 << 20];
+        time("sha256 1 MiB", 50, &mut || sink ^= Sha256::digest(&mb)[0]);
+        time("sha512 1 MiB", 50, &mut || sink ^= sha512::Sha512::digest(&mb)[0]);
+        time("sha512-crypt 5000 rounds", 20, &mut || sink ^= shacrypt::sha512_crypt(b"pw", b"saltsalt", None).len() as u8);
+        println!("({sink})");
     }
 
     #[test]

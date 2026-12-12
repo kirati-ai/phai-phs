@@ -175,6 +175,15 @@ struct Point {
     z: L,
 }
 
+impl Point {
+    /// Zeros over the coordinates: a point made from a secret scalar (d G, k G, the ladder's).
+    fn wipe(&mut self) {
+        for c in [&mut self.x, &mut self.y, &mut self.z] {
+            crate::wipe(c);
+        }
+    }
+}
+
 struct Curve {
     f: Mont,
     b: L,
@@ -245,7 +254,8 @@ impl Curve {
         Point { x: x3, y: y3, z: z3 }
     }
 
-    /// k * P by a Montgomery ladder: the same additions whatever k's bits are.
+    /// k * P by a Montgomery ladder: the same additions whatever k's bits are. The second rung
+    /// is wiped; the caller wipes the point it gets when k is secret.
     fn mul(&self, k: &L, p: &Point) -> Point {
         let mut r0 = self.infinity();
         let mut r1 = *p;
@@ -257,14 +267,18 @@ impl Curve {
             r0 = self.add(&r0, &r0);
             cswap(m, &mut r0, &mut r1);
         }
+        r1.wipe();
         r0
     }
 
     /// The affine x and y (normal form), or None for the point at infinity.
+    /// The affine x and y (normal form), or None for the point at infinity. 1/Z is wiped (Z
+    /// belongs to k G when signing).
     fn affine(&self, p: &Point) -> Option<(L, L)> {
-        let zi = self.f.inv(&p.z);
+        let mut zi = self.f.inv(&p.z);
         let x = self.f.from(&self.f.mul(&p.x, &zi));
         let y = self.f.from(&self.f.mul(&p.y, &zi));
+        crate::wipe(&mut zi);
         (p.z != [0; 4]).then_some((x, y))
     }
 }
@@ -299,8 +313,16 @@ pub fn public_key(private: &[u8; 32]) -> Option<[u8; 65]> {
     let mut d = from_be(private);
     let ok = !is_zero(&d) && lt(&d, &N);
     let c = Curve::new();
-    let point = if ok { c.affine(&c.mul(&d, &c.g())) } else { None };
+    let point = if ok {
+        let mut dg = c.mul(&d, &c.g());
+        let xy = c.affine(&dg);
+        dg.wipe();
+        xy
+    } else {
+        None
+    };
     crate::wipe(&mut d);
+    crate::wipe_stack();
     let (x, y) = point?;
     let mut out = [0u8; 65];
     out[0] = 4;
@@ -310,7 +332,7 @@ pub fn public_key(private: &[u8; 32]) -> Option<[u8; 65]> {
 }
 
 /// RFC 6979 3.2: the nonce k for the private key `x` and the message hash `h1` (SHA-256).
-/// The generator's K and V, and the messages holding the private key, are wiped.
+/// The generator's K and V, the messages holding the private key, and each candidate are wiped.
 pub fn rfc6979_k(private: &[u8; 32], h1: &[u8; 32]) -> [u8; 32] {
     let h1o = to_be(&reduce_n(&from_be(h1))); // bits2octets
     let mut v = [1u8; 32];
@@ -325,11 +347,14 @@ pub fn rfc6979_k(private: &[u8; 32], h1: &[u8; 32]) -> [u8; 32] {
     v = hmac_sha256(&k, &v);
     loop {
         v = hmac_sha256(&k, &v);
-        let t = from_be(&v);
-        if !is_zero(&t) && lt(&t, &N) {
+        let mut t = from_be(&v);
+        let good = !is_zero(&t) && lt(&t, &N);
+        crate::wipe(&mut t);
+        if good {
             let out = v;
             crate::zeroize(&mut k);
             crate::zeroize(&mut v);
+            crate::wipe_stack();
             return out;
         }
         let mut m = [&v[..], &[0]].concat();
@@ -351,31 +376,40 @@ pub fn sign(private: &[u8; 32], h: &[u8; 32]) -> Option<([u8; 32], [u8; 32])> {
     let n = Mont::new(N);
     let z = reduce_n(&from_be(h));
     let mut kb = rfc6979_k(private, h);
-    // the private scalar d and the nonce k (whoever learns k learns d) are wiped on every way out
-    let wipe_all = |d: &mut L, k: &mut L, kb: &mut [u8; 32], km: &mut L| {
+    // the private scalar d and the nonce k (whoever learns k learns d) are wiped on every way
+    // out, then the stack the ladder and the field steps used
+    let wipe_all = |d: &mut L, k: &mut L, kb: &mut [u8; 32]| {
         crate::wipe(d);
         crate::wipe(k);
-        crate::wipe(km);
         crate::zeroize(kb);
+        crate::wipe_stack();
     };
     loop {
         let mut k = from_be(&kb);
-        let Some((x, _)) = c.affine(&c.mul(&k, &c.g())) else {
-            wipe_all(&mut d, &mut k, &mut kb, &mut [0; 4]);
+        let mut kg = c.mul(&k, &c.g());
+        let affine = c.affine(&kg);
+        kg.wipe();
+        let Some((x, mut y)) = affine else {
+            wipe_all(&mut d, &mut k, &mut kb);
             return None;
         };
+        crate::wipe(&mut y);
         let r = reduce_n(&x);
         if !is_zero(&r) {
-            // s = k^-1 (z + r d) mod n, in Montgomery form
+            // s = k^-1 (z + r d) mod n, in Montgomery form; everything but r, z and s holds d or k
             let mut km = n.to(&k);
-            let rd = n.mul(&n.to(&r), &n.to(&d));
-            let sum = n.add(&n.to(&z), &rd);
-            let s = n.from(&n.mul(&n.inv(&km), &sum));
+            let mut kinv = n.inv(&km);
+            let mut dm = n.to(&d);
+            let mut rd = n.mul(&n.to(&r), &dm);
+            let mut sum = n.add(&n.to(&z), &rd);
+            let s = n.from(&n.mul(&kinv, &sum));
+            for v in [&mut km, &mut kinv, &mut dm, &mut rd, &mut sum] {
+                crate::wipe(v);
+            }
             if !is_zero(&s) {
-                wipe_all(&mut d, &mut k, &mut kb, &mut km);
+                wipe_all(&mut d, &mut k, &mut kb);
                 return Some((to_be(&r), to_be(&s)));
             }
-            crate::wipe(&mut km);
         }
         crate::wipe(&mut k);
         // r or s of zero: astronomically unlikely; the next value of the RFC 6979 generator
