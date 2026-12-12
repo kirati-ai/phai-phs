@@ -148,6 +148,22 @@ PHS อ่าน phai-sql ทุกคำขอ ขณะที่ PHP อ่า
 blueprint ข้อ 3.3 ล1 เขียนใหม่: `phs::db` บน `phai_data::Connection` (MySQL/MariaDB, PostgreSQL, SQL Server, Firebird, MongoDB, Redis, phai-sql, ผ่าน SSH; `execute` รับ params)
 สิ่งที่ต้องเพิ่มในบ้านแม่: ค้างการเชื่อมต่อต่อ thread (วันนี้เปิด-ปิดทุกครั้ง) และเลิกพึ่ง crate นอก (native-tls = OpenSSL บน Linux ทำให้ไฟล์ static ไม่ได้; phai-crypto ยังขาด SHA-1, PBKDF2)
 
+## 2026-12-12 (ต่อ): ป1 ทำจริง (phai-phs's session)
+
+เจ้านาย: "เริ่มทำ เลยค่อยๆ ไล่ๆ ไปทีละ ป limit 5 ชม. ดูด้วย"
+
+commit ทีละขั้น ทุกขั้นมีเทสต์ (รายละเอียดใน docs/blueprint.md 6.1 ป1 "ทำแล้ว"):
+- `dbc24bc` ป1ก ตรวจหัวก่อน body, multipart ไม่เขียนไฟล์ก่อน `_csrf` ถูก (`secure::check_origin`, `upload::parse_gated`)
+- `b2dc653` ป1ข CSP มี nonce (compiler ใส่ใน `<script>` ทุกตัว: `Node::Nonce`, `req.nonce_attr()`), Permissions-Policy, HSTS, `req.set_header`
+- `8e89b16` ป1ค `secure::private_dir/private_file` (0700/0600), `secure::is_within`, ข้อมูลใต้ `public/` ไม่เริ่ม
+- `fddc8e0` ป1ง `phs audit` (`apps/phs/src/audit.rs`), `phs check` ไม่ผ่านเมื่อมี error, `phs new` ใส่ `#![forbid(unsafe_code)]`
+- `69b8f2a` ป1จ `files::public_file` คืนไฟล์ที่เปิดแล้ว บน Linux ผ่าน phai-beneath (dependency เฉพาะ Linux)
+- `f892b54` ป1ฉ cookie `__Host-` เมื่อ HTTPS
+- เทสต์: phs 27 + เซิร์ฟเวอร์จริง 14, phs-cli 10 + 1, phs-compile 37 ผ่านบน Windows; phs 29 + เซิร์ฟเวอร์ 13 ผ่านบน Alpine-Phai (เปิด VM เองแล้วปิดแล้ว)
+- ร้านไผ่ build ใหม่ (`_page.rs` มี nonce), ดูหน้าจริงแล้ว: nonce ใน CSP ตรงกับใน `<script>`
+
+ต่อไป: ป1 ข้อสุดท้าย (เชื่อ `X-Forwarded-Proto` เฉพาะจาก proxy ที่ตั้งไว้) แล้ว ป2 fuzz
+
 ## เริ่มตรงนี้ หลังโควตา 5 ชั่วโมง reset (เจ้านาย 2026-12-12: "จดไว้ใน handoff เริ่มเขียนทีละขั้น หลัง reset")
 
 แผนครบใน docs/blueprint.md แล้ว (3.2 ทุก OS, 3.3 ทุกอย่างที่ PHP มี, 3.4 ครอบครัวก่อน, 3.5 ชื่อ/logo/รุ่น/กฎหมาย, 6.1 ความปลอดภัย)

@@ -507,7 +507,7 @@ keep-alive และส่งทีละส่วนใน phai-http, **Publish
 
 | ชิ้น | สถานะ | เหลือ |
 |---|---|---|
-| ป1 ปิดช่องที่รู้แล้ว | มีแล้ว: forbid(unsafe), escape ตามที่, CSRF, header พื้นฐาน, ห้าม `..` | ตรวจก่อนอ่าน body, phai-beneath, `phs audit`, สิทธิ์ไฟล์, CSP/HSTS |
+| ป1 ปิดช่องที่รู้แล้ว | **เกือบครบ (2026-12-12)**: ตรวจหัวก่อน body และไม่เขียนไฟล์อัปโหลดก่อน token, CSP มี nonce + Permissions-Policy + HSTS, cookie `__Host-`, ไฟล์ 0600/0700 และข้อมูลใต้ `public/` ไม่เริ่ม, `phs audit`, ไฟล์นิ่งเปิดด้วย phai-beneath (เทสต์บน Alpine-Phai ผ่าน) | เชื่อ `X-Forwarded-Proto` เฉพาะจาก proxy ที่ตั้งไว้ |
 | ป2 fuzz ทุกตัวอ่านหน้าประตู | ยัง | ทั้งหมด |
 | ป3 กำแพงรอบแต่ละเว็บ (phai-box) | แยก process และผู้ใช้แล้ว | Landlock, seccomp, rlimit; ลองบน Alpine-Phai |
 | ป4 `.phsa` ที่ลงนาม | ยัง | ทั้งหมด |
@@ -632,6 +632,17 @@ PHP ออกตัวแก้เมื่อ 2026-10-21 (8.5.12, 8.4.27, 8.3.3
   - cookie ชื่อ `__Host-` เมื่อเป็น HTTPS
   - header `Server` ไม่บอกรุ่น (วันนี้ส่งแค่ `phs`)
 - **เสร็จเมื่อ:** เทสต์ของแต่ละข้อผ่าน และ `phs audit` บนร้านไผ่ไม่พบอะไร
+- **ทำแล้ว 2026-12-12** (commit ป1ก-ป1ฉ):
+  - คำขอที่เปลี่ยนข้อมูลถูกตรวจ `Sec-Fetch-Site`, `Origin` และ cookie ก่อนแกะ body; multipart ไม่เขียนไฟล์จนกว่า `_csrf` (ซึ่ง compiler ใส่เป็นช่องแรกของฟอร์ม) มาก่อนและถูก
+  - CSP: script ได้จากเว็บเองหรือที่มี nonce ของคำตอบนั้น compiler ใส่ nonce ในทุก `<script>` ของหน้าเอง ค่าที่หลุดที่ก็ยังรันไม่ได้;
+    `object-src 'none'`, `base-uri 'self'`, `frame-ancestors 'self'`; หน้าเปลี่ยนเองได้ด้วย `req.set_header` ซึ่ง `phs audit` เห็น
+  - cookie เป็น `__Host-` เมื่อเป็น HTTPS และอ่านเฉพาะชื่อนั้น
+  - `phs audit`: error `unsafe`, `static mut` (`phs check` ไม่ผ่าน); warning `thread_local!`, `static` ที่เปลี่ยนค่าได้, SQL ด้วย `format!`, `Command`,
+    `main.rs` ไม่มี `forbid(unsafe_code)`; note ทุกที่ที่เปิดค่าปลอดภัยเอง; ยอมรับด้วย `phs-audit: ok เหตุผล` ซึ่งยังแสดงอยู่ (ร้านไผ่มี 1 ที่: lock ตอนสร้างฐานข้อมูล)
+  - ไฟล์นิ่งเปิดครั้งเดียวแล้วส่ง handle นั้น บน Linux ด้วย openat2 ใต้ `public/` ไม่ตาม `..` และ link ใด ๆ (เข้มกว่าเดิม: link ที่ชี้ในโฟลเดอร์ก็ไม่ตาม)
+  - **ข้อยกเว้นของ forbid(unsafe):** `phai-beneath` ของ phai-os มี `unsafe` ที่เรียก syscall (openat2) อยู่ในตัวเล็ก ๆ ที่เดียว; crate ของ PHS เองยัง forbid ทั้งหมด
+  - **ยังเหลือ:** `is_https` เชื่อ `X-Forwarded-Proto` จากใครก็ได้ (ผลวันนี้: คนส่งเองได้แค่ cookie Secure และ HSTS ที่เบราว์เซอร์ของเขาเองทิ้ง)
+    ควรเชื่อเฉพาะเมื่อมาจาก proxy ที่ตั้งไว้ (`trust_proxy` ใน `phs.toml`) และ FastCGI ใช้ param `HTTPS`
 
 **ป2 fuzz ทุกตัวอ่านที่อยู่หน้าประตู** (ใช้ `phai-fuzz` เป็น library)
 - **เป้า:**
