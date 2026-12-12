@@ -271,3 +271,13 @@ commit ทีละขั้น ทุกขั้นมีเทสต์ (ร�
 
 ผล: `cargo test --offline --workspace` ผ่านทั้งหมด (phs 39+18, phs-compile 39, phs-cli 18 + serve 1 รวมขั้น `phs serve stop`), `phs audit` ของ 4 เว็บตัวอย่างผ่าน, build ใหม่ทุกเว็บตัวอย่างแล้ว
 ยังเหลือ (ของ phai-os ไม่แก้ที่นี่): keep-alive ใน phai-http และ multipart แบบ stream: บอก session ของ phai-os
+
+## 2026-12-12 (ต่อ): phai-phs build ได้จาก clone เดียว (phai-phs's session)
+
+เจ้านาย: "Yes, copy them in" และ "ถ้าแก้ไขที่ phai-os จะมาที่นี่โดยอัตโนมัติ ก็ใช้ได้เลย"
+- crate ของ phai-os 7 ตัวที่ phs ใช้ (phai-http, phai-crypto, phai-sys, phai-beneath, phai-box, phai-tar, phai-fw) คัดมาไว้ที่ `crates/` จาก phai-os `07d1c9d`
+  ที่มาและวิธีดึงของใหม่: `crates/FROM-PHAI-OS.md`; ที่ต่างจาก phai-os มีจุดเดียว: เทสต์ firewall.conf ของ CD ของ phai-os ใน phai-fw
+- `apps/phs-fuzz` เป็น workspace ของตัวเอง (ยังต้องมี phai-fuzz ของ phai-os ข้างๆ) ออกจาก workspace หลัก
+- `.gitattributes`: testdata ไม่ถูกแปลงเป็น CRLF (clone บน Windows ทำเทสต์ ECDH ของ phai-crypto พัง)
+- เมื่อ phai-os ขยับ: `cargo test` ล้มที่ `apps/phs/tests/from_phai_os.rs` พร้อมบอกชื่อ crate แล้วรัน `sh crates/from-phai-os.sh`
+- ยืนยันแล้ว: clone ใหม่ไว้ใน scratchpad โดยไม่มี phai-os ข้างๆ `cargo test --offline --workspace` ผ่านทั้งหมด

@@ -17,11 +17,20 @@ brought here so that phai-phs builds from one clone, without phai-os beside it (
 The only change from phai-os: phai-fw's test that phai-os's CD `firewall.conf` matches the defaults is
 left out (that file is phai-os's).
 
-**Keeping them in step.** phai-os is where they grow. A fix made here goes to phai-os too (tell its
-session); to take phai-os's newer version, copy the crate again from a committed phai-os
-(`git -C ../phai-os archive <commit> crates/phai-x | tar -x`), write the commit here, and run every
-test. Should phai-os become public, the paths in the Cargo.toml files can point there again and
-these copies go.
+**Keeping them in step.** phai-os is where they grow; a fix made here goes to phai-os too (tell its
+session). On a machine with phai-os beside phai-phs, `cargo test` tells by itself when phai-os has moved
+on: `apps/phs/tests/from_phai_os.rs` compares what both sides have committed and fails, naming the
+crates (a clone of phai-phs alone skips it). Then:
+
+```
+sh crates/from-phai-os.sh
+cargo test --offline --workspace
+```
+
+The script takes all seven again from phai-os's HEAD (or `sh crates/from-phai-os.sh <commit>`) and
+leaves phai-fw's one test out again; write the new commit above and commit by name. Cargo cannot follow
+phai-os by itself here: a clone of phai-phs alone has no phai-os to follow. Should phai-os become
+public, the paths in the Cargo.toml files can point there again and these copies go.
 
 `apps/phs-fuzz` still needs phai-os's `phai-fuzz` beside this folder; it is a workspace of its own,
 so nothing else needs it.
