@@ -730,6 +730,29 @@ PHP ออกตัวแก้เมื่อ 2026-10-21 (8.5.12, 8.4.27, 8.3.3
 - สุดท้าย: ป5, ป6 และ ป7 ซึ่งเดินไปพร้อม ร3
 - **ก่อนเปิดตัว (5.2):** ป1-ป4 ต้องเสร็จ
 
+### การตรวจจากภายนอก รอบที่ 2 และ 3 (Gemini, 2026-12-12)
+
+เจ้านายให้ Gemini ตรวจในสำเนา `phai-phs-v2` (รายงาน `code_security_audit_v2.md`, `_v3.md` อยู่ที่นั่น ไม่ commit ที่ไหน) แล้วให้ session นี้
+"อ่าน v2 และ v3 แก้ไข แล้วแก้ไขไปในชั้นเดียวกันเลย" ทุกข้อตรวจกับโค้ดของ main ก่อน ข้อจริงแก้ด้วยเทสต์ที่ล้มก่อนแก้ (commit ace8510,
+c050b48, 0f80a7e และการเปลี่ยน `Limbs` ถัดไป; รายละเอียดใน HANDOFF)
+
+| ชั้น | สิ่งที่ปิด | ตรวจบน |
+|---|---|---|
+| ตัว compile | JS ใน `<script>` (regex หลัง return/if, template ซ้อน, comment, สตริงขึ้นบรรทัด), ค่าใน `<script src>` และ `javascript:`, comment จบตามเบราว์เซอร์, svg/math, entity, `<div/>`, ฟอร์ม post ที่ action เป็นค่าไม่ส่ง token ไปเว็บอื่น, address ชนกัน | Windows |
+| `phs audit` | forbid(unsafe) ในโค้ดจริง, การยอมรับต้องมีเหตุผล, `br"`, `Command as`, SQL ต่อสาย, Rust ในแท็กของ `.phs` | Windows |
+| runtime | IP จริงหลัง proxy (X-Forwarded-For จาก proxy ที่เชื่อเท่านั้น, FastCGI ด้วย), ผู้เขียนเดียวต่อการเชื่อมต่อ, IPv6 ต่อ /64, ขีดจำกัดแยกกัน, รหัสผ่าน ≤ 4096, `Reply::file` ไม่ส่งไฟล์ภายใน, db หลัง panic, thread ค้างมีเพดาน, session/CSRF/CSV, อัปโหลดแบบไหลลงดิสก์ (`--max-upload`) | Windows + Alpine-Phai |
+| `phs serve` | `.phsa` ชื่อซ้ำ, แพ็กเกจผูกกับเว็บ, ห้ามย้อนรุ่นข้าม restart, โฟลเดอร์เหนือ data ของ root, log 0600 | Windows (+ ส่วน root บน Alpine-Phai) |
+| phai-http | ไม่จองหน่วยความจำก่อนข้อมูลมา, ฉีดหัวข้อ, framing ซ้ำ, ตัวควบคุม, `#`, สถานะนอกช่วง | Windows + Alpine-Phai |
+| phai-crypto | RSA e, ECDSA DER เข้ม, x25519 ศูนย์ทั้งหมด, AES ขนาดคีย์และเพดาน GCM, ล้างความลับ (`wipe` ฟังก์ชันเดียวที่ unsafe, `wipe_stack`, W ของ SHA, `Limbs` ล้างตัวเอง) | Windows + Alpine-Phai (ยกเว้น `Limbs`: Windows และ build musl ผ่าน รอ VM) |
+| phai-box | seccomp กรอง socket เสมอ (netlink EPERM, getaddrinfo ยังได้), landlock เปิดครั้งเดียว, handle บน Windows | Alpine-Phai (`phai-box-try` ปฏิเสธ 11/11) |
+| phai-beneath | นอก Linux: symlink/junction, สลับระหว่างตรวจ (Windows ถามที่อยู่จริง), hard link (EMLINK), truncate หลังตรวจ | Windows + Alpine-Phai |
+
+ข้อที่ Gemini เขียนผิด: 403 จาก `last_url_external` และ X-Forwarded-For หลายบรรทัดเป็นบั๊กในโค้ดของ Gemini เอง (main ไม่มี); tags.rs
+จริงแต่ไม่ใช่ช่องโหว่ ข้อที่ไม่มีใครเอื้อมถึง: ค่าใน register ของ CPU, สำเนาที่ผู้เรียกเก็บไว้เอง, ระบบนอก Linux และ Windows ใน phai-beneath
+
+**ยังต้องทำ:** (1) Fable review โค้ดทั้งรอบ (เจ้านายนัด 2026-12-13); (2) รันการเปลี่ยน `Limbs` บน Alpine-Phai เมื่อ VM ว่าง (ทางนั้นกำลังแก้โค้ด);
+(3) ส่งการแก้ใน crates ของ phai-os (รายการใน crates/FROM-PHAI-OS.md) ให้ session ของ phai-os; (4) ป1-ป7 ยังต้องผ่าน "เสร็จเมื่อ" ของตัวเอง
+
 ## 7. ความเสี่ยง (บอกครั้งเดียว)
 
 - **เวลา build ของ Rust คือศัตรูของ "แก้แล้วเห็นผล"** เป้า ≤ 2 วินาทีต้องวัดตั้งแต่ ร1.5 ถ้าไม่ถึง ทางต่อไปคือแยกแต่ละหน้าเป็น
@@ -739,6 +762,7 @@ PHP ออกตัวแก้เมื่อ 2026-10-21 (8.5.12, 8.4.27, 8.3.3
 
 ## 8. งานถัดไป เรียงตามลำดับ
 
+0. Fable review รอบ v2/v3 (ข้อ 6.1 "การตรวจจากภายนอก"), แก้ตามที่เจอ; รัน `Limbs` บน Alpine-Phai เมื่อ VM ว่าง; ส่งการแก้ crates ให้ phai-os
 1. เจ้านายตอบ ร-ข ถึง ร-จ (หรือปล่อยไว้ = เดินตามข้อเสนอ)
 2. ความปลอดภัย ป1 และ ป2 (ข้อ 6.1) ก่อนงานใหม่อื่น แล้ว อ1 และ อ2 (ข้อ 3.2: แยกชั้น OS, Windows เป็นบริการ)
    แล้วห้องสมุดตามลำดับของครอบครัว (ข้อ 3.4: ล1 MySQL, ล4, ล9, ล2...) สลับกับงานความเร็ว (keep-alive ต้องคุยกับ phai-os)

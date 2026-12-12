@@ -30,8 +30,9 @@ Changes from phai-os:
     limits; secrets wiped (`wipe`: write_volatile + compiler_fence, the crate's one
     `#[allow(unsafe_code)]` under `deny(unsafe_code)`): AES, SHA-256/512 state, HMAC/HKDF, ChaCha20/Poly1305 keys,
     Ed25519/X25519/P-256 private values, CMAC subkeys, shacrypt; signing and key-making temporaries too (named locals, and
-    `wipe_stack` clears 16 KiB of stack below each secret path; SHA's W per block). Not reached: registers, the
-    heap `Vec`s of ecdsa.rs's variable-time ECDH bignum (`Limbs` is a public Vec), copies a caller keeps.
+    `wipe_stack` clears 16 KiB of stack below each secret path; SHA's W per block). `bignum::Limbs` is a type of
+    its own that wipes its whole buffer on drop (RSA, ecdsa.rs's ECDH; its API changed from `Vec<u32>`: no phai-os crate
+    outside phai-crypto uses it). Not reached: registers, copies a caller keeps.
   - phai-http also: a status outside 100-599 is sent as 500 (`valid_status`).
   - phai-box: seccomp always filters `socket()` (AF_UNIX only without the network; with it AF_UNIX, AF_INET,
     AF_INET6: netlink then gets EPERM, check glibc's getaddrinfo on phai-os); landlock opens each path once

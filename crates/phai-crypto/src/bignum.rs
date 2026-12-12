@@ -1,10 +1,61 @@
 //! Whole numbers of fixed size modulo an odd number, in Montgomery form (P. Montgomery, "Modular
 //! multiplication without trial division", 1985; the CIOS loop of Koc, Acar and Kaliski, 1996):
-//! the arithmetic under RSA (RFC 8017) and the NIST curves (FIPS 186-5). Verification only: the
-//! values are public, so the work is not made constant-time.
+//! the arithmetic under RSA (RFC 8017) and the NIST curves (FIPS 186-5). Not constant-time: for
+//! verifying (public values) and ECDH key shares used once; every number is wiped when dropped.
 
-/// A number as 32-bit limbs, least significant first.
-pub type Limbs = Vec<u32>;
+/// A number as 32-bit limbs, least significant first. Its whole allocation (the spare capacity
+/// too) is wiped when it is dropped: ECDH's steps work on values made from a private key, and
+/// each step's temporaries are freed at once. Its length is fixed when it is made (no `push`, no
+/// growth), so the buffer never moves and leaves no copy behind; a clone is a new `Limbs` that
+/// wipes itself in turn. It reads and writes as a `[u32]`.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct Limbs(Vec<u32>);
+
+impl Limbs {
+    /// `n` zero limbs.
+    pub fn zero(n: usize) -> Limbs {
+        Limbs(vec![0; n])
+    }
+
+    /// A copy of `l`, in a buffer of exactly its size.
+    pub fn from_slice(l: &[u32]) -> Limbs {
+        Limbs(l.to_vec())
+    }
+
+    /// Zeros over the whole allocation: filled to its capacity first (never past it, so no new
+    /// buffer), which reaches limbs a shortening left beyond the length, then one volatile wipe.
+    fn burn(&mut self) {
+        let cap = self.0.capacity();
+        self.0.resize(cap, 0);
+        crate::wipe(&mut self.0);
+    }
+}
+
+impl Drop for Limbs {
+    fn drop(&mut self) {
+        self.burn();
+    }
+}
+
+impl core::ops::Deref for Limbs {
+    type Target = [u32];
+    fn deref(&self) -> &[u32] {
+        &self.0
+    }
+}
+
+impl core::ops::DerefMut for Limbs {
+    fn deref_mut(&mut self) -> &mut [u32] {
+        &mut self.0
+    }
+}
+
+/// The limbs are not printed: they may be made from a secret.
+impl core::fmt::Debug for Limbs {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "Limbs({} limbs)", self.0.len())
+    }
+}
 
 /// Big-endian bytes to `n` limbs (extra high bytes must be zero; None if not).
 pub fn from_be(b: &[u8], n: usize) -> Option<Limbs> {
@@ -12,7 +63,7 @@ pub fn from_be(b: &[u8], n: usize) -> Option<Limbs> {
     if b.len() > n * 4 {
         return None;
     }
-    let mut l = vec![0u32; n];
+    let mut l = Limbs::zero(n);
     for (i, &byte) in b.iter().rev().enumerate() {
         l[i / 4] |= (byte as u32) << (8 * (i % 4));
     }
@@ -88,10 +139,10 @@ impl Mont {
         }
         let m0 = inv.wrapping_neg();
         // R mod m, then doubled up to R^2 mod m
-        let mut r = vec![0u32; n];
+        let mut r = Limbs::zero(n);
         // 2^(32n) mod m: start from 1 and double 32n times
         r[0] = 1;
-        let mut mt = Mont { m, n, m0, r2: vec![] };
+        let mut mt = Mont { m, n, m0, r2: Limbs::default() };
         for _ in 0..(64 * n) {
             mt.double_in(&mut r);
         }
@@ -100,7 +151,7 @@ impl Mont {
     }
 
     /// x = 2x mod m (x < m).
-    fn double_in(&self, x: &mut Limbs) {
+    fn double_in(&self, x: &mut [u32]) {
         let mut carry = 0u32;
         for limb in x.iter_mut() {
             let nc = *limb >> 31;
@@ -115,7 +166,8 @@ impl Mont {
     /// a * b / R mod m (CIOS).
     pub fn mul(&self, a: &[u32], b: &[u32]) -> Limbs {
         let n = self.n;
-        let mut t = vec![0u32; n + 2];
+        // the partial products are wiped with it
+        let mut t = Limbs::zero(n + 2);
         for i in 0..n {
             let mut c = 0u64;
             for j in 0..n {
@@ -138,7 +190,7 @@ impl Mont {
             t[n - 1] = s as u32;
             t[n] = t[n + 1] + (s >> 32) as u32;
         }
-        let mut r: Limbs = t[..n].to_vec();
+        let mut r = Limbs::from_slice(&t[..n]);
         if t[n] != 0 || cmp(&r, &self.m) != std::cmp::Ordering::Less {
             sub_in(&mut r, &self.m);
         }
@@ -152,19 +204,19 @@ impl Mont {
 
     /// Out of it.
     pub fn from(&self, x: &[u32]) -> Limbs {
-        let mut one = vec![0u32; self.n];
+        let mut one = Limbs::zero(self.n);
         one[0] = 1;
         self.mul(x, &one)
     }
 
     pub fn one(&self) -> Limbs {
-        let mut one = vec![0u32; self.n];
+        let mut one = Limbs::zero(self.n);
         one[0] = 1;
         self.to(&one)
     }
 
     pub fn add(&self, a: &[u32], b: &[u32]) -> Limbs {
-        let mut r = a.to_vec();
+        let mut r = Limbs::from_slice(a);
         let c = add_in(&mut r, b);
         if c == 1 || cmp(&r, &self.m) != std::cmp::Ordering::Less {
             sub_in(&mut r, &self.m);
@@ -173,7 +225,7 @@ impl Mont {
     }
 
     pub fn sub(&self, a: &[u32], b: &[u32]) -> Limbs {
-        let mut r = a.to_vec();
+        let mut r = Limbs::from_slice(a);
         if sub_in(&mut r, b) == 1 {
             add_in(&mut r, &self.m);
         }
@@ -203,8 +255,11 @@ impl Mont {
 
     /// x mod m for any x of up to n limbs (by subtracting: for x below a few times m).
     pub fn reduce(&self, x: &[u32]) -> Limbs {
-        let mut r = x.to_vec();
-        r.resize(self.n, 0);
+        // one buffer, big enough at once: resizing it never moves it (a longer x's high limbs
+        // stay in its spare capacity, which the drop wipes too)
+        let mut r = Limbs(Vec::with_capacity(self.n.max(x.len())));
+        r.0.extend_from_slice(x);
+        r.0.resize(self.n, 0);
         while cmp(&r, &self.m) != std::cmp::Ordering::Less {
             sub_in(&mut r, &self.m);
         }
@@ -213,5 +268,52 @@ impl Mont {
 
     pub fn limbs(&self) -> usize {
         self.n
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::WIPES;
+
+    fn wipes() -> usize {
+        WIPES.with(|n| n.get())
+    }
+
+    /// A dropped number runs its wipe, and so does each clone, on its own buffer.
+    #[test]
+    fn a_dropped_number_is_wiped() {
+        let a = from_be(&[0xab; 32], 8).unwrap();
+        let b = a.clone();
+        assert_eq!(a, b);
+        assert_ne!(a.as_ptr(), b.as_ptr(), "a clone has a buffer of its own");
+        let before = wipes();
+        drop(a);
+        assert_eq!(wipes() - before, 1);
+        assert!(b.iter().all(|&x| x == 0xabababab), "the clone is untouched");
+        drop(b);
+        assert_eq!(wipes() - before, 2);
+    }
+
+    /// The wipe covers the whole allocation: limbs a shortening left past the length are zeroed
+    /// too, in place (the buffer does not move).
+    #[test]
+    fn the_wipe_reaches_the_spare_capacity() {
+        let mut l = Limbs(Vec::with_capacity(8));
+        l.0.extend_from_slice(&[0xdead_beef; 8]);
+        l.0.truncate(2);
+        let (ptr, cap) = (l.0.as_ptr(), l.0.capacity());
+        l.burn();
+        assert_eq!((l.0.as_ptr(), l.0.capacity(), l.len()), (ptr, cap, cap));
+        assert!(l.iter().all(|&x| x == 0));
+        // reduce keeps one buffer even when x is longer than m
+        let m = Mont::new(from_be(&[0xff, 0xff, 0xff, 0xfb], 1).unwrap());
+        let r = m.reduce(&[5, 0, 0]);
+        assert_eq!((&r[..], r.0.capacity()), (&[5u32][..], 3));
+    }
+
+    #[test]
+    fn debug_does_not_print_the_value() {
+        assert_eq!(format!("{:?}", Limbs::from_slice(&[7, 7])), "Limbs(2 limbs)");
     }
 }

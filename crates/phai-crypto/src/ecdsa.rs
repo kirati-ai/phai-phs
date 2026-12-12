@@ -5,7 +5,9 @@
 //! secp256r1 key share, which servers without X25519 (Office 365) ask for.
 //!
 //! The scalar multiplication is not constant-time: right for verifying (public values) and for a
-//! key share used once and thrown away, not for a long-lived private key.
+//! key share used once and thrown away, not for a long-lived private key. Every number of every
+//! step ([`Limbs`]) wipes its buffer when it is dropped, so what ECDH makes from the private key
+//! is not left on the heap.
 
 use crate::bignum::{cmp, from_be, is_zero, to_be, Limbs, Mont};
 
@@ -17,13 +19,6 @@ pub struct Curve {
     b: Limbs,
     gx: Limbs,
     gy: Limbs,
-}
-
-/// Zeros over a point's coordinates: the accumulator of a ladder over a secret scalar.
-fn wipe_point(p: &mut (Limbs, Limbs, Limbs)) {
-    for c in [&mut p.0, &mut p.1, &mut p.2] {
-        crate::wipe(c);
-    }
 }
 
 fn hex(s: &str) -> Vec<u8> {
@@ -76,7 +71,7 @@ impl Curve {
     fn double(&self, (x, y, z): &(Limbs, Limbs, Limbs)) -> (Limbs, Limbs, Limbs) {
         let f = &self.p;
         if is_zero(z) || is_zero(y) {
-            return (f.one(), f.one(), vec![0; f.limbs()]);
+            return (f.one(), f.one(), Limbs::zero(f.limbs()));
         }
         let delta = f.mul(z, z);
         let gamma = f.mul(y, y);
@@ -114,7 +109,7 @@ impl Curve {
         let h = f.sub(&u2, &u1);
         let rr = f.sub(&s2, &s1);
         if is_zero(&h) {
-            return if is_zero(&rr) { self.double(p1) } else { (f.one(), f.one(), vec![0; f.limbs()]) };
+            return if is_zero(&rr) { self.double(p1) } else { (f.one(), f.one(), Limbs::zero(f.limbs())) };
         }
         let h2 = f.add(&h, &h);
         let i = f.mul(&h2, &h2);
@@ -130,15 +125,14 @@ impl Curve {
     }
 
     /// u1 G + u2 Q (scalars big-endian), Shamir's trick. For ECDH one scalar is the secret: each
-    /// accumulator is wiped when the next one replaces it (the steps' own temporaries are not).
+    /// accumulator, and each step's temporaries, wipe themselves when dropped ([`Limbs`]).
     fn twin(&self, u1: &[u8], q: &(Limbs, Limbs, Limbs), u2: &[u8]) -> (Limbs, Limbs, Limbs) {
         let f = &self.p;
         let g = (self.gx.clone(), self.gy.clone(), f.one());
         let gq = self.add(&g, q);
-        let mut acc = (f.one(), f.one(), vec![0; f.limbs()]);
+        let mut acc = (f.one(), f.one(), Limbs::zero(f.limbs()));
         for i in 0..u1.len() * 8 {
-            let mut doubled = self.double(&acc);
-            wipe_point(&mut acc);
+            let doubled = self.double(&acc);
             let b1 = (u1[i / 8] >> (7 - i % 8)) & 1;
             let b2 = (u2[i / 8] >> (7 - i % 8)) & 1;
             let plus = match (b1, b2) {
@@ -147,12 +141,9 @@ impl Curve {
                 (0, 1) => Some(q),
                 _ => None,
             };
+            // the replaced accumulator (and `doubled`, when added to) are dropped, so wiped
             acc = match plus {
-                Some(p) => {
-                    let sum = self.add(&doubled, p);
-                    wipe_point(&mut doubled);
-                    sum
-                }
+                Some(p) => self.add(&doubled, p),
                 None => doubled,
             };
         }
@@ -165,25 +156,21 @@ impl Curve {
             return None;
         }
         let f = &self.p;
-        let mut zi = f.inv(z);
-        let mut zi2 = f.mul(&zi, &zi);
-        let mut zi3 = f.mul(&zi2, &zi);
-        let (mut xm, mut ym) = (f.mul(x, &zi2), f.mul(y, &zi3));
-        let (mut xa, mut ya) = (f.from(&xm), f.from(&ym));
-        let out = (to_be(&xa, self.bytes), to_be(&ya, self.bytes));
-        // Z belongs to a point made from a secret in ECDH
-        for v in [&mut zi, &mut zi2, &mut zi3, &mut xm, &mut ym, &mut xa, &mut ya] {
-            crate::wipe(v);
-        }
-        Some(out)
+        // Z belongs to a point made from a secret in ECDH: these wipe themselves when dropped
+        let zi = f.inv(z);
+        let zi2 = f.mul(&zi, &zi);
+        let zi3 = f.mul(&zi2, &zi);
+        let (xm, ym) = (f.mul(x, &zi2), f.mul(y, &zi3));
+        let (xa, ya) = (f.from(&xm), f.from(&ym));
+        Some((to_be(&xa, self.bytes), to_be(&ya, self.bytes)))
     }
 
     /// A private key from random bytes (as many as the curve's size), when they make one: not 0
     /// and below n (SP 800-56A 5.6.1.2.2, "testing candidates"); otherwise draw again.
     pub fn secret(&self, random: &[u8]) -> Option<Vec<u8>> {
-        let mut k = from_be(random, self.bytes / 4).filter(|_| random.len() == self.bytes)?;
+        // k wipes itself when dropped
+        let k = from_be(random, self.bytes / 4).filter(|_| random.len() == self.bytes)?;
         let good = !is_zero(&k) && cmp(&k, &self.n.m) == std::cmp::Ordering::Less;
-        crate::wipe(&mut k);
         good.then(|| random.to_vec())
     }
 
@@ -191,9 +178,8 @@ impl Curve {
     pub fn public(&self, secret: &[u8]) -> Vec<u8> {
         let g = (self.gx.clone(), self.gy.clone(), self.p.one());
         let zero = vec![0u8; secret.len()];
-        let mut point = self.twin(secret, &g, &zero);
+        let point = self.twin(secret, &g, &zero);
         let (x, y) = self.affine(&point).unwrap_or_default();
-        wipe_point(&mut point);
         let mut out = vec![4u8];
         out.extend_from_slice(&x);
         out.extend_from_slice(&y);
@@ -217,13 +203,11 @@ impl Curve {
             return None;
         }
         let zero = vec![0u8; secret.len()];
-        let mut point = self.twin(&zero, &(qx, qy, self.p.one()), secret);
-        let shared = self.affine(&point).map(|(x, mut y)| {
+        let point = self.twin(&zero, &(qx, qy, self.p.one()), secret);
+        self.affine(&point).map(|(x, mut y)| {
             crate::zeroize(&mut y);
             x
-        });
-        wipe_point(&mut point);
-        shared
+        })
     }
 
     /// Verifies (r, s) over `hash` with the public point (uncompressed: 04 || x || y).
@@ -339,6 +323,20 @@ mod tests {
         // 0 and n are not keys
         assert_eq!(c.secret(&[0; 32]), None);
         assert_eq!(c.secret(&to_be(&c.n.m, 32)), None);
+    }
+
+    /// ECDH's steps wipe what they make: thousands of numbers (every temporary of every
+    /// double-and-add step over the secret scalar), each one wiped as it is dropped.
+    #[test]
+    fn ecdh_shared_wipes_its_numbers() {
+        let c = Curve::p256();
+        let peer = c.public(&[0x22; 32]);
+        let before = crate::tests::WIPES.with(|n| n.get());
+        let shared = c.shared(&[0x11; 32], &peer);
+        let wipes = crate::tests::WIPES.with(|n| n.get()) - before;
+        assert!(shared.is_some());
+        // 256 doublings of about 20 numbers each, plus the additions and the inverse
+        assert!(wipes >= 256 * 20, "{wipes} wipes");
     }
 
     #[test]

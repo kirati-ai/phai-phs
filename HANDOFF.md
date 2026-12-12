@@ -363,3 +363,19 @@ phai-os แก้ในสำเนาของเรา (crates/FROM-PHAI-OS.md
 - phai-crypto: ค่าชั่วคราวจากกุญแจ/nonce ใน ed25519, p256, ecdsa (ECDH), x25519 ถูกล้าง + `wipe_stack` 16 KiB; W ของ SHA ล้างทุก block;
   เวลาวัดไม่เห็นต่าง (เครื่องไม่ว่าง ±30%); ที่ยังไม่ถึง: register, Vec บน heap ของ bignum ใน ECDH แบบใช้ครั้งเดียว (ต้องเปลี่ยน API ของ Limbs)
 - เทสต์: Windows ผ่านทั้งหมด; Alpine-Phai (ผู้ช่วยเปิดเองแล้วปิดแล้ว): crypto 52, beneath 5, phs 58 + server 34 + wall 1, phs-cli 25 + 1 ผ่าน
+
+## 2026-12-12 (ต่อ): `Limbs` ล้างตัวเอง, และสิ่งที่รอพรุ่งนี้ (phai-phs's session)
+
+- phai-crypto `bignum::Limbs` เป็นชนิดของตัวเอง (ไม่ใช่ `Vec<u32>`): ตอนทิ้งเขียนศูนย์ทับทั้ง buffer ถึง capacity, ไม่มีตัวไหนโตจนย้ายที่,
+  Debug ไม่พิมพ์ค่า; ECDH แบบใช้ครั้งเดียวใน ecdsa.rs และ RSA ได้ผลนี้เอง (เทสต์ `a_dropped_number_is_wiped`,
+  `the_wipe_reaches_the_spare_capacity`, `ecdh_shared_wipes_its_numbers`); phai-os ไม่มี crate อื่นใช้ `Limbs` (อ่านแล้ว ไม่แก้)
+- ระหว่างทำ ผู้ช่วยสลับไฟล์เพื่อวัดเวลา แล้วสำเนาเก่าใน scratchpad ทับ 12 ไฟล์ของ phai-crypto; เจ้านายอนุญาตแล้ว ดึงคืนจาก HEAD
+  (`git checkout HEAD -- ...`), ใส่การแก้ใน lib.rs กลับ, เทสต์ทั้งหมดผ่าน (phai-crypto 56) **บทเรียน:** วัดก่อน/หลังใน worktree หรือสำเนา
+  ไม่สลับไฟล์ใน repo
+- **เวลายังเชื่อไม่ได้:** RSA verify และ ECDH ดูช้าลง 1.3-1.5 เท่า แต่ ed25519 ที่ไม่ได้แก้ก็ช้าลง 15% ในรอบเดียวกัน (เครื่องไม่ว่าง):
+  วัดใหม่ตอนเครื่องว่าง `cargo test --release -p phai-crypto -- --ignored --nocapture timings` เทียบกับ 0f80a7e
+- **Linux:** การเปลี่ยน `Limbs` build musl ผ่าน แต่ยังไม่รันบน Alpine-Phai (เจ้านาย: VM ยังไม่ว่าง ทางโน้นแก้โค้ดอยู่)
+
+**พรุ่งนี้ (2026-12-13):** Fable review โค้ดทั้งรอบ v2/v3 (commit ace8510, c050b48, 0f80a7e และ commit นี้; สรุปใน docs/blueprint.md ข้อ 6.1
+"การตรวจจากภายนอก รอบที่ 2 และ 3"); รัน Linux ทั้งหมดอีกรอบเมื่อ VM ว่าง; ส่ง 20 ไฟล์ใน crates ของ phai-os (crates/FROM-PHAI-OS.md) ให้
+session ของ phai-os

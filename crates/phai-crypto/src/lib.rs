@@ -36,8 +36,8 @@ pub mod x25519;
 /// limbs and partial products inside one multiplication, values the compiler spilled) are not
 /// named one by one: after signing, making a key or an X25519 ladder, [`wipe_stack`] writes zeros
 /// over the stack those steps used. Still not reached: values left in registers (overwritten by
-/// the next code that runs), the heap values of `ecdsa.rs`'s variable-time ECDH (`Limbs` are
-/// `Vec`s freed by each step; that path is for key shares used once), and what the caller keeps.
+/// the next code that runs) and what the caller keeps. The heap numbers of `bignum.rs` (RSA and
+/// `ecdsa.rs`'s variable-time ECDH) are [`bignum::Limbs`], which wipe their whole buffer on drop.
 pub fn zeroize(buf: &mut [u8]) {
     wipe(buf);
 }
@@ -363,6 +363,9 @@ mod tests {
         time("sha256 1 MiB", 50, &mut || sink ^= Sha256::digest(&mb)[0]);
         time("sha512 1 MiB", 50, &mut || sink ^= sha512::Sha512::digest(&mb)[0]);
         time("sha512-crypt 5000 rounds", 20, &mut || sink ^= shacrypt::sha512_crypt(b"pw", b"saltsalt", None).len() as u8);
+        let c = ecdsa::Curve::p256();
+        let peer = c.public(&[0x22; 32]);
+        time("p256 ECDH shared (bignum)", 50, &mut || sink ^= c.shared(&k, &peer).unwrap()[0]);
         println!("({sink})");
     }
 
