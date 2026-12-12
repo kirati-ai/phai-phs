@@ -77,15 +77,18 @@ pub fn pack(root: &Path, program: &Path, info: &Info, out: &Path) -> Result<u64,
     let made = (|| -> io::Result<()> {
         let f = io::BufWriter::new(fs::File::create(&tmp)?);
         let mut w = phai_tar::Writer::new(f);
+        let bin = fs::read(program)?;
+        // what it was made from and what was made, so a build again can be compared (p4)
         let toml = format!(
-            "# ภาษาไผ่ · PHS site archive\nformat = {FORMAT}\nname = {}\narch = {}\nos = {}\nbuilt = {}\n",
+            "# ภาษาไผ่ · PHS site archive\nformat = {FORMAT}\nname = {}\narch = {}\nos = {}\nbuilt = {}\nsource_sha256 = {}\nprogram_sha256 = {}\n",
             quote(&info.name),
             quote(&info.arch),
             quote(&info.os),
-            info.built
+            info.built,
+            quote(&source_hash(root)?),
+            quote(&hex(&phai_crypto::Sha256::digest(&bin)))
         );
         w.member(&file_header("phsa.toml", toml.len() as u64, 0o644), toml.as_bytes())?;
-        let bin = fs::read(program)?;
         w.member(&file_header("site", bin.len() as u64, 0o755), &bin)?;
         let public = root.join("public");
         if public.is_dir() {
@@ -108,6 +111,38 @@ pub fn pack(root: &Path, program: &Path, info: &Info, out: &Path) -> Result<u64,
     }
     fs::rename(&tmp, out).map_err(|e| format!("{}: {e}", out.display()))?;
     Ok(fs::metadata(out).map(|m| m.len()).unwrap_or(0))
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// SHA-256 over the site's sources: each file's path, its length and its bytes, in path order
+/// (Cargo.toml, Cargo.lock, and every file under src/, pages/, layouts/, parts/, public/).
+pub fn source_hash(root: &Path) -> io::Result<String> {
+    let mut files = Vec::new();
+    for top in ["src", "pages", "layouts", "parts", "public"] {
+        let d = root.join(top);
+        if d.is_dir() {
+            walk(&d, &mut files)?;
+        }
+    }
+    for f in ["Cargo.toml", "Cargo.lock"] {
+        if root.join(f).is_file() {
+            files.push(root.join(f));
+        }
+    }
+    let mut named: Vec<(String, PathBuf)> = files.into_iter().map(|f| (f.strip_prefix(root).unwrap_or(&f).to_string_lossy().replace('\\', "/"), f)).collect();
+    named.sort();
+    let mut h = phai_crypto::Sha256::new();
+    for (name, f) in named {
+        let data = fs::read(&f)?;
+        h.update(name.as_bytes());
+        h.update(&[0]);
+        h.update(&(data.len() as u64).to_be_bytes());
+        h.update(&data);
+    }
+    Ok(hex(&h.finish()))
 }
 
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
@@ -143,7 +178,11 @@ fn safe_name(raw: &[u8]) -> Result<PathBuf, String> {
 pub fn read_info(phsa: &Path) -> Result<Info, String> {
     let f = fs::File::open(phsa).map_err(|e| format!("{}: {e}", phsa.display()))?;
     let mut r = phai_tar::Reader::new(io::BufReader::new(f));
-    let h = r.next_header().map_err(|e| format!("{}: {e}", phsa.display()))?.ok_or("ไฟล์ว่าง / an empty archive")?;
+    let mut h = r.next_header().map_err(|e| format!("{}: {e}", phsa.display()))?.ok_or("ไฟล์ว่าง / an empty archive")?;
+    // a signed one has its signature first (sign.rs)
+    if h.path == b"phsa.sig" {
+        h = r.next_header().map_err(|e| format!("{}: {e}", phsa.display()))?.ok_or("ไฟล์ว่าง / an empty archive")?;
+    }
     if h.path != b"phsa.toml" || h.size > 64 * 1024 {
         return Err(format!("{}: ไม่ใช่ .phsa (ไม่มี phsa.toml ก่อน) / not a .phsa", phsa.display()));
     }
@@ -192,8 +231,17 @@ fn unpack_into(phsa: &Path, dir: &Path) -> Result<Info, String> {
     let mut info = None;
     let mut has_site = false;
     let mut total = 0u64;
+    let mut first_member = true;
     while let Some(h) = r.next_header().map_err(|e| at(&e))? {
         let rel = safe_name(&h.path).map_err(|e| at(&e))?;
+        // the signature, checked before unpacking (sign.rs), only ever as the first member
+        let was_first = std::mem::replace(&mut first_member, false);
+        if h.path == b"phsa.sig" {
+            if was_first {
+                continue;
+            }
+            return Err(at(&"phsa.sig ต้องอยู่ก่อนทุกอย่าง / phsa.sig must come first"));
+        }
         match h.kind {
             phai_tar::Kind::Directory => {
                 fs::create_dir_all(dir.join(&rel)).map_err(|e| at(&e))?;

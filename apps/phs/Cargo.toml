@@ -16,3 +16,5 @@ phs-compile = { path = "../../crates/phs-compile" }
 # phs serve runs a site as phs's own tests do; .phsa is a ustar archive (POSIX, phai-tar)
 phs = { path = "../../crates/phs" }
 phai-tar = { path = "../../../phai-os/crates/phai-tar" }
+# Ed25519 and SHA-512 for signed .phsa (sign.rs), written from RFC 8032 and FIPS 180-4
+phai-crypto = { path = "../../../phai-os/crates/phai-crypto" }

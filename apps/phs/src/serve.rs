@@ -402,7 +402,34 @@ impl Site {
         let dir = eng.state.join("run").join(&self.conf.name).join(&version);
         if !phsa::program(&dir).exists() {
             let _ = fs::remove_dir_all(&dir);
-            if let Err(e) = fs::create_dir_all(dir.parent().unwrap()).map_err(|e| e.to_string()).and_then(|_| phsa::unpack(&self.conf.phsa, &dir)).and_then(|info| info.runs_here().map(|_| info)) {
+            // the file is copied into phs's own folder first, and that copy is checked and
+            // unpacked: a swap of the original after the check changes nothing (p4)
+            let copy = dir.with_extension("phsa");
+            let keys_dir = eng.config.join("keys");
+            let got = fs::create_dir_all(dir.parent().unwrap())
+                .and_then(|_| fs::copy(&self.conf.phsa, &copy))
+                .map_err(|e| format!("{}: {e}", self.conf.phsa.display()))
+                .and_then(|_| {
+                    let (keys, bad) = crate::sign::keys(&keys_dir);
+                    for b in bad {
+                        say(&self.log, &format!("{}: {b}", self.conf.name));
+                    }
+                    match crate::sign::check(&copy, &keys)? {
+                        Some(who) => say(&self.log, &format!("{} รุ่น {version} ลงนามโดย {who} / signed by {who}", self.conf.name)),
+                        None if keys.is_empty() => say(&self.log, &format!(
+                            "{} รุ่น {version} ไม่ได้ลงนาม และ {} ไม่มีกุญแจ: ใครเขียนไฟล์นี้ได้ก็เปลี่ยนเว็บได้ / not signed and no keys in {}: whoever can write the file can change the site",
+                            self.conf.name,
+                            keys_dir.display(),
+                            keys_dir.display()
+                        )),
+                        None => return Err(format!("{}: ไม่ได้ลงนาม แต่เครื่องนี้รับแค่ที่ลงนาม / not signed, and this machine runs only signed ones", self.conf.phsa.display())),
+                    }
+                    Ok(())
+                })
+                .and_then(|_| phsa::unpack(&copy, &dir))
+                .and_then(|info| info.runs_here().map(|_| info));
+            let _ = fs::remove_file(&copy);
+            if let Err(e) = got {
                 say(&self.log, &format!("{}: {e}", self.conf.name));
                 let _ = fs::remove_dir_all(&dir);
                 self.bad = Some(version);

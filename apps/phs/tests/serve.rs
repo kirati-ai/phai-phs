@@ -141,6 +141,36 @@ fn serve_keeps_a_site_running_through_crashes_and_new_versions() {
     let text = std::fs::read_to_string(log.join("t.log")).unwrap();
     assert!(text.contains("phsa"), "{text}");
 
+    // keys on the machine: only signed versions run (p4)
+    let keys_made = Command::new(PHS).args(["key", "new", "owner"]).arg(root.join("mykeys")).status().unwrap();
+    assert!(keys_made.success());
+    std::fs::create_dir_all(conf.join("keys")).unwrap();
+    std::fs::copy(root.join("mykeys/owner.pub"), conf.join("keys/owner.pub")).unwrap();
+    pack(&site, "3", &phsa);
+    std::thread::sleep(Duration::from_secs(4));
+    assert_eq!(get(&addr, "/version.txt").as_deref(), Some("2"), "an unsigned version ran");
+    assert!(std::fs::read_to_string(log.join("t.log")).unwrap().contains("not signed"));
+    let signed = |version: &str| {
+        std::fs::write(site.join("public/version.txt"), version).unwrap();
+        let tmp = phsa.with_extension("new");
+        let st = Command::new(PHS).args(["pack"]).arg(&site).args(["--program", PHS, "--out"]).arg(&tmp).arg("--sign").arg(root.join("mykeys/owner.key")).status().unwrap();
+        assert!(st.success());
+        tmp
+    };
+    let four = signed("4");
+    std::fs::rename(&four, &phsa).unwrap();
+    until("signed version 4 served", 60, || get(&addr, "/version.txt").as_deref() == Some("4"));
+    // version 5 signed, then one byte of it changed: refused, 4 goes on
+    let five = signed("5");
+    let mut b = std::fs::read(&five).unwrap();
+    let at = b.len() / 2;
+    b[at] ^= 1;
+    std::fs::write(&five, &b).unwrap();
+    std::fs::rename(&five, &phsa).unwrap();
+    std::thread::sleep(Duration::from_secs(4));
+    assert_eq!(get(&addr, "/version.txt").as_deref(), Some("4"), "a changed version ran");
+    assert!(std::fs::read_to_string(log.join("t.log")).unwrap().contains("changed after signing"));
+
     // only one version's folder left
     until("old folders gone", 30, || std::fs::read_dir(state.join("run/t")).unwrap().flatten().filter(|e| e.path().is_dir()).count() == 1);
 

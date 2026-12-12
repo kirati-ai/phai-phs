@@ -17,6 +17,7 @@ mod audit;
 mod conf;
 mod phsa;
 mod serve;
+mod sign;
 
 use phs_compile::site::{self, Built};
 use phs_compile::Pos;
@@ -28,7 +29,9 @@ const USAGE: &str = "ภาษาไผ่ · PHS (Phai Hypertext Server)
   phs audit [DIR]                 ตรวจความปลอดภัยของโค้ดเว็บ / check the site's code for what is unsafe
   phs dev [DIR] [--listen ADDR]   รัน แก้แล้วเห็นผล / run, rebuilt on every change
   phs bench URL [--conns N] [--seconds S]   วัดคำขอต่อวินาที / requests per second
-  phs pack [DIR] [--target T] [--program FILE] [--out FILE]   เว็บทั้งเว็บเป็นไฟล์ .phsa / the site as one .phsa
+  phs pack [DIR] [--target T] [--program FILE] [--out FILE] [--sign NAME.key]   เว็บทั้งเว็บเป็นไฟล์ .phsa / the site as one .phsa
+  phs key new NAME [DIR]          กุญแจลงนาม .phsa (NAME.key เก็บไว้เอง, NAME.pub ไปไว้ที่ /etc/phs/keys/) / a signing key
+  phs verify FILE.phsa [KEYS_DIR] ใครลงนาม / who signed it
   phs serve [--config /etc/phs] [--state /var/lib/phs] [--log /var/log/phs]   รันทุกเว็บของเครื่อง / run every site
 ";
 
@@ -76,7 +79,31 @@ fn main() -> ExitCode {
             Some(url) => bench(url, value("--conns").and_then(|v| v.parse().ok()).unwrap_or(16), value("--seconds").and_then(|v| v.parse().ok()).unwrap_or(10)),
             None => Err("phs bench http://HOST:PORT/PATH [--conns N] [--seconds S]".into()),
         },
-        "pack" => pack(&dir(&["--target", "--program", "--out"]), value("--target"), value("--program"), value("--out")),
+        "pack" => pack(&dir(&["--target", "--program", "--out", "--sign"]), value("--target"), value("--program"), value("--out"), value("--sign")),
+        "key" => match (rest.first().map(String::as_str), rest.get(1)) {
+            (Some("new"), Some(name)) => sign::new_key(name, Path::new(rest.get(2).map(String::as_str).unwrap_or("."))).map(|(k, p)| {
+                eprintln!("phs: กุญแจลับ / secret key {} (เก็บไว้เอง ห้ามเอาขึ้นเซิร์ฟเวอร์ / keep it, never on a server)", k.display());
+                eprintln!("phs: กุญแจสาธารณะ / public key {} (วางที่ /etc/phs/keys/ ของเครื่องที่รันเว็บ / put in /etc/phs/keys/)", p.display());
+            }),
+            _ => Err("phs key new NAME [DIR]".into()),
+        },
+        "verify" => match rest.first() {
+            Some(f) => {
+                let (keys, bad) = sign::keys(Path::new(rest.get(1).map(String::as_str).unwrap_or("/etc/phs/keys")));
+                for b in bad {
+                    eprintln!("phs: {b}");
+                }
+                match sign::check(Path::new(f), &keys) {
+                    Ok(Some(who)) => {
+                        println!("ลงนามโดย / signed by {who}");
+                        Ok(())
+                    }
+                    Ok(None) => Err(format!("{f}: ไม่ได้ลงนาม / not signed")),
+                    Err(e) => Err(e),
+                }
+            }
+            None => Err("phs verify FILE.phsa [KEYS_DIR]".into()),
+        },
         "serve" => serve::Engine::from_args(rest).and_then(|e| serve::serve(&e, &std::sync::atomic::AtomicBool::new(false))),
         "--help" | "-h" | "help" => {
             print!("{USAGE}");
@@ -182,7 +209,7 @@ fn build(root: &Path, release: bool) -> Result<Built, String> {
 
 /// The site as one `.phsa`: built for release (for `--target`, e.g. x86_64-unknown-linux-musl),
 /// or the program given with `--program` as it is.
-fn pack(root: &Path, target: Option<String>, program: Option<String>, out: Option<String>) -> Result<(), String> {
+fn pack(root: &Path, target: Option<String>, program: Option<String>, out: Option<String>, key: Option<String>) -> Result<(), String> {
     let name = package_name(root)?;
     let target_dir = root.join("target");
     let (program, triple) = match program {
@@ -215,6 +242,10 @@ fn pack(root: &Path, target: Option<String>, program: Option<String>, out: Optio
     let info = phsa::Info { name: name.clone(), arch: arch.clone(), os: os.clone(), built };
     let out = out.map(PathBuf::from).unwrap_or_else(|| target_dir.join(format!("{name}.phsa")));
     let size = phsa::pack(root, &program, &info, &out)?;
+    if let Some(k) = key {
+        let who = sign::sign(&out, Path::new(&k))?;
+        eprintln!("phs: ลงนามด้วยกุญแจ / signed with {who}");
+    }
     phsa::read_info(&out)?; // read back: what was written opens
     eprintln!("phs: {} ({:.1} MB, {arch}-{os})", out.display(), size as f64 / 1e6);
     Ok(())
