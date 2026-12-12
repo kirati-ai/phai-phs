@@ -453,6 +453,9 @@ pub fn run<D: 'static>(site: Site<D>) {
             std::process::exit(2);
         }
     };
+    // the wall goes up before the first thread (Landlock and seccomp hold for this thread and
+    // those it starts after)
+    crate::wall::enter_if_asked(&cfg.root);
     let dev = cfg.dev;
     let fastcgi = cfg.fastcgi;
     let stop_file = cfg.stop_file.clone();
@@ -495,7 +498,35 @@ fn bind(addr: &str, wait: Duration) -> io::Result<TcpListener> {
     }
 }
 
+/// Answers the connections turned away (every thread busy, the queue full) off the accept loop:
+/// 503, the sending side closed, then what the visitor sent read off (at most 64 KB or one
+/// second), so the answer is not lost to a reset (a socket closed with unread data resets).
+/// Its own queue has an end: past it a connection is dropped as it is.
+fn closer() -> SyncSender<TcpStream> {
+    let (tx, rx) = sync_channel::<TcpStream>(256);
+    let _ = std::thread::Builder::new().name("phs-closer".into()).spawn(move || {
+        for conn in rx {
+            let _ = conn.set_write_timeout(Some(Duration::from_secs(1)));
+            let _ = conn.set_read_timeout(Some(Duration::from_millis(200)));
+            let r = phai_http::Response::text(503, "503 ไม่ว่าง ลองใหม่อีกครู่ (busy, try again shortly)\n").with("Retry-After", "2");
+            let _ = (&conn).write_all(&r.to_bytes(now_unix(), false));
+            let _ = conn.shutdown(std::net::Shutdown::Write);
+            let t = Instant::now();
+            let mut buf = [0u8; 8192];
+            let mut read = 0;
+            while read < 64 * 1024 && t.elapsed() < Duration::from_secs(1) {
+                match (&conn).read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => read += n,
+                }
+            }
+        }
+    });
+    tx
+}
+
 fn accept(listener: TcpListener, tx: SyncSender<TcpStream>, stop: Arc<AtomicBool>, fastcgi: bool, waiting: Arc<AtomicUsize>) {
+    let turned_away = closer();
     for conn in listener.incoming() {
         let stopping = stop.load(Ordering::SeqCst);
         let Ok(conn) = conn else {
@@ -522,9 +553,7 @@ fn accept(listener: TcpListener, tx: SyncSender<TcpStream>, stop: Arc<AtomicBool
             TrySendError::Full(conn) if fastcgi => drop(conn), // the web server in front answers 502
             TrySendError::Full(conn) => {
                 // every thread busy and the queue full: say so now rather than keep them waiting
-                let _ = conn.set_write_timeout(Some(Duration::from_secs(2)));
-                let r = phai_http::Response::text(503, "503 ไม่ว่าง ลองใหม่อีกครู่ (busy, try again shortly)\n").with("Retry-After", "2");
-                let _ = (&conn).write_all(&r.to_bytes(now_unix(), false));
+                let _ = turned_away.try_send(conn);
             }
             TrySendError::Disconnected(_) => break,
                 }

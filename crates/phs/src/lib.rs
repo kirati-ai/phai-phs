@@ -18,6 +18,7 @@ pub mod secure;
 pub mod server;
 pub mod thai;
 pub mod upload;
+pub mod wall;
 
 pub use esc::ToJson;
 pub use out::{render_html, Html, IsHtml, MemoryWire, Out, Wire};

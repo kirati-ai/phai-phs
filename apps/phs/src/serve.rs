@@ -83,9 +83,12 @@ pub struct SiteConf {
     pub data: PathBuf,
     /// `trust_proxy = "127.0.0.1,::1"` or `"none"`: whose X-Forwarded-Proto is believed.
     pub trust_proxy: Option<String>,
+    /// `wall = "1"` (the default: the wall goes up, a missing one is said), `"strict"` (not
+    /// started without every wall) or `"0"` (no wall: for a site that must start programs).
+    pub wall: Option<String>,
 }
 
-const SITE_KEYS: [&str; 10] = ["name", "phsa", "listen", "fastcgi", "user", "threads", "page_limit", "session_idle", "data", "trust_proxy"];
+const SITE_KEYS: [&str; 11] = ["name", "phsa", "listen", "fastcgi", "user", "threads", "page_limit", "session_idle", "data", "trust_proxy", "wall"];
 
 pub fn site_conf(file: &Path, state: &Path) -> Result<SiteConf, String> {
     let text = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
@@ -110,6 +113,7 @@ pub fn site_conf(file: &Path, state: &Path) -> Result<SiteConf, String> {
         page_limit: c.int("page_limit")?,
         session_idle: c.int("session_idle")?,
         trust_proxy: c.str("trust_proxy")?,
+        wall: c.str("wall")?,
     })
 }
 
@@ -267,7 +271,7 @@ impl Site {
         if let Some(t) = &c.trust_proxy {
             cmd.arg("--trust-proxy").arg(t);
         }
-        cmd.current_dir(&c.data).env("PHS_DATA", &c.data).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        cmd.current_dir(&c.data).env("PHS_DATA", &c.data).env("PHS_WALL", c.wall.as_deref().unwrap_or("1")).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;

@@ -16,3 +16,5 @@ phai-crypto = { path = "../../../phai-os/crates/phai-crypto" }
 [target.'cfg(target_os = "linux")'.dependencies]
 # public files opened beneath public/ with openat2 (RESOLVE_BENEATH, no links), phai-os's crate
 phai-beneath = { path = "../../../phai-os/crates/phai-beneath" }
+# the wall around a site's process: Landlock, seccomp, NO_NEW_PRIVS (p3)
+phai-box = { path = "../../../phai-os/crates/phai-box" }
