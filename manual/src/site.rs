@@ -34,10 +34,6 @@ pub const MENU: &[Group] = &[
         name: "ข้อมูล",
         items: &[Item { href: "/database", title: "ต่อฐานข้อมูล (Phai SQL)", icon: "M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3zM5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3" }],
     },
-    Group {
-        name: "มาจากภาษาอื่น",
-        items: &[Item { href: "/from-php", title: "มาจาก PHP", icon: "M4 12h13M13 7l5 5-5 5" }],
-    },
 ];
 
 /// ทุกหน้าเรียงตามเมนู

@@ -20,25 +20,20 @@ pub mod page_1_index_page;
 pub mod page_2_database;
 #[path = "../pages/database_page.rs"]
 pub mod page_2_database_page;
-#[path = "../pages/from-php.rs"]
-pub mod page_3_from_php;
-#[path = "../pages/from-php_page.rs"]
-pub mod page_3_from_php_page;
 #[path = "../pages/install.rs"]
-pub mod page_4_install;
+pub mod page_3_install;
 #[path = "../pages/install_page.rs"]
-pub mod page_4_install_page;
+pub mod page_3_install_page;
 #[path = "../pages/start_page.rs"]
-pub mod page_5_start_page;
+pub mod page_4_start_page;
 #[path = "../pages/tutorial.rs"]
-pub mod page_6_tutorial;
+pub mod page_5_tutorial;
 #[path = "../pages/tutorial_page.rs"]
-pub mod page_6_tutorial_page;
+pub mod page_5_tutorial_page;
 
 pub static ROUTES: &[phs::Route] = &[
     phs::Route { segs: &[], file: "pages/index.phs", open: false },
     phs::Route { segs: &[phs::Seg::Lit("database")], file: "pages/database.phs", open: false },
-    phs::Route { segs: &[phs::Seg::Lit("from-php")], file: "pages/from-php.phs", open: false },
     phs::Route { segs: &[phs::Seg::Lit("install")], file: "pages/install.phs", open: false },
     phs::Route { segs: &[phs::Seg::Lit("start")], file: "pages/start.phs", open: false },
     phs::Route { segs: &[phs::Seg::Lit("tutorial")], file: "pages/tutorial.phs", open: false },
@@ -55,7 +50,6 @@ fn call(i: usize, req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs
         2 => page_3(req, db, ans),
         3 => page_4(req, db, ans),
         4 => page_5(req, db, ans),
-        5 => page_6(req, db, ans),
         _ => Err(phs::not_found()),
     }
 }
@@ -76,28 +70,21 @@ ans.page(200, |out| page_2_database_page::render(&page, req, out)) }
 }
 fn page_3(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
     match req.method() {
-        "GET" | "HEAD" => { let page = page_3_from_php::load(req, db)?;
-ans.page(200, |out| page_3_from_php_page::render(&page, req, out)) }
+        "GET" | "HEAD" => { let page = page_3_install::load(req, db)?;
+ans.page(200, |out| page_3_install_page::render(&page, req, out)) }
         _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
     }
 }
 fn page_4(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
     match req.method() {
-        "GET" | "HEAD" => { let page = page_4_install::load(req, db)?;
-ans.page(200, |out| page_4_install_page::render(&page, req, out)) }
+        "GET" | "HEAD" => { ans.page(200, |out| page_4_start_page::render(req, out)) }
         _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
     }
 }
 fn page_5(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
     match req.method() {
-        "GET" | "HEAD" => { ans.page(200, |out| page_5_start_page::render(req, out)) }
-        _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
-    }
-}
-fn page_6(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
-    match req.method() {
-        "GET" | "HEAD" => { let page = page_6_tutorial::load(req, db)?;
-ans.page(200, |out| page_6_tutorial_page::render(&page, req, out)) }
+        "GET" | "HEAD" => { let page = page_5_tutorial::load(req, db)?;
+ans.page(200, |out| page_5_tutorial_page::render(&page, req, out)) }
         _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
     }
 }
