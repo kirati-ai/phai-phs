@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ร้านแรก ทีละขั้น - คู่มือภาษาไผ่</title>
+<link rel="stylesheet" href="help.css">
+<link rel="icon" href="logo.svg">
+<script>try{if(JSON.parse(localStorage.getItem('phai-help-hidden'))&&innerWidth>860)document.documentElement.classList.add('nav-hidden')}catch(e){}</script>
+<script src="help.js" defer></script>
+</head>
+<body>
+<div class="layout">
+<nav id="nav">
+<div class="nav-head"><a class="brand" href="index.html"><img src="logo.svg" alt="" width="26" height="26">คู่มือภาษาไผ่</a><button class="nav-close" type="button" title="ปิดเมนู" aria-label="ปิดเมนู"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6M20 6l-6 6 6 6"/></svg></button><input class="nav-search" type="search" placeholder="ค้นหาในเมนู…" aria-label="ค้นหาในเมนู"></div>
+<div class="nav-body">
+<a href="index.html"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h13V9.5M10 20v-5h4v5"/></svg><span>หน้าแรก</span></a>
+<details class="grp" data-key="เริ่มต้น" open><summary><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span>เริ่มต้น</span></summary><div class="grp-body">
+<a href="start.html"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg><span>ภาษาไผ่คืออะไร</span></a>
+<a href="install.html"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M4 19h16"/></svg><span>ติดตั้ง</span></a>
+<a href="tutorial.html" class="here" aria-current="page"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></svg><span>ร้านแรก ทีละขั้น</span></a>
+</div></details>
+<details class="grp" data-key="ข้อมูล" open><summary><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span>ข้อมูล</span></summary><div class="grp-body">
+<a href="database.html"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3zM5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></svg><span>ต่อฐานข้อมูล (Phai SQL)</span></a>
+</div></details>
+<p class="nav-none" hidden>ไม่พบหน้าที่ตรงกัน</p></div>
+</nav>
+<div class="nav-shade"></div>
+<main>
+<button class="nav-open" type="button" title="เปิดเมนู" aria-label="เปิดเมนู"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+<h1>ร้านแรก ทีละขั้น</h1>
+<p class="lead">ทำร้านค้าเล็ก ๆ มีหน้ารายการสินค้า หน้าสินค้าแต่ละชิ้น และฟอร์มสั่งซื้อ</p>
+<p>ทำตามทีละขั้น ทุกขั้นบันทึกแล้วดูผลในเบราว์เซอร์ได้ทันที โค้ดทั้งหมดในหน้านี้คือร้านตัวอย่างที่ build และรันได้จริง (<code>manual/examples/shop</code>)</p>
+
+<h2>1. สร้างเว็บ</h2>
+<pre><code>phs new shop ร้านของฉัน
+cd shop
+phs dev</code></pre>
+<p>เปิด http://127.0.0.1:8080 จะเห็นหน้าแรกที่ <code>phs new</code> ทำให้ ปล่อย <code>phs dev</code> รันทิ้งไว้ ทุกครั้งที่บันทึกไฟล์ มัน build ใหม่และรีเฟรชเบราว์เซอร์ให้เอง</p>
+<div class="note">ถ้าบันทึกแล้วโค้ดผิด <code>phs dev</code> บอกไฟล์และบรรทัดที่ผิด และเว็บรุ่นล่าสุดที่ build ผ่านยังรันอยู่ต่อ</div>
+
+<h2>2. สินค้าของร้าน: <code>src/site.rs</code></h2>
+<p>ทุกอย่างใน <code>src/site.rs</code> ทุกหน้ามองเห็น ตอนนี้ใส่สินค้าไว้ในโค้ดก่อน หน้า <a href="database.html">ต่อฐานข้อมูล</a> จะย้ายไปไว้ในฐานข้อมูลไผ่</p>
+<pre><code>//! สิ่งที่ทุกหน้าของร้านเห็น: ชื่อร้านและสินค้า (ยังเขียนไว้ในโค้ด หน้า &quot;ต่อฐานข้อมูล&quot; ย้ายไปไว้ใน Phai SQL)
+use phs::prelude::*;
+
+pub fn site_name() -&gt; &amp;&#39;static str {
+    &quot;ร้านของฉัน&quot;
+}
+
+pub struct Product {
+    pub id: i64,
+    pub name: String,
+    pub price: f64,
+}
+
+pub fn products() -&gt; Vec&lt;Product&gt; {
+    vec![
+        Product { id: 1, name: &quot;ตะกร้าไผ่&quot;.into(), price: 250.0 },
+        Product { id: 2, name: &quot;พัดไผ่&quot;.into(), price: 89.5 },
+        Product { id: 3, name: &quot;โคมไฟไผ่&quot;.into(), price: 1290.0 },
+    ]
+}
+
+pub fn product(id: i64) -&gt; Option&lt;Product&gt; {
+    products().into_iter().find(|p| p.id == id)
+}
+</code></pre>
+
+<h2>3. หน้ารายการสินค้า: <code>pages/index.phs</code> และ <code>pages/index.rs</code></h2>
+<p>หน้าแบ่งเป็นสองไฟล์: <code>.rs</code> เตรียมข้อมูล <code>.phs</code> แสดง</p>
+<pre><code>use crate::phs_site::prelude::*;
+
+pub struct Page {
+    pub items: Vec&lt;Product&gt;,
+}
+
+pub fn load(_req: &amp;Request, _db: &amp;Db) -&gt; Result&lt;Page&gt; {
+    Ok(Page { items: products() })
+}
+</code></pre>
+<p><code>load</code> ถูกเรียกทุกครั้งที่มีคนเปิดหน้า สิ่งที่มันคืน (<code>Page</code>) คือสิ่งที่หน้า <code>.phs</code> เห็น: ฟิลด์ <code>items</code> ใช้ในหน้าได้เลย</p>
+<pre><code>&lt;?phs layout &quot;main&quot; ?&gt;
+&lt;?phs let title = &quot;สินค้า&quot;; ?&gt;
+&lt;h1&gt;สินค้าทั้งหมด &lt;?= thai_digits(items.len()) ?&gt; รายการ&lt;/h1&gt;
+&lt;ul&gt;
+&lt;?phs for p in items { ?&gt;
+  &lt;li&gt;&lt;a href=&quot;/product/&lt;?= p.id ?&gt;&quot;&gt;&lt;?= p.name ?&gt;&lt;/a&gt; &lt;?= baht(p.price) ?&gt;&lt;/li&gt;
+&lt;?phs } ?&gt;
+&lt;/ul&gt;
+</code></pre>
+<ul>
+  <li><code>&lt;?phs layout "main" ?&gt;</code> ใช้โครง <code>layouts/main.phs</code> หัวเว็บ ท้ายเว็บ อยู่ที่นั่นที่เดียว</li>
+  <li><code>&lt;?phs let title = "สินค้า"; ?&gt;</code> ตั้งชื่อหน้า layout เอาไปใส่ใน <code>&lt;title&gt;</code></li>
+  <li><code>thai_digits</code> และ <code>baht</code> มีมาให้: ๓ และ 1,290.00 บาท</li>
+  <li><code>&lt;?= p.name ?&gt;</code> escape ให้เสมอ ชื่อสินค้าที่มี <code>&lt;script&gt;</code> ก็แสดงเป็นตัวหนังสือ ไม่รัน</li>
+</ul>
+
+<h2>4. หน้าสินค้าแต่ละชิ้น: <code>pages/product/[id].phs</code></h2>
+<p>ชื่อไฟล์ที่มี <code>[ ]</code> รับค่าจาก URL: <code>/product/2</code> ได้ <code>req.param("id")</code> เป็น <code>"2"</code></p>
+<pre><code>use crate::phs_site::prelude::*;
+
+pub struct Page {
+    pub p: Product,
+    pub ordered: Option&lt;String&gt;,
+}
+
+pub fn load(req: &amp;Request, _db: &amp;Db) -&gt; Result&lt;Page&gt; {
+    let id: i64 = req.param(&quot;id&quot;).parse().map_err(|_| not_found())?;
+    let p = product(id).ok_or_else(not_found)?;
+    Ok(Page { p, ordered: req.session(&quot;ordered&quot;) })
+}
+
+form! {
+    pub struct Order { qty: u32 }
+}
+
+pub fn post_order(req: &amp;Request, _db: &amp;Db, f: Order) -&gt; Result&lt;Reply&gt; {
+    req.set_session(&quot;ordered&quot;, format!(&quot;{} ชิ้น&quot;, f.qty));
+    Ok(Reply::redirect(&amp;format!(&quot;/product/{}&quot;, req.param(&quot;id&quot;))))
+}
+</code></pre>
+<ul>
+  <li><code>.map_err(|_| not_found())?</code> และ <code>.ok_or_else(not_found)?</code>: id ที่ไม่ใช่ตัวเลข หรือไม่มีสินค้า ได้หน้า 404 ไม่ใช่หน้าพัง</li>
+  <li><code>form!</code> บอกว่าฟอร์มส่งอะไรมา และเป็นชนิดไหน: <code>qty</code> เป็นจำนวนเต็มไม่ติดลบ</li>
+  <li><code>post_order</code> รับฟอร์มที่ <code>action="?order"</code> เก็บไว้ใน session แล้วพากลับมาหน้าเดิม</li>
+</ul>
+<pre><code>&lt;?phs layout &quot;main&quot; ?&gt;
+&lt;?phs let title = &amp;p.name; ?&gt;
+&lt;h1&gt;&lt;?= p.name ?&gt;&lt;/h1&gt;
+&lt;p&gt;ราคา &lt;?= baht(p.price) ?&gt;&lt;/p&gt;
+&lt;?phs if let Some(n) = &amp;ordered { ?&gt;
+  &lt;p&gt;สั่งแล้ว &lt;?= n ?&gt; ขอบคุณครับ&lt;/p&gt;
+&lt;?phs } ?&gt;
+&lt;form method=&quot;post&quot; action=&quot;?order&quot;&gt;
+  &lt;label&gt;จำนวน &lt;input name=&quot;qty&quot; type=&quot;number&quot; min=&quot;1&quot; value=&quot;1&quot;&gt;&lt;/label&gt;
+  &lt;?phs if let Some(e) = req.form_error(&quot;qty&quot;) { ?&gt;&lt;b&gt;&lt;?= e ?&gt;&lt;/b&gt;&lt;?phs } ?&gt;
+  &lt;button&gt;สั่งซื้อ&lt;/button&gt;
+&lt;/form&gt;
+&lt;p&gt;&lt;a href=&quot;/&quot;&gt;กลับหน้าสินค้า&lt;/a&gt;&lt;/p&gt;
+</code></pre>
+<p>ฟอร์มไม่ต้องใส่ token กัน CSRF เอง ภาษาไผ่ใส่ให้ตอน build และตรวจให้ทุกครั้งที่ส่งมา</p>
+
+<h2>5. ลองให้มันผิด</h2>
+<table>
+  <tr><th>ลองทำ</th><th>ได้อะไร</th></tr>
+  <tr><td>พิมพ์ <code>abc</code> ในช่องจำนวน (ส่งด้วยเครื่องมืออื่นที่ไม่ตรวจชนิดก่อน)</td><td>หน้าเดิมกลับมา (422) พร้อม "ต้องเป็นจำนวนเต็มไม่ติดลบ" ข้างช่อง</td></tr>
+  <tr><td>ส่งฟอร์มจากเว็บอื่น หรือไม่มี token</td><td>403 โค้ดของคุณไม่ถูกเรียกเลย</td></tr>
+  <tr><td>เปิด <code>/product/99</code> หรือ <code>/product/abc</code></td><td>404</td></tr>
+  <tr><td>ลบ <code>pub price</code> ออกจาก <code>Product</code> แล้วบันทึก</td><td><code>phs dev</code> บอกว่าหน้าไหน บรรทัดไหนใช้ <code>price</code> อยู่ เว็บรุ่นเดิมยังรันต่อ</td></tr>
+</table>
+
+<h2>6. เอาขึ้นเว็บ</h2>
+<pre><code>phs build --release</code></pre>
+<p>ได้โปรแกรมไฟล์เดียวใน <code>target/release/</code> ที่มีทุกหน้าอยู่ข้างใน วิธีเอาขึ้นเซิร์ฟเวอร์อยู่ในหน้า <a href="install.html">ติดตั้ง</a> ข้อ 5</p>
+
+<div class="try">เพิ่มหน้า <code>pages/about.phs</code> ที่บอกว่าร้านอยู่ที่ไหน (ไม่ต้องมี <code>.rs</code> ถ้าหน้าไม่มีข้อมูลต้องดึง) แล้วใส่ลิงก์ไปหน้านั้นใน <code>layouts/main.phs</code></div>
+<div class="pager"><a href="install.html">← ติดตั้ง</a><a href="database.html">ต่อฐานข้อมูล (Phai SQL) →</a></div>
+<p class="muted">ภาษาไผ่ พัฒนาด้วยภาษา Rust · คู่มือนี้เองก็เป็นเว็บภาษาไผ่</p>
+</main>
+</div>
+</body>
+</html>

@@ -239,9 +239,11 @@ phs build --release     build เป็นโปรแกรมเดียว
 phs pack --sign         ห่อเป็น .phsa ที่ลงนาม
 phs serve               รันหลายเว็บบนเซิร์ฟเวอร์ สลับรุ่นไม่ตัดคนใช้
 phs bench URL           วัดความเร็วด้วยตัวเอง
+phs export              ทุกหน้าเป็นไฟล์ .html เปิดได้โดยไม่ต้องมีเซิร์ฟเวอร์
 ```
 
-**คู่มือภาษาไผ่** (หน้าตาแบบคู่มือของสตูดิโอไผ่ และเป็นเว็บภาษาไผ่เอง): `cd manual && phs dev` แล้วเปิด http://127.0.0.1:8080 · ต้นฉบับใน [manual/](manual)
+**คู่มือภาษาไผ่** (หน้าตาแบบคู่มือของสตูดิโอไผ่ และเป็นเว็บภาษาไผ่เอง): เปิด [manual/html/index.html](manual/html/index.html) ในเบราว์เซอร์ได้ทันที (ดาวน์โหลด repository แล้วดับเบิลคลิก ไม่ต้องมีเซิร์ฟเวอร์)
+หรือรันเป็นเว็บ `cd manual && phs dev` แล้วเปิด http://127.0.0.1:8080 · ต้นฉบับใน [manual/](manual) · ไฟล์ html ทำด้วย `phs export`
 
 คู่มือเริ่มต้นแบบสั้น: [docs/start.md](docs/start.md) · สเปกของภาษา: [docs/phs.md](docs/phs.md) · ตัวอย่าง: [examples/raan-phai](examples/raan-phai)
 

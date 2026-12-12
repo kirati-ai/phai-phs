@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ต่อฐานข้อมูล - คู่มือภาษาไผ่</title>
+<link rel="stylesheet" href="help.css">
+<link rel="icon" href="logo.svg">
+<script>try{if(JSON.parse(localStorage.getItem('phai-help-hidden'))&&innerWidth>860)document.documentElement.classList.add('nav-hidden')}catch(e){}</script>
+<script src="help.js" defer></script>
+</head>
+<body>
+<div class="layout">
+<nav id="nav">
+<div class="nav-head"><a class="brand" href="index.html"><img src="logo.svg" alt="" width="26" height="26">คู่มือภาษาไผ่</a><button class="nav-close" type="button" title="ปิดเมนู" aria-label="ปิดเมนู"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6M20 6l-6 6 6 6"/></svg></button><input class="nav-search" type="search" placeholder="ค้นหาในเมนู…" aria-label="ค้นหาในเมนู"></div>
+<div class="nav-body">
+<a href="index.html"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h13V9.5M10 20v-5h4v5"/></svg><span>หน้าแรก</span></a>
+<details class="grp" data-key="เริ่มต้น" open><summary><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span>เริ่มต้น</span></summary><div class="grp-body">
+<a href="start.html"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg><span>ภาษาไผ่คืออะไร</span></a>
+<a href="install.html"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M4 19h16"/></svg><span>ติดตั้ง</span></a>
+<a href="tutorial.html"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></svg><span>ร้านแรก ทีละขั้น</span></a>
+</div></details>
+<details class="grp" data-key="ข้อมูล" open><summary><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span>ข้อมูล</span></summary><div class="grp-body">
+<a href="database.html" class="here" aria-current="page"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3zM5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></svg><span>ต่อฐานข้อมูล (Phai SQL)</span></a>
+</div></details>
+<p class="nav-none" hidden>ไม่พบหน้าที่ตรงกัน</p></div>
+</nav>
+<div class="nav-shade"></div>
+<main>
+<button class="nav-open" type="button" title="เปิดเมนู" aria-label="เปิดเมนู"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+<h1>ต่อฐานข้อมูล</h1>
+<p class="lead">เริ่มที่ฐานข้อมูลไผ่ · Phai SQL: อยู่ในโปรแกรมเดียวกับเว็บ ไม่ต้องตั้งเซิร์ฟเวอร์ฐานข้อมูล ไม่ต้องมีรหัสผ่านให้หลุด</p>
+
+<h2>ทำไมเริ่มที่ฐานข้อมูลไผ่</h2>
+<table>
+  <tr><th></th><th>ฐานข้อมูลไผ่ · Phai SQL</th></tr>
+  <tr><td>ติดตั้ง</td><td>ไม่ต้อง: เป็นไลบรารีที่ build รวมเข้าไปในโปรแกรมของเว็บ</td></tr>
+  <tr><td>ข้อมูลอยู่ที่ไหน</td><td>ไฟล์เดียว เช่น <code>shop.phdb</code> ในโฟลเดอร์ข้อมูลของเว็บ สำรองก็คัดลอกไฟล์ (หรือ <code>backup_to</code> ขณะเว็บรันอยู่)</td></tr>
+  <tr><td>เร็ว</td><td>ไม่มี socket คั่น ไม่ต้อง login ทุกคำขอ ร้านตัวอย่างอ่าน 100 แถวทุกคำขอ ตอบได้ราว 2,000 หน้าต่อวินาที</td></tr>
+  <tr><td>เปิดดูด้วยอะไร</td><td>รูปแบบไฟล์เดียวกับ SQLite: ออกแบบตาราง ดูข้อมูล รัน SQL ได้ใน สตูดิโอฐานข้อมูลไผ่ · Phai DB Studio</td></tr>
+  <tr><td>ปลอดภัย</td><td>เข้ารหัสทั้งไฟล์ได้ (รูปแบบเดียวกับ SQLCipher 4) และบน Linux กำแพงของเว็บให้เว็บเขียนได้แค่โฟลเดอร์ข้อมูลของตัวเอง</td></tr>
+</table>
+<p>เว็บส่วนใหญ่ (ร้านค้า ระบบในสำนักงาน ระบบจองคิว) ใช้ฐานข้อมูลไผ่ได้ตั้งแต่วันแรกจนโตมาก ถ้าต้องต่อฐานข้อมูลที่มีอยู่แล้ว ดู <a href="#others">ฐานข้อมูลอื่น</a> ท้ายหน้า</p>
+
+<h2>1. เพิ่ม phai-sql ใน <code>Cargo.toml</code></h2>
+<pre><code>[dependencies]
+phs = { path = &quot;../phai-phs/crates/phs&quot; }
+phai-sql = { path = &quot;../phai-sql&quot; }</code></pre>
+<p>(ที่อยู่ <code>path</code> คือที่ที่คุณวางต้นฉบับ phai-sql ไว้ ตามหน้า <a href="install.html">ติดตั้ง</a> ข้อ 2)</p>
+
+<h2>2. <code>Db</code> และ <code>open_db</code> ใน <code>src/site.rs</code></h2>
+<p>ถ้า <code>src/site.rs</code> มี <code>pub struct Db</code> และ <code>pub fn open_db()</code> ภาษาไผ่จะเปิดฐานข้อมูลให้หนึ่งตัวต่อ thread ตอนเริ่ม แล้วส่ง <code>db</code> ให้ <code>load</code> และ <code>post_...</code> ของทุกหน้า</p>
+<p>นี่คือ <code>src/site.rs</code> ของร้านจาก <a href="tutorial.html">ร้านแรก ทีละขั้น</a> ที่ย้ายสินค้ามาไว้ในฐานข้อมูลแล้ว:</p>
+<pre><code>//! สิ่งที่ทุกหน้าของร้านเห็น: ฐานข้อมูลไผ่ (Phai SQL) และชนิดของร้าน
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use phai_sql::{Database, Value};
+use phs::prelude::*;
+
+pub fn site_name() -&gt; &amp;&#39;static str {
+    &quot;ร้านของฉัน&quot;
+}
+
+/// การเชื่อมต่อฐานข้อมูล: phs เปิดให้หนึ่งตัวต่อ thread ด้วย open_db()
+pub struct Db(pub Database);
+
+/// ที่เก็บข้อมูลของเว็บ: บนเซิร์ฟเวอร์ phs serve บอกผ่าน PHS_DATA ตอนเขียนใช้ data/
+fn data_dir() -&gt; PathBuf {
+    std::env::var(&quot;PHS_DATA&quot;).map(PathBuf::from).unwrap_or_else(|_| PathBuf::from(&quot;data&quot;))
+}
+
+/// phs เรียกตอนเริ่มแต่ละ thread: ไฟล์ยังไม่มีก็สร้างและใส่สินค้าตั้งต้น
+pub fn open_db() -&gt; Result&lt;Db&gt; {
+    // phs-audit: ok ให้ thread เดียวสร้างไฟล์ตอนเริ่ม ไม่ได้เก็บข้อมูลของคำขอใด
+    static MAKING: Mutex&lt;()&gt; = Mutex::new(());
+    let path = data_dir().join(&quot;shop.phdb&quot;);
+    let _one_at_a_time = MAKING.lock().unwrap_or_else(|e| e.into_inner());
+    if !path.exists() {
+        std::fs::create_dir_all(data_dir())?;
+        let db = Database::create(&amp;path)?;
+        db.execute(
+            &quot;CREATE TABLE product (id INTEGER PRIMARY KEY, name TEXT NOT NULL, price REAL NOT NULL);
+             CREATE TABLE orders (id INTEGER PRIMARY KEY, product INTEGER NOT NULL, qty INTEGER NOT NULL);
+             INSERT INTO product (name, price) VALUES (&#39;ตะกร้าไผ่&#39;, 250), (&#39;พัดไผ่&#39;, 89.5), (&#39;โคมไฟไผ่&#39;, 1290);&quot;,
+            &amp;[],
+        )?;
+    }
+    Ok(Db(Database::open_writable(&amp;path)?))
+}
+
+pub struct Product {
+    pub id: i64,
+    pub name: String,
+    pub price: f64,
+}
+
+/// แถวหนึ่งของ SELECT id, name, price เป็น Product
+fn product_of(r: &amp;[Value]) -&gt; Product {
+    let int = |v: &amp;Value| if let Value::Integer(n) = v { *n } else { 0 };
+    let text = |v: &amp;Value| if let Value::Text(s) = v { s.clone() } else { String::new() };
+    let real = |v: &amp;Value| match v {
+        Value::Real(x) =&gt; *x,
+        Value::Integer(n) =&gt; *n as f64,
+        _ =&gt; 0.0,
+    };
+    Product { id: int(&amp;r[0]), name: text(&amp;r[1]), price: real(&amp;r[2]) }
+}
+
+impl Db {
+    pub fn products(&amp;self) -&gt; Result&lt;Vec&lt;Product&gt;&gt; {
+        let q = self.0.query(&quot;SELECT id, name, price FROM product ORDER BY id&quot;, &amp;[])?;
+        Ok(q.rows.iter().map(|r| product_of(r)).collect())
+    }
+
+    pub fn product(&amp;self, id: i64) -&gt; Result&lt;Option&lt;Product&gt;&gt; {
+        let q = self.0.query(&quot;SELECT id, name, price FROM product WHERE id = ?&quot;, &amp;[id.into()])?;
+        Ok(q.rows.first().map(|r| product_of(r)))
+    }
+
+    pub fn order(&amp;self, product: i64, qty: i64) -&gt; Result&lt;i64&gt; {
+        self.0.execute(&quot;INSERT INTO orders (product, qty) VALUES (?, ?)&quot;, &amp;[product.into(), qty.into()])?;
+        Ok(self.0.last_insert_rowid())
+    }
+}
+</code></pre>
+<ul>
+  <li><b><code>data_dir()</code></b> ตอนเขียนใช้ <code>data/</code> บนเซิร์ฟเวอร์ <code>phs serve</code> บอกโฟลเดอร์ของเว็บผ่าน <code>PHS_DATA</code> (อยู่นอก <code>public/</code> เสมอ ไม่มีทางถูกดาวน์โหลด)</li>
+  <li><b><code>MAKING</code></b> ทุก thread เรียก <code>open_db</code> พร้อมกันตอนเริ่ม ตัวล็อกนี้ให้ thread แรกสร้างไฟล์คนเดียว ที่เหลือรอแล้วเปิดไฟล์ที่สร้างเสร็จแล้ว</li>
+  <li><b><code>product_of</code></b> แปลงแถวของ SQL (<code>Value</code>) เป็น <code>Product</code> ของร้าน หน้า <code>.phs</code> จึงเห็นแต่ชนิดของร้าน ไม่เห็น SQL</li>
+  <li>เมธอดของร้าน (<code>products</code>, <code>product</code>, <code>order</code>) อยู่บน <code>Db</code> หน้าเรียก <code>db.products()?</code> ได้เลย</li>
+</ul>
+
+<h2>3. ใช้ในหน้า</h2>
+<pre><code>use crate::phs_site::prelude::*;
+
+pub struct Page {
+    pub p: Product,
+    pub ordered: Option&lt;String&gt;,
+}
+
+pub fn load(req: &amp;Request, db: &amp;Db) -&gt; Result&lt;Page&gt; {
+    let id: i64 = req.param(&quot;id&quot;).parse().map_err(|_| not_found())?;
+    let p = db.product(id)?.ok_or_else(not_found)?;
+    Ok(Page { p, ordered: req.session(&quot;ordered&quot;) })
+}
+
+form! {
+    pub struct Order { qty: u32 }
+}
+
+pub fn post_order(req: &amp;Request, db: &amp;Db, f: Order) -&gt; Result&lt;Reply&gt; {
+    let id: i64 = req.param(&quot;id&quot;).parse().map_err(|_| not_found())?;
+    let no = db.order(id, f.qty as i64)?;
+    req.set_session(&quot;ordered&quot;, format!(&quot;{} ชิ้น (ใบสั่งที่ {no})&quot;, f.qty));
+    Ok(Reply::redirect(&amp;format!(&quot;/product/{id}&quot;)))
+}
+</code></pre>
+<p><code>db.order(...)</code> คืนเลขใบสั่งที่ฐานข้อมูลเพิ่งสร้าง (<code>last_insert_rowid</code>) หน้า <code>.phs</code> ไม่ต้องเปลี่ยนเลย</p>
+<div class="note">หน้า <code>.phs</code> มองไม่เห็น <code>db</code> ตั้งใจให้เป็นแบบนี้: ทุกการอ่านเขียนฐานข้อมูลอยู่ใน <code>.rs</code> จึงไม่มีทางเผลอยิง SQL ทีละแถวในลูปของหน้า</div>
+
+<h2>4. คำสั่งที่ใช้บ่อย</h2>
+<table>
+  <tr><th>เมธอด</th><th>ทำอะไร</th></tr>
+  <tr><td><code>query(sql, &amp;[ค่า])</code></td><td>SELECT ได้ <code>.columns</code> และ <code>.rows</code> (แถวละ <code>Vec&lt;Value&gt;</code>)</td></tr>
+  <tr><td><code>query_each(sql, &amp;[ค่า], &amp;mut |แถว| ...)</code></td><td>SELECT ทีละแถวโดยไม่เก็บทั้งหมดไว้ในหน่วยความจำ (ตารางใหญ่ ส่งออก CSV) closure คืน <code>false</code> เมื่อพอแล้ว</td></tr>
+  <tr><td><code>execute(sql, &amp;[ค่า])</code></td><td>CREATE, INSERT, UPDATE, DELETE, BEGIN, COMMIT คั่นหลายคำสั่งด้วย <code>;</code> ได้ คืนจำนวนแถวที่เปลี่ยน</td></tr>
+  <tr><td><code>last_insert_rowid()</code></td><td>id ของแถวที่ INSERT ล่าสุดของการเชื่อมต่อนี้</td></tr>
+  <tr><td><code>backup_to(ไฟล์ใหม่)</code></td><td>สำรองทั้งฐานข้อมูลขณะเว็บรันอยู่</td></tr>
+</table>
+<p><code>Value</code> มี <code>Null</code>, <code>Integer</code>, <code>Real</code>, <code>Text</code>, <code>Blob</code> และแปลงจากค่าของ Rust ได้ด้วย <code>.into()</code> (<code>i64</code>, <code>i32</code>, <code>f64</code>, <code>&amp;str</code>, <code>String</code>, <code>Vec&lt;u8&gt;</code>)</p>
+
+<h3>ส่งค่าเป็น parameter เสมอ</h3>
+<pre><code>// ถูก: ค่าไปเป็น parameter ฐานข้อมูลไม่มีวันอ่านมันเป็นคำสั่ง
+db.0.query(&quot;SELECT * FROM product WHERE name = ?&quot;, &amp;[name.into()])?;
+
+// ผิด: ต่อสตริงเอง คนพิมพ์ &#39; OR 1=1 -- ในช่องค้นหาก็อ่านได้ทั้งตาราง
+db.0.query(&amp;format!(&quot;SELECT * FROM product WHERE name = &#39;{name}&#39;&quot;), &amp;[])?;</code></pre>
+<div class="warn"><code>phs audit</code> เตือนทุกที่ที่สร้าง SQL ด้วย <code>format!</code> ถ้าจำเป็นจริง (เช่นชื่อคอลัมน์ที่ให้คนเลือกเรียง) ให้ตรวจค่ากับรายการที่ยอมรับก่อนเสมอ</div>
+
+<h3>หลายคำสั่งที่ต้องสำเร็จพร้อมกัน</h3>
+<pre><code>db.0.execute(&quot;BEGIN&quot;, &amp;[])?;
+db.0.execute(&quot;UPDATE product SET stock = stock - ? WHERE id = ?&quot;, &amp;[qty.into(), id.into()])?;
+db.0.execute(&quot;INSERT INTO orders (product, qty) VALUES (?, ?)&quot;, &amp;[id.into(), qty.into()])?;
+db.0.execute(&quot;COMMIT&quot;, &amp;[])?;   // ทั้งสองคำสั่งลงพร้อมกัน หรือไม่ลงเลย</code></pre>
+<p>ถ้าคำสั่งไหนผิด <code>?</code> พาออกจากฟังก์ชันก่อนถึง <code>COMMIT</code> และไม่มีอะไรลงฐานข้อมูล</p>
+
+<h2>5. ดูข้อมูลด้วยสตูดิโอฐานข้อมูลไผ่</h2>
+<p>เปิดไฟล์ <code>data/shop.phdb</code> ใน สตูดิโอฐานข้อมูลไผ่ · Phai DB Studio ได้เลย: ดูตาราง แก้ข้อมูล รัน SQL ออกแบบตารางใหม่ แล้วให้เว็บใช้</p>
+
+<h2 id="others">ฐานข้อมูลอื่น: MySQL, MariaDB, PostgreSQL, SQL Server</h2>
+<div class="warn">ยังใช้ไม่ได้ในรุ่นทดลองนี้ กำลังทำ</div>
+<p>ภาษาไผ่จะต่อฐานข้อมูลอื่นผ่าน <b>phai-data</b> ตัวเดียวกับที่ สตูดิโอฐานข้อมูลไผ่ ใช้ต่อทุกวัน (MySQL/MariaDB, PostgreSQL, SQL Server, Firebird, MongoDB, Redis ผ่าน SSH ได้)
+ไม่เขียนตัวต่อชุดที่สอง สิ่งที่ต้องทำก่อนใช้กับเว็บได้:</p>
+<ol>
+  <li>ค่าการเชื่อมต่อและรหัสผ่านอยู่ในไฟล์ตั้งค่าของเว็บบนเซิร์ฟเวอร์ (<code>/etc/phs/sites/ชื่อ.toml</code>) ที่อ่านได้เฉพาะผู้ใช้ของเว็บ ไม่อยู่ในโค้ด</li>
+  <li>ถือการเชื่อมต่อไว้ต่อ thread และต่อใหม่เองเมื่อหลุด (วันนี้ phai-data เปิดปิดทุกครั้ง เหมาะกับ Studio แต่ช้าสำหรับเว็บ)</li>
+  <li>ไม่พึ่งไลบรารีนอก เพื่อให้ <code>phs</code> ยังเป็นไฟล์เดียว</li>
+</ol>
+
+<div class="try">เพิ่มคอลัมน์ <code>stock</code> ให้ตาราง <code>product</code> แสดงในหน้าสินค้า และใช้ BEGIN ... COMMIT ตามข้อ 4 ลดจำนวนตอนสั่งซื้อ (ลบ <code>data/shop.phdb</code> ก่อน เพื่อให้ <code>open_db</code> สร้างตารางใหม่)</div>
+<div class="pager"><a href="tutorial.html">← ร้านแรก ทีละขั้น</a></div>
+<p class="muted">ภาษาไผ่ พัฒนาด้วยภาษา Rust · คู่มือนี้เองก็เป็นเว็บภาษาไผ่</p>
+</main>
+</div>
+</body>
+</html>

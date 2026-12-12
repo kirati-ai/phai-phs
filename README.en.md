@@ -239,9 +239,11 @@ phs build --release     build into one program
 phs pack --sign         pack into a signed .phsa
 phs serve               run many sites on a server, switch versions without dropping users
 phs bench URL           measure speed yourself
+phs export              every page as plain .html files, no server needed
 ```
 
-**The PHS manual (คู่มือภาษาไผ่)**, in Phai Studio's help style and itself a PHS site (in Thai for now): `cd manual && phs dev`, then open http://127.0.0.1:8080 · source in [manual/](manual)
+**The PHS manual (คู่มือภาษาไผ่)**, in Phai Studio's help style and itself a PHS site (in Thai for now): open [manual/html/index.html](manual/html/index.html) in a browser (download the repository and double-click, no server needed),
+or run it as a site with `cd manual && phs dev` and open http://127.0.0.1:8080 · source in [manual/](manual) · the html files are made with `phs export`
 
 Quick start: [docs/start.md](docs/start.md) · the language specification: [docs/phs.md](docs/phs.md) · example: [examples/raan-phai](examples/raan-phai) (these documents are in Thai)
 

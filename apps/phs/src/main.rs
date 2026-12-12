@@ -30,6 +30,7 @@ const USAGE: &str = "ภาษาไผ่ · PHS (Phai Hypertext Server)
   phs audit [DIR]                 ตรวจความปลอดภัยของโค้ดเว็บ / check the site's code for what is unsafe
   phs dev [DIR] [--listen ADDR]   รัน แก้แล้วเห็นผล / run, rebuilt on every change
   phs bench URL [--conns N] [--seconds S]   วัดคำขอต่อวินาที / requests per second
+  phs export [DIR] [--out OUT]    ทุกหน้าเป็นไฟล์ .html เปิดได้โดยไม่ต้องมีเซิร์ฟเวอร์ / every page as plain .html files
   phs pack [DIR] [--target T] [--program FILE] [--out FILE] [--sign NAME.key]   เว็บทั้งเว็บเป็นไฟล์ .phsa / the site as one .phsa
   phs serve status [--config /etc/phs]   ใครถูกปฏิเสธ ใครยิงหนัก ถูกสแกนหาอะไร / refusals, who presses hardest, what is scanned for
   phs firewall [--config /etc/phs]       บรรทัดสำหรับ /etc/phai/firewall.conf / the lines for phai-fw
@@ -82,6 +83,7 @@ fn main() -> ExitCode {
             Some(url) => bench(url, value("--conns").and_then(|v| v.parse().ok()).unwrap_or(16), value("--seconds").and_then(|v| v.parse().ok()).unwrap_or(10)),
             None => Err("phs bench http://HOST:PORT/PATH [--conns N] [--seconds S]".into()),
         },
+        "export" => export(&dir(&["--out"]), value("--out").map(PathBuf::from)),
         "pack" => pack(&dir(&["--target", "--program", "--out", "--sign"]), value("--target"), value("--program"), value("--out"), value("--sign")),
         "key" => match (rest.first().map(String::as_str), rest.get(1)) {
             (Some("new"), Some(name)) => sign::new_key(name, Path::new(rest.get(2).map(String::as_str).unwrap_or("."))).map(|(k, p)| {
@@ -334,15 +336,17 @@ fn newest(root: &Path) -> SystemTime {
 
 /// Starts the site from a copy of what cargo built: Windows does not let a running program's file
 /// be written over, so the next build would fail while this one runs. `run` numbers the copies.
-fn start(root: &Path, name: &str, listen: &str, run: u64) -> Result<(Child, PathBuf), String> {
+fn start(root: &Path, name: &str, listen: &str, run: u64, dev: bool) -> Result<(Child, PathBuf), String> {
     let exe = root.join("target").join("debug").join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
     let dir = root.join("target").join("phs-dev");
     std::fs::create_dir_all(&dir).map_err(|e| format!("phs: {}: {e}", dir.display()))?;
     let copy = dir.join(format!("{name}-{run}{}", std::env::consts::EXE_SUFFIX));
     std::fs::copy(&exe, &copy).map_err(|e| format!("phs: คัดลอก {} ไม่ได้ / cannot copy: {e}", exe.display()))?;
     let child = Command::new(&copy)
-        .args(["--dev", "--listen", listen, "--root"])
+        .args(if dev { &["--dev"][..] } else { &[] })
+        .args(["--listen", listen, "--root"])
         .arg(root)
+        .env_remove("PHS_DEV")
         .spawn()
         .map_err(|e| format!("phs: เริ่ม {} ไม่ได้ / cannot start: {e}", copy.display()))?;
     Ok((child, copy))
@@ -379,7 +383,7 @@ fn dev(root: &Path, listen: &str) -> Result<(), String> {
                         let _ = std::fs::remove_file(old);
                     }
                     run += 1;
-                    child = Some(start(root, &name, listen, run)?);
+                    child = Some(start(root, &name, listen, run, true)?);
                     let up = wait_listening(listen);
                     eprintln!(
                         "phs dev: พร้อมใน {:.2} วินาที (build {:.2}) ที่ http://{listen}/ / ready in {:.2} s{}",
@@ -436,7 +440,7 @@ fn read_answer(s: &mut impl std::io::Read, buf: &mut Vec<u8>) -> std::io::Result
 }
 
 fn bench(url: &str, conns: usize, seconds: u64) -> Result<(), String> {
-    use std::io::{Read, Write};
+    use std::io::Write;
     let rest = url.strip_prefix("http://").ok_or("phs bench: http:// only")?;
     let (host, path) = match rest.find('/') {
         Some(i) => (&rest[..i], &rest[i..]),
@@ -501,6 +505,187 @@ fn bench(url: &str, conns: usize, seconds: u64) -> Result<(), String> {
     Ok(())
 }
 
+/// `phs export`: builds the site, runs it on a free port, asks it for every page that has no
+/// `[name]` part, and writes each answer as an `.html` file beside a copy of `public/`, with the
+/// site's own links (`/start`, `/help.css`) made relative (`start.html`, `help.css`) so the files
+/// open from a disk, a USB stick or any static host. A page that does not answer 200 (it needs a
+/// sign-in, a form, a parameter) is skipped and named. Only plain pages make sense this way: a page
+/// that reads the database is written as it was at that moment.
+fn export(root: &Path, out: Option<PathBuf>) -> Result<(), String> {
+    let out = out.unwrap_or_else(|| root.join("html"));
+    let abs = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
+    let (out_abs, root_abs) = (abs(&out), abs(root));
+    for inside in ["pages", "parts", "layouts", "src", "public"] {
+        if out_abs.starts_with(root_abs.join(inside)) {
+            return Err(format!("phs export: --out ต้องไม่อยู่ใน {inside}/ / must not be inside {inside}/"));
+        }
+    }
+    let name = package_name(root)?;
+    let scanned = site::scan(root).map_err(|e| e.to_string())?;
+    let built = generate(root, false)?;
+    cargo_build(root, &built, false)?;
+    let port = std::net::TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map_err(|e| format!("phs export: {e}"))?.port();
+    let listen = format!("127.0.0.1:{port}");
+    let (mut child, copy) = start(root, &name, &listen, 0, false)?;
+    let result = (|| {
+        if !wait_listening(&listen) {
+            return Err("phs export: เว็บไม่ตอบ / the site does not answer".to_string());
+        }
+        let mut pages: Vec<Vec<String>> = Vec::new();
+        for p in &scanned.pages {
+            if p.route.iter().any(|r| r.starts_with('[')) {
+                eprintln!("phs export: ข้าม / skipped /{} (มี [ชื่อ] / has a [name] part)", p.route.join("/"));
+            } else {
+                pages.push(p.route.clone());
+            }
+        }
+        let public = root.join("public");
+        let mut written = 0;
+        for route in &pages {
+            let url = format!("/{}", route.join("/"));
+            let (status, body) = fetch(&listen, &url)?;
+            if status != 200 {
+                eprintln!("phs export: ข้าม / skipped {url} (ตอบ / answered {status})");
+                continue;
+            }
+            let file = export_file(route);
+            let html = without_nonces(&relative_links(&String::from_utf8_lossy(&body), &file, &pages, &public));
+            let dest = out.join(&file);
+            if let Some(d) = dest.parent() {
+                std::fs::create_dir_all(d).map_err(|e| format!("phs export: {}: {e}", d.display()))?;
+            }
+            std::fs::write(&dest, html).map_err(|e| format!("phs export: {}: {e}", dest.display()))?;
+            written += 1;
+        }
+        let copied = copy_tree(&public, &out)?;
+        eprintln!("phs export: {written} หน้า และไฟล์ใน public/ {copied} ไฟล์ ที่ {} / {written} page(s), {copied} public file(s)", out.display());
+        Ok(())
+    })();
+    let _ = child.kill();
+    let _ = child.wait();
+    let _ = std::fs::remove_file(copy);
+    result
+}
+
+/// `["guide", "start"]` → `guide/start.html`; `[]` → `index.html`.
+fn export_file(route: &[String]) -> String {
+    if route.is_empty() { "index.html".into() } else { format!("{}.html", route.join("/")) }
+}
+
+/// One GET; the status and the body (chunks joined).
+fn fetch(listen: &str, path: &str) -> Result<(u16, Vec<u8>), String> {
+    use std::io::Write;
+    let err = |e: std::io::Error| format!("phs export: {path}: {e}");
+    let mut s = std::net::TcpStream::connect(listen).map_err(err)?;
+    s.set_read_timeout(Some(Duration::from_secs(60))).map_err(err)?;
+    s.write_all(format!("GET {path} HTTP/1.1\r\nHost: {listen}\r\nConnection: close\r\n\r\n").as_bytes()).map_err(err)?;
+    let mut buf = Vec::new();
+    read_answer(&mut s, &mut buf).map_err(err)?;
+    let h = buf.windows(4).position(|w| w == b"\r\n\r\n").ok_or(format!("phs export: {path}: no answer"))? + 4;
+    let head = String::from_utf8_lossy(&buf[..h]).to_ascii_lowercase();
+    let status = head.get(9..12).and_then(|c| c.parse().ok()).unwrap_or(0);
+    let mut body = buf[h..].to_vec();
+    if head.lines().any(|l| l.starts_with("transfer-encoding:") && l.contains("chunked")) {
+        let mut joined = Vec::new();
+        let mut i = 0;
+        while let Some(e) = body[i..].windows(2).position(|w| w == b"\r\n") {
+            let size = usize::from_str_radix(String::from_utf8_lossy(&body[i..i + e]).split(';').next().unwrap_or("").trim(), 16).unwrap_or(0);
+            let start = i + e + 2;
+            if size == 0 || start + size > body.len() {
+                break;
+            }
+            joined.extend_from_slice(&body[start..start + size]);
+            i = start + size + 2;
+            if i > body.len() {
+                break;
+            }
+        }
+        body = joined;
+    }
+    Ok((status, body))
+}
+
+/// The site's own links in `href`, `src` and `action` (`/x`, never `//host`) made relative to
+/// `file`: a page's path → its `.html`, a file in public/ → itself; `?query` is dropped (a static
+/// file cannot read it), `#place` kept. Anything else is left as it was.
+fn relative_links(html: &str, file: &str, pages: &[Vec<String>], public: &Path) -> String {
+    let up = "../".repeat(file.matches('/').count());
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    loop {
+        let found = ["href=\"", "src=\"", "action=\""].iter().filter_map(|a| rest.find(a).map(|i| (i, a.len()))).min();
+        let Some((i, n)) = found else {
+            out.push_str(rest);
+            return out;
+        };
+        out.push_str(&rest[..i + n]);
+        rest = &rest[i + n..];
+        let end = rest.find('"').unwrap_or(rest.len());
+        let value = &rest[..end];
+        out.push_str(&local_link(value, &up, pages, public).unwrap_or_else(|| value.to_string()));
+        rest = &rest[end..];
+    }
+}
+
+fn local_link(value: &str, up: &str, pages: &[Vec<String>], public: &Path) -> Option<String> {
+    if !value.starts_with('/') || value.starts_with("//") {
+        return None;
+    }
+    let (path, mark) = match value.find('#') {
+        Some(i) => (&value[..i], &value[i..]),
+        None => (value, ""),
+    };
+    let path = path.split('?').next().unwrap_or("");
+    let parts: Vec<String> = path.split('/').filter(|p| !p.is_empty()).map(String::from).collect();
+    if pages.contains(&parts) {
+        return Some(format!("{up}{}{mark}", export_file(&parts)));
+    }
+    if !parts.is_empty() && !parts.iter().any(|p| p == "..") && public.join(parts.join("/")).is_file() {
+        return Some(format!("{up}{}{mark}", parts.join("/")));
+    }
+    None
+}
+
+/// ` nonce="..."` taken out: a file on disk has no Content-Security-Policy to match, and a nonce
+/// that changes on every export would make every export a change.
+fn without_nonces(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(i) = rest.find(" nonce=\"") {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + 8..];
+        rest = match after.find('"') {
+            Some(e) if after[..e].bytes().all(|b| b.is_ascii_alphanumeric()) => &after[e + 1..],
+            _ => {
+                out.push_str(" nonce=\"");
+                after
+            }
+        };
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Copies `from` into `to`, folders and all; how many files.
+fn copy_tree(from: &Path, to: &Path) -> Result<usize, String> {
+    let Ok(rd) = std::fs::read_dir(from) else { return Ok(0) };
+    std::fs::create_dir_all(to).map_err(|e| format!("phs export: {}: {e}", to.display()))?;
+    let mut n = 0;
+    for e in rd.flatten() {
+        let (src, dst) = (e.path(), to.join(e.file_name()));
+        if e.file_type().is_ok_and(|t| t.is_symlink()) {
+            continue;
+        }
+        if src.is_dir() {
+            n += copy_tree(&src, &dst)?;
+        } else {
+            std::fs::copy(&src, &dst).map_err(|e| format!("phs export: {}: {e}", src.display()))?;
+            n += 1;
+        }
+    }
+    Ok(n)
+}
+
 /// Where this program's own `phs` crate is, for a new site's Cargo.toml (until phs is on crates.io).
 fn phs_crate() -> String {
     let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/phs");
@@ -556,6 +741,30 @@ fn new_site(dir: &Path, name: Option<&str>) -> Result<(), String> {
     std::fs::create_dir_all(dir.join("parts")).map_err(|e| e.to_string())?;
     eprintln!("phs: สร้าง {} แล้ว: cd {} แล้ว phs dev / created; run phs dev in it", dir.display(), dir.display());
     Ok(())
+}
+
+#[cfg(test)]
+mod export_tests {
+    use super::*;
+
+    #[test]
+    fn links_become_relative_files() {
+        let dir = std::env::temp_dir().join(format!("phs-export-test-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("img")).unwrap();
+        std::fs::write(dir.join("help.css"), "").unwrap();
+        std::fs::write(dir.join("img/a.png"), "").unwrap();
+        let pages = vec![vec![], vec!["start".to_string()], vec!["guide".to_string(), "db".to_string()]];
+        let html = r#"<a href="/">h</a><a href="/start#x">s</a><a href="/guide/db?y=1">d</a><link href="/help.css"><img src="/img/a.png"><a href="//evil/x">e</a><a href="https://x/">w</a><a href="/missing">m</a><a href="/../help.css">u</a>"#;
+        assert_eq!(
+            relative_links(html, "index.html", &pages, &dir),
+            r#"<a href="index.html">h</a><a href="start.html#x">s</a><a href="guide/db.html">d</a><link href="help.css"><img src="img/a.png"><a href="//evil/x">e</a><a href="https://x/">w</a><a href="/missing">m</a><a href="/../help.css">u</a>"#
+        );
+        assert_eq!(relative_links(r#"<a href="/start">s</a><link href="/help.css">"#, "guide/db.html", &pages, &dir), r#"<a href="../start.html">s</a><link href="../help.css">"#);
+        assert_eq!(relative_links("no links, an unclosed href=\"/start", "index.html", &pages, &dir), "no links, an unclosed href=\"start.html");
+        assert_eq!(export_file(&[]), "index.html");
+        assert_eq!(without_nonces(r#"<script nonce="ab12">x</script><p> nonce="not one</p>"#), r#"<script>x</script><p> nonce="not one</p>"#);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
 
 #[cfg(test)]
