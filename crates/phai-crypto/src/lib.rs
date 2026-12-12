@@ -23,6 +23,16 @@ pub mod sha512;
 pub mod shacrypt;
 pub mod x25519;
 
+/// Writes zeros over a secret that is no longer needed. Best effort without `unsafe`: the
+/// writes are passed to `black_box` and fenced so the compiler should not drop them as dead
+/// stores, but this is not the guarantee a volatile write gives, and copies made earlier (a
+/// `Vec` that grew, values moved on the stack) are not reached.
+pub fn zeroize(buf: &mut [u8]) {
+    buf.fill(0);
+    std::hint::black_box(&mut *buf);
+    std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+}
+
 /// SHA-256's constants K (FIPS 180-4, 4.2.2): the first 32 bits of the fractional parts of the
 /// cube roots of the first 64 primes. A test derives them again with whole-number arithmetic.
 const K: [u32; 64] = [

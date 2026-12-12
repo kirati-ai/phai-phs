@@ -126,3 +126,41 @@ fn no_descriptor_is_kept() {
     assert!(count() < before + 50, "{} descriptors before, {} after", before, count());
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// PHAI-BENEATH-01: elsewhere than Linux a junction (made by anyone, no rights needed) leads
+/// nowhere either: on the way, at the end, for every call; one put in after a look is seen by
+/// the look after the open.
+#[cfg(windows)]
+#[test]
+fn no_junction_leads_out() {
+    let d = fresh("junctions");
+    let root = d.join("share");
+    let junction = |at: &Path, to: &Path| {
+        let ok = std::process::Command::new("cmd").arg("/C").arg("mklink").arg("/J").arg(at).arg(to).stdout(std::process::Stdio::null()).status().unwrap().success();
+        assert!(ok, "mklink /J {}", at.display());
+    };
+    junction(&root.join("to-dir"), &d);
+    junction(&root.join("inside"), &root.join("Docs"));
+    let elsewhere = |r: io::Result<File>| r.unwrap_err().raw_os_error();
+    assert_eq!(elsewhere(open(&root, Path::new("to-dir/secret.txt"), How::READ)), Some(40));
+    assert_eq!(elsewhere(open(&root, Path::new("inside/รายงาน.txt"), How::READ)), Some(40), "even one that stays inside");
+    assert!(open(&root, Path::new("to-dir/new.txt"), How::create_new(0o644)).is_err() && !d.join("new.txt").exists());
+    assert!(stat(&root, Path::new("to-dir")).is_err() && stat(&root, Path::new("to-dir/secret.txt")).is_err());
+    assert!(list(&root, Path::new("to-dir")).is_err());
+    assert!(mkdir(&root, Path::new("to-dir/made"), 0o755).is_err() && !d.join("made").exists());
+    assert!(rename(&root, Path::new("Docs/รายงาน.txt"), Path::new("to-dir/taken.txt")).is_err() && !d.join("taken.txt").exists());
+    assert!(remove(&root, Path::new("to-dir/secret.txt"), false).is_err());
+    assert!(set_times(&root, Path::new("to-dir/secret.txt"), None, Some((0, 0))).is_err());
+    assert!(!may(&root, Path::new("to-dir/secret.txt"), R_OK));
+    assert!(d.join("secret.txt").exists());
+    // the junction itself may be taken away (not what it points to)
+    remove(&root, Path::new("to-dir"), true).unwrap();
+    assert!(d.join("secret.txt").exists() && !root.join("to-dir").exists());
+    // the folder swapped for a junction after it was looked at: the open still refuses
+    std::fs::rename(root.join("Docs"), root.join("Docs-real")).unwrap();
+    junction(&root.join("Docs"), &d);
+    assert_eq!(elsewhere(open(&root, Path::new("Docs/secret.txt"), How::READ)), Some(40));
+    // what is beneath and no link still opens
+    assert!(open(&root, Path::new("Docs-real/รายงาน.txt"), How::READ).is_ok());
+    let _ = std::fs::remove_dir_all(&d);
+}

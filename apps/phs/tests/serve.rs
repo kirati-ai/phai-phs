@@ -73,7 +73,7 @@ fn serve_keeps_a_site_running_through_crashes_and_new_versions() {
     let addr = free_port();
     std::fs::write(conf.join("sites/t.toml"), format!("listen = \"{addr}\"\nthreads = 2\n")).unwrap();
 
-    let engine = Kill(
+    let start_engine = || {
         Command::new(PHS)
             .arg("serve")
             .arg("--config")
@@ -86,9 +86,9 @@ fn serve_keeps_a_site_running_through_crashes_and_new_versions() {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
-            .unwrap(),
-        state.clone(),
-    );
+            .unwrap()
+    };
+    let mut engine = Kill(start_engine(), state.clone());
     until("version 1 served", 30, || get(&addr, "/version.txt").as_deref() == Some("1"));
 
     // the site dies: it is started again
@@ -144,6 +144,16 @@ fn serve_keeps_a_site_running_through_crashes_and_new_versions() {
     // keys on the machine: only signed versions run (p4)
     let keys_made = Command::new(PHS).args(["key", "new", "owner"]).arg(root.join("mykeys")).status().unwrap();
     assert!(keys_made.success());
+    let signed = |version: &str| {
+        std::fs::write(site.join("public/version.txt"), version).unwrap();
+        let tmp = phsa.with_extension("new");
+        let st = Command::new(PHS).args(["pack"]).arg(&site).args(["--program", PHS, "--out"]).arg(&tmp).arg("--sign").arg(root.join("mykeys/owner.key")).status().unwrap();
+        assert!(st.success());
+        tmp
+    };
+    // signed now, put back later: built seconds before version 4
+    let old = root.join("old.phsa");
+    std::fs::rename(signed("old"), &old).unwrap();
     // a keys folder whose only key cannot be read still means signed ones only (fail closed)
     std::fs::create_dir_all(conf.join("keys")).unwrap();
     std::fs::write(conf.join("keys/broken.pub"), "not a key").unwrap();
@@ -156,13 +166,6 @@ fn serve_keeps_a_site_running_through_crashes_and_new_versions() {
     std::thread::sleep(Duration::from_secs(4));
     assert_eq!(get(&addr, "/version.txt").as_deref(), Some("2"), "an unsigned version ran");
     assert!(std::fs::read_to_string(log.join("t.log")).unwrap().contains("not signed"));
-    let signed = |version: &str| {
-        std::fs::write(site.join("public/version.txt"), version).unwrap();
-        let tmp = phsa.with_extension("new");
-        let st = Command::new(PHS).args(["pack"]).arg(&site).args(["--program", PHS, "--out"]).arg(&tmp).arg("--sign").arg(root.join("mykeys/owner.key")).status().unwrap();
-        assert!(st.success());
-        tmp
-    };
     let four = signed("4");
     std::fs::rename(&four, &phsa).unwrap();
     until("signed version 4 served", 60, || get(&addr, "/version.txt").as_deref() == Some("4"));
@@ -177,6 +180,28 @@ fn serve_keeps_a_site_running_through_crashes_and_new_versions() {
     assert_eq!(get(&addr, "/version.txt").as_deref(), Some("4"), "a changed version ran");
     assert!(std::fs::read_to_string(log.join("t.log")).unwrap().contains("changed after signing"));
 
+    // another site's package, signed with the same key: refused, 4 goes on (PHS-MED-03)
+    let cargo = std::fs::read_to_string(site.join("Cargo.toml")).unwrap();
+    std::fs::write(site.join("Cargo.toml"), "[package]\nname = \"other\"\n").unwrap();
+    let other = signed("other");
+    std::fs::write(site.join("Cargo.toml"), cargo).unwrap();
+    std::fs::rename(&other, &phsa).unwrap();
+    std::thread::sleep(Duration::from_secs(4));
+    assert_eq!(get(&addr, "/version.txt").as_deref(), Some("4"), "another site's package ran");
+    assert!(std::fs::read_to_string(log.join("t.log")).unwrap().contains("\"other\"'s"));
+
+    // the engine stopped hard and an older signed version put back: after the restart it is
+    // still refused, as the last version started is kept on disk
+    let _ = engine.0.kill();
+    let _ = engine.0.wait();
+    std::fs::copy(&old, &phsa).unwrap();
+    engine.0 = start_engine();
+    until("an older version refused after a restart", 30, || std::fs::read_to_string(log.join("t.log")).unwrap().contains("an older version is refused"));
+    assert_ne!(get(&addr, "/version.txt").as_deref(), Some("old"), "an older version ran after a restart");
+    let six = signed("6");
+    std::fs::rename(&six, &phsa).unwrap();
+    until("signed version 6 served after the restart", 60, || get(&addr, "/version.txt").as_deref() == Some("6"));
+
     // only one version's folder left
     until("old folders gone", 30, || std::fs::read_dir(state.join("run/t")).unwrap().flatten().filter(|e| e.path().is_dir()).count() == 1);
 
@@ -184,7 +209,6 @@ fn serve_keeps_a_site_running_through_crashes_and_new_versions() {
     std::fs::remove_file(conf.join("sites/t.toml")).unwrap();
     until("stopped", 40, || get(&addr, "/version.txt").is_none());
     // `phs serve stop`: the engine ends by itself
-    let mut engine = engine;
     let asked = Command::new(PHS).args(["serve", "stop", "--config"]).arg(&conf).arg("--state").arg(&state).arg("--log").arg(&log).status().unwrap();
     assert!(asked.success(), "phs serve stop");
     until("the engine ended", 20, || engine.0.try_wait().unwrap().is_some());

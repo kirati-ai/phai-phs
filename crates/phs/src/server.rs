@@ -74,9 +74,11 @@ pub struct Config {
     pub head_timeout: Duration,
     /// The body must come at least this fast, after 10 s of grace (16 KB/s).
     pub min_body_rate: u64,
-    /// Connections open at once from one address (32); more get 503. 0: no limit.
+    /// Connections open at once from one address (32); more get 503. 0: no limit (the rate holds).
+    /// Behind a trusted proxy: requests under way at once from each visitor it names.
     pub max_per_ip: usize,
     /// Requests a second from one address after its first `burst` (100 and 200); more get 429.
+    /// 0: no limit (the connections at once still hold). An IPv6 address counts by its /64.
     pub rate_per_ip: f64,
     pub burst_per_ip: f64,
     /// How long a connection is kept for its next request (HTTP/1.1 keep-alive; 5 s, 0: never).
@@ -167,7 +169,7 @@ impl Config {
                 "--trust-proxy" => c.trust_proxy = parse_trust(&value("--trust-proxy")?)?,
                 "--max-per-ip" => c.max_per_ip = value("--max-per-ip")?.parse().map_err(|_| "--max-per-ip takes a number (0: no limit)")?,
                 "--rate-per-ip" => {
-                    c.rate_per_ip = value("--rate-per-ip")?.parse().map_err(|_| "--rate-per-ip takes requests a second")?;
+                    c.rate_per_ip = value("--rate-per-ip")?.parse().map_err(|_| "--rate-per-ip takes requests a second (0: no limit)")?;
                     c.burst_per_ip = (c.rate_per_ip * 2.0).max(1.0);
                 }
                 "--keep-alive" => c.keep_alive = Duration::from_secs(value("--keep-alive")?.parse().map_err(|_| "--keep-alive takes seconds (0: never)")?),
@@ -299,10 +301,10 @@ fn send_reply(wire: &mut dyn Wire, r: Reply, root: &std::path::Path) -> io::Resu
             wire.body(&b)?;
             wire.end()
         }
-        Body::File(path) => send_beneath(wire, r.status, &fields, root, &path),
+        Body::File(path) => send_beneath(wire, r.status, &fields, root, &path, true),
         Body::DataFile(path) => {
             let data = std::env::var_os("PHS_DATA").map(std::path::PathBuf::from).unwrap_or_else(|| root.join("data"));
-            send_beneath(wire, r.status, &fields, &data, &path)
+            send_beneath(wire, r.status, &fields, &data, &path, false)
         }
         Body::AnyFile(path) => {
             let path = if path.is_relative() { root.join(path) } else { path };
@@ -311,13 +313,34 @@ fn send_reply(wire: &mut dyn Wire, r: Reply, root: &std::path::Path) -> io::Resu
     }
 }
 
-/// A file beneath `base`, opened as public files are (`files::file_beneath`), or 404.
-fn send_beneath(wire: &mut dyn Wire, status: u16, fields: &[(String, String)], base: &std::path::Path, path: &std::path::Path) -> io::Result<()> {
-    let rel = path.to_str().filter(|_| path.is_relative()).map(|p| p.replace('\\', "/"));
+/// What `Reply::file` never sends though it is beneath the site's folder: the site's code, build and
+/// settings (`data/ src/ pages/ parts/ layouts/ target/`, `*.phs *.rs *.phj`, `Cargo.toml`, the
+/// program); and, beneath the data folder too, a database or a key (`*.phdb`, `*.db`, `*.sqlite`
+/// with their `-wal`, `-shm`, `-journal`; `*.key`, `*.pem`). A name from a visitor
+/// (`Reply::file(name)`) could otherwise have sent the whole database (the audit of 2026-12-12).
+fn internal_file(rel: &str, site: bool) -> bool {
+    let lower = rel.to_ascii_lowercase();
+    let parts: Vec<&str> = lower.split('/').filter(|p| !p.is_empty()).collect();
+    let name = parts.last().copied().unwrap_or("");
+    let stem_ext = |e: &str| name.ends_with(e) || name.contains(&format!("{e}-"));
+    if [".phdb", ".db", ".sqlite", ".sqlite3", ".key", ".pem"].iter().any(|e| stem_ext(e)) {
+        return true;
+    }
+    site && (matches!(parts.first().copied(), Some("data" | "src" | "pages" | "parts" | "layouts" | "target"))
+        || matches!(name, "cargo.toml" | "cargo.lock" | "site" | "site.exe" | "phsa.toml" | "phsa.sig")
+        || [".phs", ".rs", ".phj"].iter().any(|e| name.ends_with(e))
+        // a Windows short name (`CARGO~1.TOM`) is another name of the same file
+        || parts.iter().any(|p| p.split('~').skip(1).any(|t| t.starts_with(|c: char| c.is_ascii_digit()))))
+}
+
+/// A file beneath `base`, opened as public files are (`files::file_beneath`), or 404. `site`: the
+/// site's folder (`Reply::file`), else the data folder.
+fn send_beneath(wire: &mut dyn Wire, status: u16, fields: &[(String, String)], base: &std::path::Path, path: &std::path::Path, site: bool) -> io::Result<()> {
+    let rel = path.to_str().filter(|_| path.is_relative()).map(|p| p.replace('\\', "/")).filter(|p| !internal_file(p, site));
     match rel.and_then(|p| crate::files::public_file(base, &p)) {
         Some((f, _)) => send_file(wire, status, fields, f),
         None => {
-            eprintln!("phs: Reply::file refused {} (outside {} or a hidden part)", path.display(), base.display());
+            eprintln!("phs: Reply::file refused {} (outside {}, a hidden part, or the site's own code or data)", path.display(), base.display());
             send_reply(wire, not_found_page(), base)
         }
     }
@@ -374,10 +397,12 @@ impl Wire for HttpWire<'_> {
         if r.header("Server").is_none() {
             r.headers.push(("Server".into(), "phs".into()));
         }
-        self.started = true;
-        if let Some(s) = self.slot {
-            s.started.store(true, Ordering::SeqCst);
+        // the watch may have given up on this page and answered 503 itself: then not a byte more
+        if self.slot.is_some_and(|s| !s.claim()) {
+            self.keep = false;
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "the page ran past its time limit"));
         }
+        self.started = true;
         self.w.write_all(&r.head_framed_kept(now_unix(), framing, self.keep))
     }
 
@@ -406,19 +431,67 @@ impl Wire for HttpWire<'_> {
     }
 }
 
-/// What a thread is doing, for the watch over pages that never end.
+/// What a thread is doing, for the watch over pages that never end. One word, `(since << 2) |
+/// state`, changed only by compare-and-swap: the thread claims the connection before the first
+/// byte of its answer, the watch claims it before its 503, and only one of them can (the audit of
+/// 2026-12-12, v3 HIGH-03: the two could write on the connection at once, their bytes mixed).
+/// `since`: milliseconds since the server began when the request began (never 0).
 struct Slot {
-    /// Milliseconds since the server began when the current request began; 0 when idle.
-    busy_since: AtomicU64,
-    started: AtomicBool,
-    abandoned: AtomicBool,
+    work: AtomicU64,
+    /// The page panicked: its database connection may be inside a transaction, so it is let go.
+    panicked: AtomicBool,
     conn: Mutex<Option<TcpStream>>,
     page: Mutex<&'static str>,
 }
 
+/// No request (waiting for one).
+const IDLE: u64 = 0;
+/// A request under way, nothing sent yet.
+const WORKING: u64 = 1;
+/// The thread has begun its answer: the watch only closes the connection.
+const SENT: u64 = 2;
+/// The watch gave up on the request: the thread writes nothing more and ends when its page does.
+const GIVEN_UP: u64 = 3;
+
 impl Slot {
     fn new() -> Slot {
-        Slot { busy_since: AtomicU64::new(0), started: AtomicBool::new(false), abandoned: AtomicBool::new(false), conn: Mutex::new(None), page: Mutex::new("") }
+        Slot { work: AtomicU64::new(IDLE), panicked: AtomicBool::new(false), conn: Mutex::new(None), page: Mutex::new("") }
+    }
+
+    /// A request begins (`since` as above).
+    fn begin(&self, since: u64) {
+        self.work.store((since.max(1) << 2) | WORKING, Ordering::SeqCst);
+    }
+
+    /// The thread is about to write: yes unless the watch has given up on it.
+    fn claim(&self) -> bool {
+        let w = self.work.load(Ordering::SeqCst);
+        if w & 3 != WORKING {
+            return w & 3 != GIVEN_UP;
+        }
+        // only the watch changes it meanwhile, and only to GIVEN_UP
+        match self.work.compare_exchange(w, (w & !3) | SENT, Ordering::SeqCst, Ordering::SeqCst) {
+            Ok(_) => true,
+            Err(now) => now & 3 != GIVEN_UP,
+        }
+    }
+
+    /// The request is done (waiting for the next is no page at work): no when the watch gave up.
+    fn finish(&self) -> bool {
+        let mut w = self.work.load(Ordering::SeqCst);
+        loop {
+            if w & 3 == GIVEN_UP {
+                return false;
+            }
+            match self.work.compare_exchange(w, IDLE, Ordering::SeqCst, Ordering::SeqCst) {
+                Ok(_) => return true,
+                Err(now) => w = now,
+            }
+        }
+    }
+
+    fn given_up(&self) -> bool {
+        self.work.load(Ordering::SeqCst) & 3 == GIVEN_UP
     }
 }
 
@@ -458,6 +531,13 @@ struct Shared<D: 'static> {
     backoff: Arc<crate::guard::Backoff>,
     /// Set when the server stops: a kept connection waiting for its next request ends.
     stop: Arc<AtomicBool>,
+    /// Each visitor behind a trusted proxy (and behind FastCGI) is counted request by request.
+    door: Arc<crate::guard::Door>,
+    /// Threads given up on and still running their page.
+    stuck: AtomicUsize,
+    /// Threads not started in place of stuck ones (past the most stuck at once): one is started
+    /// when a stuck one ends.
+    owed: AtomicUsize,
 }
 
 /// Starts serving `site` and returns at once.
@@ -501,6 +581,9 @@ pub fn serve<D: 'static>(site: Site<D>, cfg: Config) -> io::Result<Server> {
         router,
         backoff: Arc::new(crate::guard::Backoff::default()),
         stop: stop.clone(),
+        door: door.clone(),
+        stuck: AtomicUsize::new(0),
+        owed: AtomicUsize::new(0),
     });
     for _ in 0..cfg.threads {
         start_worker(shared.clone());
@@ -583,12 +666,7 @@ fn closer() -> SyncSender<(TcpStream, u16)> {
         for (conn, status) in rx {
             let _ = conn.set_write_timeout(Some(Duration::from_secs(1)));
             let _ = conn.set_read_timeout(Some(Duration::from_millis(200)));
-            let r = if status == 429 {
-                phai_http::Response::text(429, "429 ขอถี่เกินไป ช้าลงหน่อย (too many requests)\n").with("Retry-After", "1")
-            } else {
-                phai_http::Response::text(503, "503 ไม่ว่าง ลองใหม่อีกครู่ (busy, try again shortly)\n").with("Retry-After", "2")
-            };
-            let _ = (&conn).write_all(&r.to_bytes(now_unix(), false));
+            let _ = (&conn).write_all(&turned_away(status).to_bytes(now_unix(), false));
             let _ = conn.shutdown(std::net::Shutdown::Write);
             let t = Instant::now();
             let mut buf = [0u8; 8192];
@@ -658,11 +736,71 @@ fn accept(listener: TcpListener, tx: SyncSender<(TcpStream, crate::guard::Ticket
     }
 }
 
+/// The answer to one turned away at the door: 429 (too fast) or 503 (too many at once).
+fn turned_away(status: u16) -> phai_http::Response {
+    if status == 429 {
+        phai_http::Response::text(429, "429 ขอถี่เกินไป ช้าลงหน่อย (too many requests)\n").with("Retry-After", "1")
+    } else {
+        phai_http::Response::text(503, "503 ไม่ว่าง ลองใหม่อีกครู่ (busy, try again shortly)\n").with("Retry-After", "2")
+    }
+}
+
+/// The visitor's address. From anyone but a proxy the site trusts (`--trust-proxy`): the address
+/// connected. From such a proxy: `X-Forwarded-For` read from its right end (every line of it, the
+/// last last), past the trusted proxies, to the first address that is not one; that one is the
+/// visitor, as the nearest proxy saw it. What stands left of it the visitor may have written
+/// itself, so it is never read. A part that is not an address stops the reading, and no
+/// `X-Forwarded-For` at all gives `None` (not known): the proxy's own address for everyone would
+/// make every visitor one, sharing one rate and one wait after wrong passwords, so one attacker
+/// could keep everyone from logging in (the audit of 2026-12-12, v3 HIGH-01). A proxy trusted must
+/// set the field (nginx: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for`).
+pub fn client_ip(peer: Option<std::net::IpAddr>, http: &phai_http::Request, trust: &[std::net::IpAddr]) -> Option<std::net::IpAddr> {
+    let peer = peer?.to_canonical();
+    if !trust.contains(&peer) {
+        return Some(peer);
+    }
+    let lines: Vec<&str> = http.headers.iter().filter(|(n, _)| n.eq_ignore_ascii_case("x-forwarded-for")).map(|(_, v)| v.as_str()).collect();
+    // at most 32 hops: a field padded with thousands of proxies is read no further
+    for part in lines.iter().rev().flat_map(|l| l.rsplit(',')).take(32) {
+        let part = part.trim();
+        let ip = part.parse::<std::net::IpAddr>().ok().or_else(|| part.parse::<std::net::SocketAddr>().ok().map(|a| a.ip()))?.to_canonical();
+        if !trust.contains(&ip) {
+            return Some(ip);
+        }
+    }
+    None
+}
+
 fn why_text(why: crate::guard::TurnedAway) -> &'static str {
     match why {
         crate::guard::TurnedAway::TooFast => "too many requests from one address",
         crate::guard::TurnedAway::TooMany => "too many connections from one address",
     }
+}
+
+/// The thread's database connection, opened when first needed (again after a failure).
+fn ensure_db<'d, D: 'static>(shared: &Shared<D>, db: &'d mut Option<D>) -> Option<&'d D> {
+    if db.is_none() {
+        match (shared.site.open_db)() {
+            Ok(d) => *db = Some(d),
+            Err(e) => eprintln!("phs: database: {e}"),
+        }
+    }
+    db.as_ref()
+}
+
+/// After a request: a page that panicked may have left a transaction open, holding the database's
+/// lock for every thread; its connection is let go and a new one opened for the next request
+/// (the audit of 2026-12-12).
+fn after_panic<D>(slot: &Slot, db: &mut Option<D>) {
+    if slot.panicked.swap(false, Ordering::SeqCst) {
+        *db = None;
+    }
+}
+
+/// Milliseconds since the server began (never 0), for [`Slot::begin`].
+fn since<D: 'static>(shared: &Shared<D>) -> u64 {
+    shared.epoch.elapsed().as_millis() as u64 + 1
 }
 
 fn start_worker<D: 'static>(shared: Arc<Shared<D>>) {
@@ -684,30 +822,29 @@ fn worker<D: 'static>(shared: Arc<Shared<D>>, slot: Arc<Slot>) {
         };
         shared.waiting.fetch_sub(1, Ordering::SeqCst);
         shared.busy.fetch_add(1, Ordering::SeqCst);
-        if db.is_none() {
-            match (shared.site.open_db)() {
-                Ok(d) => db = Some(d),
-                Err(e) => eprintln!("phs: database: {e}"),
-            }
-        }
-        slot.started.store(false, Ordering::SeqCst);
         *slot.conn.lock().unwrap() = conn.try_clone().ok();
-        slot.busy_since.store(shared.epoch.elapsed().as_millis() as u64 + 1, Ordering::SeqCst);
-        handle(&shared, &conn, db.as_ref(), &slot, &ticket);
+        slot.begin(since(&shared));
+        handle(&shared, &conn, &mut db, &slot, &ticket);
         shared.busy.fetch_sub(1, Ordering::SeqCst);
-        slot.busy_since.store(0, Ordering::SeqCst);
         *slot.conn.lock().unwrap() = None;
         shared.served.fetch_add(1, Ordering::Relaxed);
-        if slot.abandoned.load(Ordering::SeqCst) {
-            return; // another thread took this one's place while it was stuck
+        if !slot.finish() {
+            // another thread took this one's place while it was stuck (or the watch starts one
+            // now that this one ends)
+            shared.stuck.fetch_sub(1, Ordering::SeqCst);
+            return;
         }
     }
 }
 
 /// Every half second: a page past its time limit gets 503 on its connection, and a new thread
 /// takes its place (a thread cannot be stopped from outside; the stuck one ends when its page does).
+/// At most `threads * 2` (at least 4) stuck at once are replaced: past that the site works on with
+/// fewer threads until a stuck one ends, rather than start threads without end for a page that
+/// never ends (the audit of 2026-12-12).
 fn watch<D: 'static>(shared: Arc<Shared<D>>, stop: Arc<AtomicBool>) {
     let limit = shared.cfg.page_limit.as_millis() as u64;
+    let most_stuck = (shared.cfg.threads * 2).max(4);
     let mut last_sweep = Instant::now();
     while !stop.load(Ordering::SeqCst) {
         std::thread::sleep(Duration::from_millis(500));
@@ -716,24 +853,22 @@ fn watch<D: 'static>(shared: Arc<Shared<D>>, stop: Arc<AtomicBool>) {
             last_sweep = Instant::now();
         }
         let now = shared.epoch.elapsed().as_millis() as u64;
-        let stuck: Vec<Arc<Slot>> = shared
+        let stuck: Vec<(Arc<Slot>, u64)> = shared
             .slots
             .lock()
             .unwrap()
             .iter()
-            .filter(|s| !s.abandoned.load(Ordering::SeqCst))
-            .filter(|s| {
-                let b = s.busy_since.load(Ordering::SeqCst);
-                b != 0 && now.saturating_sub(b) > limit
-            })
-            .cloned()
+            .map(|s| (s.clone(), s.work.load(Ordering::SeqCst)))
+            .filter(|(_, w)| matches!(w & 3, WORKING | SENT) && now.saturating_sub(w >> 2) > limit)
             .collect();
-        for s in stuck {
-            s.abandoned.store(true, Ordering::SeqCst);
+        for (s, w) in stuck {
+            // the very request seen: if it ended (or another began) meanwhile, it is not stuck
+            if s.work.compare_exchange(w, (w & !3) | GIVEN_UP, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+                continue;
+            }
             let page = *s.page.lock().unwrap();
-            eprintln!("phs: {page} ทำงานเกิน {} วินาที: ตอบ 503 และเริ่ม thread ใหม่แทน (a page ran past its limit; replaced)", limit / 1000);
             if let Some(c) = s.conn.lock().unwrap().take() {
-                if !s.started.load(Ordering::SeqCst) && !shared.cfg.fastcgi {
+                if w & 3 == WORKING && !shared.cfg.fastcgi {
                     let r = phai_http::Response::text(503, "503 หน้านี้ใช้เวลานานเกินไป (the page took too long)\n");
                     let _ = (&c).write_all(&r.to_bytes(now_unix(), false));
                 }
@@ -743,8 +878,32 @@ fn watch<D: 'static>(shared: Arc<Shared<D>>, stop: Arc<AtomicBool>) {
             let mut slots = shared.slots.lock().unwrap();
             slots.retain(|x| !Arc::ptr_eq(x, &s));
             drop(slots);
-            start_worker(shared.clone());
+            shared.stuck.fetch_add(1, Ordering::SeqCst);
+            shared.owed.fetch_add(1, Ordering::SeqCst);
+            if pay_owed(&shared, most_stuck) {
+                eprintln!("phs: {page} ทำงานเกิน {} วินาที: ตอบ 503 และเริ่ม thread ใหม่แทน (a page ran past its limit; replaced)", limit / 1000);
+            } else {
+                eprintln!("phs: {page} ทำงานเกิน {} วินาที: ตอบ 503; thread ค้างครบ {most_stuck} แล้ว รอตัวที่ค้างจบก่อนจึงเริ่มใหม่ (a page ran past its limit; {most_stuck} stuck already, replaced when one ends)", limit / 1000);
+            }
         }
+        // stuck ones that ended make room for those owed
+        pay_owed(&shared, most_stuck);
+    }
+}
+
+/// Starts the threads owed while the stuck ones beside the started ones stay at most `most_stuck`
+/// (threads running: `threads + most_stuck` at most). Only the watch calls it. Whether none is owed.
+fn pay_owed<D: 'static>(shared: &Arc<Shared<D>>, most_stuck: usize) -> bool {
+    loop {
+        let owed = shared.owed.load(Ordering::SeqCst);
+        if owed == 0 {
+            return true;
+        }
+        if shared.stuck.load(Ordering::SeqCst) as i64 - owed as i64 >= most_stuck as i64 {
+            return false;
+        }
+        shared.owed.fetch_sub(1, Ordering::SeqCst);
+        start_worker(shared.clone());
     }
 }
 
@@ -810,7 +969,7 @@ fn next_request<R: Read, D: 'static>(shared: &Shared<D>, conn: &TcpStream, reade
     false
 }
 
-fn handle<D: 'static>(shared: &Shared<D>, conn: &TcpStream, db: Option<&D>, slot: &Slot, ticket: &crate::guard::Ticket) {
+fn handle<D: 'static>(shared: &Shared<D>, conn: &TcpStream, db: &mut Option<D>, slot: &Slot, ticket: &crate::guard::Ticket) {
     let cfg = &shared.cfg;
     let _ = conn.set_read_timeout(Some(cfg.read_timeout));
     let _ = conn.set_write_timeout(Some(cfg.write_timeout));
@@ -819,25 +978,30 @@ fn handle<D: 'static>(shared: &Shared<D>, conn: &TcpStream, db: Option<&D>, slot
         return fastcgi_conn(shared, conn, db, slot);
     }
     let mut reader = BufReader::new(Paced { conn, until: Instant::now() + cfg.head_timeout, idle: cfg.read_timeout });
+    let peer = conn.peer_addr().map(|a| a.ip().to_canonical()).ok();
+    let proxied = peer.is_some_and(|ip| cfg.trust_proxy.contains(&ip));
+    // an answer written here and not through a page's wire: only when the watch has not given up
+    // on this request and written its own 503 (v3 HIGH-03)
+    let say = |r: phai_http::Response| {
+        if slot.claim() {
+            let _ = r.write_to(&mut &*conn, now_unix(), false);
+        }
+    };
     let mut count = 0usize;
     loop {
         count += 1;
         if count > 1 {
             // waiting is no page at work: the watcher does not count it
-            slot.started.store(false, Ordering::SeqCst);
-            slot.busy_since.store(0, Ordering::SeqCst);
-            if !next_request(shared, conn, &reader) {
+            if !slot.finish() || !next_request(shared, conn, &reader) {
                 return;
             }
             if ticket.again().is_err() {
                 // one more request than the address may send a second: as for a new connection
-                let ip = conn.peer_addr().ok().map(|a| a.ip());
-                crate::log::refused(429, why_text(crate::guard::TurnedAway::TooFast), ip, "");
-                let r = phai_http::Response::text(429, "429 ขอถี่เกินไป ช้าลงหน่อย (too many requests)\n").with("Retry-After", "1");
-                let _ = r.write_to(&mut &*conn, now_unix(), false);
+                crate::log::refused(429, why_text(crate::guard::TurnedAway::TooFast), peer, "");
+                say(phai_http::Response::text(429, "429 ขอถี่เกินไป ช้าลงหน่อย (too many requests)\n").with("Retry-After", "1"));
                 return;
             }
-            slot.busy_since.store(shared.epoch.elapsed().as_millis() as u64 + 1, Ordering::SeqCst);
+            slot.begin(since(shared));
             let _ = conn.set_read_timeout(Some(cfg.read_timeout));
             reader.get_mut().until = Instant::now() + cfg.head_timeout;
         }
@@ -845,30 +1009,42 @@ fn handle<D: 'static>(shared: &Shared<D>, conn: &TcpStream, db: Option<&D>, slot
             Ok(Some(r)) => r,
             Ok(None) => return,
             Err(e) => {
-                let ip = conn.peer_addr().ok().map(|a| a.ip());
                 if let Some(r) = phai_http::error_response(&e) {
-                    crate::log::refused(r.status, "a broken or slow head", ip, "");
-                    let _ = r.write_to(&mut &*conn, now_unix(), false);
+                    crate::log::refused(r.status, "a broken or slow head", peer, "");
+                    say(r);
                 } else {
-                    crate::log::refused(0, "a broken or slow head", ip, "");
+                    crate::log::refused(0, "a broken or slow head", peer, "");
                 }
                 return;
             }
         };
-        // "it came over HTTPS" is believed only from a proxy that was set (blueprint 6.1, p1)
-        let peer = conn.peer_addr().map(|a| a.ip().to_canonical()).ok();
-        if !peer.is_some_and(|ip| cfg.trust_proxy.contains(&ip)) {
-            http.headers.retain(|(n, _)| !n.eq_ignore_ascii_case("x-forwarded-proto"));
+        // "it came over HTTPS" and "for this address" are believed only from a proxy that was set
+        // (blueprint 6.1, p1)
+        if !proxied {
+            http.headers.retain(|(n, _)| !n.eq_ignore_ascii_case("x-forwarded-proto") && !n.eq_ignore_ascii_case("x-forwarded-for"));
         }
+        let visitor = client_ip(peer, &http, &cfg.trust_proxy);
+        // behind the proxy every visitor came on the proxy's connections, which the door let by:
+        // each is counted here, request by request, by its own address (v3 HIGH-01)
+        let _visit = match visitor.filter(|_| proxied).map(|v| shared.door.admit(v)) {
+            Some(Err(why)) => {
+                let status = if why == crate::guard::TurnedAway::TooFast { 429 } else { 503 };
+                crate::log::refused(status, why_text(why), visitor, &http.path);
+                say(turned_away(status));
+                return; // the body is still unread: the connection ends
+            }
+            Some(Ok(t)) => Some(t),
+            None => None,
+        };
         // the body: 10 s, and its length at the slowest rate allowed (the limit's, when chunked)
         let len = http.header("content-length").and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(cfg.limits.body as u64).min(cfg.limits.body as u64);
         reader.get_mut().until = Instant::now() + Duration::from_secs(10) + Duration::from_secs(len / cfg.min_body_rate.max(1));
         if let Err(e) = phai_http::read_request_body(&mut reader, &mut http, &cfg.limits) {
             if let Some(r) = phai_http::error_response(&e) {
-                crate::log::refused(r.status, "a broken, large or slow body", peer, &http.path);
-                let _ = r.write_to(&mut &*conn, now_unix(), false);
+                crate::log::refused(r.status, "a broken, large or slow body", visitor, &http.path);
+                say(r);
             } else {
-                crate::log::refused(0, "a broken, large or slow body", peer, &http.path);
+                crate::log::refused(0, "a broken, large or slow body", visitor, &http.path);
             }
             return;
         }
@@ -881,9 +1057,10 @@ fn handle<D: 'static>(shared: &Shared<D>, conn: &TcpStream, db: Option<&D>, slot
             && !shared.stop.load(Ordering::SeqCst);
         let head_only = http.method == "HEAD";
         let mut wire = HttpWire { w: BufWriter::new(conn), keep, head_only, minor: http.minor, chunked: false, started: false, slot: Some(slot) };
-        let whole = answer(shared, http, &mut wire, db, slot, peer);
+        let whole = answer(shared, http, &mut wire, ensure_db(shared, db), slot, visitor);
+        after_panic(slot, db);
         // a page the watcher gave up on has had its 503: the connection is done
-        if !whole || !wire.keep || wire.w.flush().is_err() || slot.abandoned.load(Ordering::SeqCst) {
+        if !whole || !wire.keep || wire.w.flush().is_err() || slot.given_up() {
             return;
         }
         shared.served.fetch_add(1, Ordering::Relaxed);
@@ -913,7 +1090,7 @@ impl Write for Duplex<'_> {
 
 /// FastCGI from nginx or Apache: requests one after another on the connection while the web
 /// server keeps it (`fastcgi_keep_conn on`), each answered as a CGI response.
-fn fastcgi_conn<D: 'static>(shared: &Shared<D>, conn: &TcpStream, db: Option<&D>, slot: &Slot) {
+fn fastcgi_conn<D: 'static>(shared: &Shared<D>, conn: &TcpStream, db: &mut Option<D>, slot: &Slot) {
     use crate::fastcgi::{self, Refused};
     let cfg = &shared.cfg;
     let mut d = Duplex { r: BufReader::new(conn), w: BufWriter::new(conn) };
@@ -922,22 +1099,43 @@ fn fastcgi_conn<D: 'static>(shared: &Shared<D>, conn: &TcpStream, db: Option<&D>
         if !first {
             // waiting for the next request on a kept connection is not a page at work: the
             // watcher must not count it against the page's time limit (the audit of 2026-12-12)
-            slot.started.store(false, Ordering::SeqCst);
-            slot.busy_since.store(0, Ordering::SeqCst);
+            if !slot.finish() {
+                return;
+            }
         }
         match fastcgi::read_request(&mut d, cfg.limits.body, cfg.limits.header_bytes * 4) {
             Ok(None) => return,
-            Ok(Some(inc)) => {
+            Ok(Some(mut inc)) => {
                 if !first {
-                    slot.busy_since.store(shared.epoch.elapsed().as_millis() as u64 + 1, Ordering::SeqCst);
+                    slot.begin(since(shared));
                 }
                 first = false;
                 let head_only = inc.request.method == "HEAD";
                 let keep = inc.keep;
+                // REMOTE_ADDR is the visitor as the web server saw it; when that is a proxy the
+                // site trusts (another one in front of it), the visitor is in X-Forwarded-For
+                let proxied = inc.remote.is_some_and(|ip| cfg.trust_proxy.contains(&ip.to_canonical()));
+                if !proxied {
+                    inc.request.headers.retain(|(n, _)| n != "x-forwarded-for");
+                }
+                let visitor = client_ip(inc.remote, &inc.request, &cfg.trust_proxy);
+                // the web server's connection was let by at the door: each visitor is counted
+                // here, request by request (v3 HIGH-01)
+                let visit = visitor.map(|v| shared.door.admit(v));
                 let whole = {
                     let mut wire = fastcgi::FcgiWire::new(&mut d.w, inc.id, head_only);
-                    answer(shared, inc.request, &mut wire, db, slot, inc.remote)
+                    match visit {
+                        Some(Err(why)) => {
+                            let status = if why == crate::guard::TurnedAway::TooFast { 429 } else { 503 };
+                            crate::log::refused(status, why_text(why), visitor, &inc.request.path);
+                            let mut r = text_reply(status, if status == 429 { "ขอถี่เกินไป ช้าลงหน่อย (too many requests)" } else { "ไม่ว่าง ลองใหม่อีกครู่ (busy, try again shortly)" });
+                            r.fields.push(("Retry-After".into(), if status == 429 { "1" } else { "2" }.into()));
+                            send_reply(&mut wire, r, &cfg.root).is_ok()
+                        }
+                        _ => answer(shared, inc.request, &mut wire, ensure_db(shared, db), slot, visitor),
+                    }
                 };
+                after_panic(slot, db);
                 if d.w.flush().is_err() || !whole || !keep {
                     return;
                 }
@@ -1060,6 +1258,7 @@ fn answer<D: 'static>(shared: &Shared<D>, http: phai_http::Request, wire: &mut d
             format!("{e}")
         }
         Err(p) => {
+            slot.panicked.store(true, Ordering::SeqCst);
             let msg = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_default();
             format!("panic: {msg}")
         }
@@ -1116,7 +1315,113 @@ mod reply_tests {
         let abs = dir.join("outside.txt");
         assert_eq!(sent(Reply::file(&abs), &site).status, 404, "an absolute path");
         assert_eq!(sent(Reply::file_anywhere(&abs), &site).body, b"outside", "only when said on purpose");
+        // the site's own code, build and database are beneath it too, and never sent (the audit
+        // of 2026-12-12, v2 HIGH-03)
+        for d in ["data", "src", "Pages"] {
+            std::fs::create_dir_all(site.join(d)).unwrap();
+        }
+        for f in ["data/shop.phdb", "data/invoice.pdf", "src/site.rs", "Cargo.toml", "files/shop.phdb-wal", "files/x.sqlite3", "files/a.phs", "Pages/x.txt", "files/tls.key"] {
+            std::fs::write(site.join(f), "secret").unwrap();
+        }
+        for internal in ["data/shop.phdb", "data/invoice.pdf", "src/site.rs", "Cargo.toml", "CARGO.TOML", "files/shop.phdb-wal", "files/x.sqlite3", "files/a.phs", "Pages/x.txt", "files\\..\\Cargo.toml", "files/tls.key", "CARGO~1.TOM"] {
+            assert_eq!(sent(Reply::file(internal), &site).status, 404, "{internal}");
+        }
+        // beneath the data folder: what was uploaded, never the database
+        let data = |name: &str| {
+            let mut w = MemoryWire::default();
+            send_beneath(&mut w, 200, &[], &site.join("data"), std::path::Path::new(name), false).unwrap();
+            w
+        };
+        assert_eq!(data("shop.phdb").status, 404);
+        assert_eq!(data("invoice.pdf").body, b"secret");
+        assert_eq!(sent(Reply::file("files/a.txt"), &site).status, 200, "the rest as before");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn req(headers: &[(&str, &str)]) -> phai_http::Request {
+        phai_http::Request {
+            method: "GET".into(),
+            target: "/".into(),
+            path: "/".into(),
+            query: String::new(),
+            minor: 1,
+            headers: headers.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            body: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_visitor_behind_a_proxy() {
+        // the audit of 2026-12-12 (v3 HIGH-01)
+        let ip = |s: &str| s.parse::<std::net::IpAddr>().unwrap();
+        let proxy = ip("127.0.0.1");
+        let trust = vec![proxy, ip("10.0.0.2")];
+        let xff = |v: &[&str]| req(&v.iter().map(|v| ("x-forwarded-for", *v)).collect::<Vec<_>>());
+        // not a proxy: the address connected, whatever it says
+        assert_eq!(client_ip(Some(ip("203.0.113.5")), &xff(&["1.2.3.4"]), &trust), Some(ip("203.0.113.5")));
+        assert_eq!(client_ip(Some(ip("::ffff:203.0.113.5")), &req(&[]), &trust), Some(ip("203.0.113.5")));
+        // a proxy without the field: not known, never the proxy itself for everyone
+        assert_eq!(client_ip(Some(proxy), &req(&[]), &trust), None);
+        // from the right, past the trusted ones; what the visitor wrote on the left is not read
+        assert_eq!(client_ip(Some(proxy), &xff(&["1.2.3.4, 203.0.113.9, 10.0.0.2"]), &trust), Some(ip("203.0.113.9")));
+        // a visitor's own field on a line before the proxy's: the proxy's line, the last, counts
+        assert_eq!(client_ip(Some(proxy), &xff(&["1.2.3.4", "203.0.113.9"]), &trust), Some(ip("203.0.113.9")));
+        // with a port, IPv6, IPv4 through IPv6
+        assert_eq!(client_ip(Some(proxy), &xff(&["203.0.113.9:4711"]), &trust), Some(ip("203.0.113.9")));
+        assert_eq!(client_ip(Some(proxy), &xff(&["[2001:db8::1]:80"]), &trust), Some(ip("2001:db8::1")));
+        assert_eq!(client_ip(Some(proxy), &xff(&["::ffff:203.0.113.9"]), &trust), Some(ip("203.0.113.9")));
+        // not an address: what is left of it cannot be believed
+        assert_eq!(client_ip(Some(proxy), &xff(&["1.2.3.4, unknown, 10.0.0.2"]), &trust), None);
+        // only trusted ones, or thousands of hops: not known
+        assert_eq!(client_ip(Some(proxy), &xff(&["10.0.0.2, 127.0.0.1"]), &trust), None);
+        let long = vec!["10.0.0.2"; 5000].join(",") + ",1.2.3.4";
+        assert_eq!(client_ip(Some(proxy), &xff(&[&format!("9.9.9.9,{long}")]), &trust), Some(ip("1.2.3.4")));
+        assert_eq!(client_ip(Some(proxy), &xff(&[&format!("9.9.9.9,{}", vec!["10.0.0.2"; 5000].join(","))]), &trust), None);
+        // X-Real-IP is never read: a proxy that does not set it passes the visitor's own
+        assert_eq!(client_ip(Some(proxy), &req(&[("x-real-ip", "1.2.3.4")]), &trust), None);
+        // no proxy trusted: the field means nothing
+        assert_eq!(client_ip(Some(proxy), &xff(&["1.2.3.4"]), &[]), Some(proxy));
+    }
+
+    /// A connection's two ends on loopback.
+    fn pair() -> (TcpStream, TcpStream) {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let a = TcpStream::connect(l.local_addr().unwrap()).unwrap();
+        let (b, _) = l.accept().unwrap();
+        (a, b)
+    }
+
+    #[test]
+    fn the_watch_and_the_thread_never_both_write() {
+        // the audit of 2026-12-12 (v3 HIGH-03): the watch saw "nothing sent" and wrote its 503
+        // while the thread began its 200 on the same connection
+        let (server, client) = pair();
+        client.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
+        let slot = Slot::new();
+        // the watch first: the page's answer then writes not a byte
+        slot.begin(5);
+        let w = slot.work.load(Ordering::SeqCst);
+        assert!(slot.work.compare_exchange(w, (w & !3) | GIVEN_UP, Ordering::SeqCst, Ordering::SeqCst).is_ok());
+        let mut wire = HttpWire { w: BufWriter::new(&server), keep: true, head_only: false, minor: 1, chunked: false, started: false, slot: Some(&slot) };
+        assert!(wire.head(200, &[], Some(2)).is_err());
+        assert!(!wire.started() && !wire.keep);
+        let _ = wire.end();
+        drop(wire);
+        let mut buf = [0u8; 64];
+        assert!((&client).read(&mut buf).is_err(), "nothing was written");
+        assert!(!slot.finish(), "the thread learns it was given up on");
+        // the thread first: the watch's claim on what it saw fails, so no 503 goes out
+        let slot = Slot::new();
+        slot.begin(5);
+        let seen = slot.work.load(Ordering::SeqCst);
+        let mut wire = HttpWire { w: BufWriter::new(&server), keep: true, head_only: false, minor: 1, chunked: false, started: false, slot: Some(&slot) };
+        wire.head(200, &[], Some(2)).unwrap();
+        assert!(slot.work.compare_exchange(seen, (seen & !3) | GIVEN_UP, Ordering::SeqCst, Ordering::SeqCst).is_err());
+        // a request over and the next begun: what the watch saw of the one before is no claim
+        assert!(slot.finish());
+        slot.begin(9);
+        assert!(slot.work.compare_exchange(seen, (seen & !3) | GIVEN_UP, Ordering::SeqCst, Ordering::SeqCst).is_err());
+        assert!(slot.claim() && !slot.given_up());
     }
 
     #[test]

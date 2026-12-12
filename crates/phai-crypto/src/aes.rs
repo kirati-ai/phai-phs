@@ -44,13 +44,28 @@ fn sbox() -> &'static [u8; 256] {
     })
 }
 
-/// An AES key, expanded: 128 or 256 bits.
+/// An AES key, expanded: 128, 192 or 256 bits. Its round keys are wiped when it is dropped.
 pub struct Aes {
     rk: Vec<[u8; 16]>,
 }
 
+impl Drop for Aes {
+    fn drop(&mut self) {
+        crate::zeroize(self.rk.as_flattened_mut());
+    }
+}
+
 impl Aes {
+    /// Panics when the key is not 16, 24 or 32 bytes (FIPS 197 5.2); `try_new` says None instead.
     pub fn new(key: &[u8]) -> Aes {
+        Aes::try_new(key).expect("an AES key is 16, 24 or 32 bytes")
+    }
+
+    /// The key expanded (FIPS 197 5.2), or None when it is not 16, 24 or 32 bytes.
+    pub fn try_new(key: &[u8]) -> Option<Aes> {
+        if !matches!(key.len(), 16 | 24 | 32) {
+            return None;
+        }
         let s = sbox();
         let nk = key.len() / 4;
         let nr = nk + 6;
@@ -68,7 +83,8 @@ impl Aes {
             w.push([p[0] ^ t[0], p[1] ^ t[1], p[2] ^ t[2], p[3] ^ t[3]]);
         }
         let rk = w.chunks(4).map(|c| core::array::from_fn(|i| c[i / 4][i % 4])).collect();
-        Aes { rk }
+        crate::zeroize(w.as_flattened_mut());
+        Some(Aes { rk })
     }
 
     /// One block encrypted (FIPS 197 5.1).
@@ -151,8 +167,19 @@ fn j0(nonce: &[u8; 12]) -> [u8; 16] {
     j
 }
 
-/// AES-GCM sealing with a 96-bit nonce: ciphertext then the 16-byte tag.
+/// GCM's limits (SP 800-38D 5.2.1.1): plaintext at most 2^39 - 256 bits, so the 32-bit counter
+/// never comes back round to J0, whose block masks the tag; associated data below 2^64 bits.
+const GCM_MAX_PLAIN: u64 = (1 << 36) - 32;
+const GCM_MAX_AAD: u64 = (1 << 61) - 1;
+
+fn gcm_lengths_ok(plain: usize, aad: usize) -> bool {
+    plain as u64 <= GCM_MAX_PLAIN && aad as u64 <= GCM_MAX_AAD
+}
+
+/// AES-GCM sealing with a 96-bit nonce: ciphertext then the 16-byte tag. Panics on a wrong key
+/// size or past GCM's length limits.
 pub fn gcm_seal(key: &[u8], nonce: &[u8; 12], aad: &[u8], plain: &[u8]) -> Vec<u8> {
+    assert!(gcm_lengths_ok(plain.len(), aad.len()), "past GCM's length limits");
     let aes = Aes::new(key);
     let j = j0(nonce);
     let mut out = plain.to_vec();
@@ -162,12 +189,12 @@ pub fn gcm_seal(key: &[u8], nonce: &[u8; 12], aad: &[u8], plain: &[u8]) -> Vec<u
     out
 }
 
-/// Opening: the plaintext, or None when the tag is wrong.
+/// Opening: the plaintext, or None when the tag is wrong (or the key size or lengths cannot be).
 pub fn gcm_open(key: &[u8], nonce: &[u8; 12], aad: &[u8], sealed: &[u8]) -> Option<Vec<u8>> {
-    if sealed.len() < 16 {
+    if sealed.len() < 16 || !gcm_lengths_ok(sealed.len() - 16, aad.len()) {
         return None;
     }
-    let aes = Aes::new(key);
+    let aes = Aes::try_new(key)?;
     let j = j0(nonce);
     let (ct, t) = sealed.split_at(sealed.len() - 16);
     let want = tag(&aes, j, aad, ct);
@@ -197,7 +224,7 @@ pub fn ccm_open(key: &[u8], nonce: &[u8], aad: &[u8], sealed: &[u8], tag_len: us
     if !(7..=13).contains(&nonce.len()) || !(4..=16).contains(&tag_len) || tag_len % 2 != 0 || sealed.len() < tag_len {
         return None;
     }
-    let aes = Aes::new(key);
+    let aes = Aes::try_new(key)?;
     let (ct, t) = sealed.split_at(sealed.len() - tag_len);
     let mut out = ct.to_vec();
     ccm_ctr(&aes, nonce, &mut out);
@@ -330,5 +357,26 @@ mod tests {
         // AES-256 and an empty message
         let e = ccm_seal(&[9; 32], &[4; 11], &[], &[], 16);
         assert_eq!(ccm_open(&[9; 32], &[4; 11], &[], &e, 16), Some(vec![]));
+    }
+
+    #[test]
+    fn wrong_key_sizes_are_refused() {
+        for n in [0, 1, 15, 17, 20, 31, 33, 64] {
+            assert!(Aes::try_new(&vec![7; n]).is_none(), "{n} bytes");
+            assert_eq!(gcm_open(&vec![7; n], &[0; 12], &[], &[0; 32]), None);
+            assert_eq!(ccm_open(&vec![7; n], &[1; 11], &[], &[0; 32], 16), None);
+        }
+        assert!(std::panic::catch_unwind(|| Aes::new(&[0; 20])).is_err());
+        // AES-192 (FIPS 197 C.2)
+        let k: Vec<u8> = (0..24).collect();
+        let pt: [u8; 16] = core::array::from_fn(|i| (i as u8) * 0x11);
+        assert_eq!(hex(&Aes::try_new(&k).unwrap().encrypt(&pt)), "dda97ca4864cdfe06eaf70a0ec0d7191");
+    }
+
+    #[test]
+    fn gcm_length_limits() {
+        assert!(gcm_lengths_ok((1 << 36) - 32, 0));
+        assert!(!gcm_lengths_ok((1 << 36) - 31, 0), "one byte more and the counter reaches J0");
+        assert!(!gcm_lengths_ok(0, 1 << 61));
     }
 }

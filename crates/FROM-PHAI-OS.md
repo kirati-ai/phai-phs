@@ -19,6 +19,20 @@ Changes from phai-os:
 - phai-http keeps a connection for the next request (`Response::head_framed_kept`, 2026-12-12): made here
   for PHS's keep-alive, to go back to phai-os (tell its session). Until phai-os has it, the script keeps
   PHS's file and the test does not count it.
+- Security fixes after the v3 audit (2026-12-12), to go back to phai-os (tell its session); until then the
+  script keeps PHS's files and the test does not count them:
+  - phai-http: no memory reserved before body bytes arrive (Content-Length, chunk sizes, checked sums);
+    a reply's header names must be tokens, its own Content-Length / Transfer-Encoding / Date are dropped,
+    control characters leave values; `send()` checks its request (`check_request`) and has a write timeout;
+    control characters in request fields and any `#` in the target are a 400; `Request::header_values`.
+  - phai-crypto: RSA's e must be odd, 3 or more, at most 256 bits; ECDSA signatures strict DER; `x25519::shared`
+    refuses an all-zero secret; `Aes::try_new`, `gcm_open`/`ccm_open` give None on a wrong key size, GCM length
+    limits; `zeroize` (best effort: the crate forbids unsafe) and `Drop for Aes`.
+  - phai-box: seccomp always filters `socket()` (AF_UNIX only without the network; with it AF_UNIX, AF_INET,
+    AF_INET6: netlink then gets EPERM, check glibc's getaddrinfo on phai-os); landlock opens each path once
+    (O_PATH); Windows closes the job handle when setup fails.
+  - phai-beneath off Linux: links and junctions are refused on the way and at the end (`no_link`,
+    FILE_FLAG_OPEN_REPARSE_POINT); a swap between two looks is still not seen (module doc).
 
 **Keeping them in step.** phai-os is where they grow; a fix made here goes to phai-os too (tell its
 session). On a machine with phai-os beside phai-phs, `cargo test` tells by itself when phai-os has moved

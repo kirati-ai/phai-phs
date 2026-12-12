@@ -21,9 +21,15 @@ awk '
     { print }
 ' crates/phai-fw/src/tests.rs > crates/phai-fw/src/tests.rs.new
 mv crates/phai-fw/src/tests.rs.new crates/phai-fw/src/tests.rs
-# phai-http's keep-alive (head_framed_kept) is PHS's, waiting for phai-os: kept until phai-os has it
-if ! grep -q "fn head_framed_kept" crates/phai-http/src/lib.rs; then
-    git checkout HEAD -- crates/phai-http/src/lib.rs
-    echo "phai-http/src/lib.rs: phai-os has no keep-alive yet: PHS's own kept"
-fi
+# files changed here and waiting for phai-os (crates/FROM-PHAI-OS.md "Changes from phai-os"): PHS's own are
+# kept; once phai-os has taken a change, take its file by hand and drop the name here and in from_phai_os.rs
+for f in phai-http/src/lib.rs \
+         phai-crypto/src/aes.rs phai-crypto/src/ecdsa.rs phai-crypto/src/lib.rs phai-crypto/src/rsa.rs phai-crypto/src/x25519.rs \
+         phai-box/src/seccomp.rs phai-box/src/landlock.rs phai-box/src/windows.rs \
+         phai-beneath/src/lib.rs phai-beneath/src/tests.rs; do
+    if ! git diff --quiet HEAD -- "crates/$f"; then
+        git checkout HEAD -- "crates/$f"
+        echo "crates/$f: PHS's own kept (waiting for phai-os); compare with phai-os's by hand"
+    fi
+done
 echo "phai-os $(git -C "$OS" rev-parse --short "$REV"): copied; now cargo test --offline --workspace"

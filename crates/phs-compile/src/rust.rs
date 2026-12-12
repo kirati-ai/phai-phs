@@ -198,7 +198,7 @@ pub enum Kind {
     Stmt,
 }
 
-const NOT_IN_PAGES: [(&str, &str, &str); 18] = [
+const NOT_IN_PAGES: [(&str, &str, &str); 19] = [
     ("fn", "ประกาศฟังก์ชันในหน้าไม่ได้: เขียนใน .rs ของหน้าหรือ src/site.rs แล้วเรียกจากหน้า", "a page cannot declare functions: write them in the page's .rs or src/site.rs and call them"),
     ("mut", "หน้าเปลี่ยนค่าไม่ได้ (ไม่มี mut): เตรียมค่าใน load()", "a page changes nothing (no mut): prepare values in load()"),
     ("loop", "ไม่มี loop ในหน้า: ใช้ for กับข้อมูลที่ load() เตรียม", "no loop in a page: use for over what load() prepared"),
@@ -218,6 +218,8 @@ const NOT_IN_PAGES: [(&str, &str, &str); 18] = [
     ("Db", "หน้าไม่เห็น Db: ดึงข้อมูลใน load() ของ .rs (กันการเรียก SQL ทีละแถวในลูป)", "a page does not see Db: fetch data in the .rs's load() (no SQL a row at a time in a loop)"),
     // src/site.rs's functions are seen from pages, open_db among them (the audit of 2026-12-12)
     ("open_db", "หน้าเปิดฐานข้อมูลเองไม่ได้: ดึงข้อมูลใน load() ของ .rs", "a page does not open the database: fetch data in the .rs's load()"),
+    // a page that starts a program is out of phs audit's sight (v2 MEDIUM-03)
+    ("Command", "หน้าเริ่มโปรแกรมอื่นไม่ได้ (Command): ทำใน .rs ที่ phs audit เห็น", "a page does not start programs (Command): do it in a .rs, where phs audit sees it"),
 ];
 
 /// Refuses what a page may not do. Each `let` may take one `=`.
@@ -262,8 +264,12 @@ pub fn check(tokens: &[Token], kind: Kind) -> Result<()> {
             }
             Tok::Punct("(") | Tok::Punct("[") | Tok::Punct("{") => depth += 1,
             Tok::Punct(")") | Tok::Punct("]") | Tok::Punct("}") => depth -= 1,
-            Tok::Punct(";") if kind == Kind::Expr && depth == 0 => {
-                return Err(Error::new(t.pos, "แท็กนี้รับค่าเดียว ไม่มี ;", "this tag takes one value, no ;"));
+            Tok::Punct(";") => {
+                if kind == Kind::Expr && depth == 0 {
+                    return Err(Error::new(t.pos, "แท็กนี้รับค่าเดียว ไม่มี ;", "this tag takes one value, no ;"));
+                }
+                // a `let` without `=` (`let a;`) lends its `=` to nothing after it (v2 MEDIUM-03)
+                lets = 0;
             }
             Tok::Punct("#") => return Err(Error::new(t.pos, "ไม่มี #[...] ในหน้า", "no #[...] in a page")),
             _ => {}
@@ -325,6 +331,10 @@ mod tests {
             assert!(!ok(&s2, k), "{s} should be refused");
         }
         assert!(!ok("a; b", Kind::Expr));
+        // the audit of 2026-12-12: an unused `let` gave its `=` to the next statement
+        assert!(!ok("let a; total = 1;", Kind::Stmt));
+        assert!(ok("let a = [0; 3]; let b = { let c = 1; c };", Kind::Stmt));
+        assert!(!ok("std::process::Command::new(\"sh\").status().is_ok()", Kind::Expr));
         assert!(ok("{ a; b }", Kind::Expr));
     }
 

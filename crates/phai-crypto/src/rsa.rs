@@ -44,12 +44,26 @@ impl PublicKey {
         self.n.iter().skip_while(|&&b| b == 0).count()
     }
 
+    /// The public exponent, leading zeros dropped, when it is one a key may have: odd and at
+    /// least 3 (RFC 8017 3.1: 3 <= e <= n - 1), at most 256 bits (FIPS 186-5 5.4: e < 2^256).
+    /// e = 1 would make every well-formed block a valid signature; a huge e would cost a long
+    /// exponentiation.
+    fn exponent(&self) -> Option<&[u8]> {
+        let e = &self.e[self.e.iter().position(|&b| b != 0)?..];
+        if e.len() > 32 || e[e.len() - 1] & 1 == 0 || (e.len() == 1 && e[0] < 3) {
+            return None;
+        }
+        Some(e)
+    }
+
     /// RSAVP1: s^e mod n as k bytes (None when s >= n or the key is not usable).
     fn open(&self, sig: &[u8]) -> Option<Vec<u8>> {
         let k = self.k();
         if sig.len() != k || k < 128 || k > 1024 {
             return None;
         }
+        // e has at most 32 bytes and n at least 128, so e < n too
+        let e = self.exponent()?;
         let limbs = k.div_ceil(4);
         let n = from_be(&self.n, limbs)?;
         if n[0] & 1 == 0 {
@@ -60,7 +74,7 @@ impl PublicKey {
             return None;
         }
         let m = Mont::new(n);
-        let em = m.from(&m.pow(&m.to(&s), &self.e));
+        let em = m.from(&m.pow(&m.to(&s), e));
         Some(to_be(&em, k))
     }
 
@@ -126,5 +140,49 @@ impl PublicKey {
         m2.extend(hash.digest(msg));
         m2.extend_from_slice(salt);
         hash.digest(&m2) == h
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A 1024-bit odd modulus (not a real key: only open's checks are tested here).
+    fn n() -> Vec<u8> {
+        let mut n = vec![0xc5u8; 128];
+        n[127] = 0x01;
+        n
+    }
+
+    /// The PKCS#1 v1.5 block for `msg`, which is the signature itself when e = 1.
+    fn block(k: usize, msg: &[u8]) -> Vec<u8> {
+        let t: Vec<u8> = Hash::Sha256.prefix().iter().copied().chain(Hash::Sha256.digest(msg)).collect();
+        let mut em = vec![0x00, 0x01];
+        em.resize(k - t.len() - 1, 0xff);
+        em.push(0x00);
+        em.extend_from_slice(&t);
+        em
+    }
+
+    #[test]
+    fn exponent_one_cannot_forge() {
+        let forged = block(128, b"pay 1000");
+        for e in [vec![1u8], vec![0, 0, 1], vec![0], vec![], vec![2], vec![1, 0, 0]] {
+            let key = PublicKey { n: n(), e: e.clone() };
+            assert!(!key.verify_pkcs1(Hash::Sha256, b"pay 1000", &forged), "e = {e:?}");
+        }
+    }
+
+    #[test]
+    fn exponents_allowed_and_refused() {
+        let key = |e: Vec<u8>| PublicKey { n: n(), e };
+        assert!(key(vec![3]).exponent().is_some());
+        assert!(key(vec![0, 1, 0, 1]).exponent().is_some(), "leading zeros are dropped");
+        let mut big = vec![0xff; 32];
+        big[31] = 0x01;
+        assert!(key(big.clone()).exponent().is_some(), "256 bits");
+        big.insert(0, 1);
+        assert!(key(big).exponent().is_none(), "more than 256 bits");
+        assert!(key(vec![0x01, 0x00]).exponent().is_none(), "even");
     }
 }

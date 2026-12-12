@@ -137,9 +137,13 @@ pub fn check_origin(http: &phai_http::Request) -> Result<String, Refusal> {
 }
 
 /// Makes `dir` (and what leads to it) and leaves it to the site's own user only (0700 on unix):
-/// sessions and uploads are no one else's to read on a shared machine.
+/// sessions and uploads are no one else's to read on a shared machine. A link in its place is
+/// refused: someone else could have left one in a shared folder (`/tmp`) leading to theirs.
 pub fn private_dir(dir: &std::path::Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
+    if !std::fs::symlink_metadata(dir)?.file_type().is_dir() {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("{}: a link, not a folder", dir.display())));
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -209,6 +213,9 @@ struct Entry {
     last: Instant,
 }
 
+/// The most a session's values take together (64 KiB).
+pub const SESSION_MOST: usize = 64 * 1024;
+
 /// Where sessions are kept.
 enum Store {
     /// In this process only (tests, or no folder could be made).
@@ -253,7 +260,14 @@ fn decode(text: &str) -> Vec<(String, String)> {
         }
         out
     };
-    text.lines().filter_map(|l| l.split_once('=').map(|(k, v)| (un(k), un(v)))).collect()
+    // every line ends with \n as `encode` writes it: a last line without one is a write cut off
+    // (a crash before the disk had it all), and a value cut short is never taken
+    // (`user=admin2` must not become `user=admin`)
+    let whole = match text.rfind('\n') {
+        Some(i) => &text[..=i],
+        None => "",
+    };
+    whole.lines().filter_map(|l| l.split_once('=').map(|(k, v)| (un(k), un(v)))).collect()
 }
 
 impl Sessions {
@@ -318,9 +332,16 @@ impl Sessions {
         }
     }
 
-    /// Keeps `values` under `id`, making the session if it is not there.
+    /// Keeps `values` under `id`, making the session if it is not there. Values over
+    /// [`SESSION_MOST`] together are not kept (said in the log): a session is for a few names, not
+    /// for what a visitor uploads.
     pub fn put(&self, id: &str, values: Vec<(String, String)>) {
         if !is_token(id) {
+            return;
+        }
+        let size: usize = values.iter().map(|(k, v)| k.len() + v.len() + 2).sum();
+        if size > SESSION_MOST {
+            eprintln!("phs: session values over {} KiB not kept ({size} bytes)", SESSION_MOST >> 10);
             return;
         }
         match &self.store {
@@ -363,6 +384,7 @@ impl Sessions {
                     renamed = std::fs::rename(&tmp, &path).is_ok();
                 }
                 if !renamed {
+                    eprintln!("phs: session not written ({})", if written.is_err() { "cannot write" } else { "cannot rename" });
                     let _ = std::fs::remove_file(&tmp);
                 }
             }
@@ -448,11 +470,30 @@ impl Sessions {
     }
 }
 
-/// A password kept as SHA-512-crypt (`$6$rounds=100000$salt$hash`), as Linux keeps them.
-pub fn hash_password(password: &str) -> String {
+/// The longest password taken: [`verify_password`] has never matched a longer one
+/// (`phai_crypto::shacrypt::MAX_PASSWORD`, 4,096 bytes), so every hash made before still verifies.
+pub const MAX_PASSWORD: usize = phai_crypto::shacrypt::MAX_PASSWORD;
+
+/// A password kept as SHA-512-crypt (`$6$rounds=100000$salt$hash`), as Linux keeps them; one
+/// over [`MAX_PASSWORD`] bytes is refused at once. SHA-512-crypt's work grows as the square of
+/// the length: a 1 MiB password from a form was days of CPU (the audit of 2026-12-12, v2 HIGH-02).
+pub fn try_hash_password(password: &str) -> Result<String, &'static str> {
+    if password.len() > MAX_PASSWORD {
+        return Err("รหัสผ่านยาวเกิน 4,096 ไบต์ / the password is over 4,096 bytes");
+    }
     let mut salt = [0u8; 16];
     random(&mut salt);
-    phai_crypto::shacrypt::sha512_crypt(password.as_bytes(), phai_crypto::shacrypt::salt(&salt).as_bytes(), Some(100_000))
+    Ok(phai_crypto::shacrypt::sha512_crypt(password.as_bytes(), phai_crypto::shacrypt::salt(&salt).as_bytes(), Some(100_000)))
+}
+
+/// [`try_hash_password`]; a password too long gives `!`, a hash nothing matches (as a locked
+/// account in /etc/shadow), never a hash of part of it. A page that must say why uses
+/// `try_hash_password`.
+pub fn hash_password(password: &str) -> String {
+    try_hash_password(password).unwrap_or_else(|why| {
+        eprintln!("phs: {why}");
+        "!".to_string()
+    })
 }
 
 /// Whether `password` is the one `hash` was made from.
@@ -587,6 +628,37 @@ mod tests {
     }
 
     #[test]
+    fn a_session_cut_short_or_too_big_is_never_taken() {
+        // the audit of 2026-12-12 (v3 MED-02): a file cut off mid-write could make `user=admin2`
+        // read as `user=admin`; values without end filled the disk
+        assert_eq!(decode("user=admin2\nrole=x\n"), vec![("user".into(), "admin2".into()), ("role".into(), "x".into())]);
+        assert_eq!(decode("user=admin2\nrole=adm"), vec![("user".into(), "admin2".into())]);
+        assert_eq!(decode("user=adm"), vec![]);
+        let d = std::env::temp_dir().join(format!("phs-sess-big-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        for s in [Sessions::new(Duration::from_secs(60), 10), Sessions::in_dir(&d, Duration::from_secs(60), 10)] {
+            let id = token();
+            s.put(&id, vec![("a".into(), "x".repeat(SESSION_MOST))]);
+            assert!(s.get(&id).is_none(), "over 64 KiB: not kept");
+            s.put(&id, vec![("a".into(), "x".repeat(1000))]);
+            assert_eq!(s.get(&id).unwrap()[0].1.len(), 1000);
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_private_folder_is_never_a_link() {
+        let d = std::env::temp_dir().join(format!("phs-priv-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("real")).unwrap();
+        std::os::unix::fs::symlink(d.join("real"), d.join("link")).unwrap();
+        assert!(private_dir(&d.join("link")).is_err());
+        assert!(private_dir(&d.join("real")).is_ok());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn within_judges_real_places() {
         let d = std::env::temp_dir().join(format!("phs-within-{}", std::process::id()));
         std::fs::create_dir_all(d.join("public/x")).unwrap();
@@ -620,5 +692,14 @@ mod tests {
         assert!(verify_password("ไผ่ไทย123", &h));
         assert!(!verify_password("ไผ่ไทย124", &h));
         assert_ne!(h, hash_password("ไผ่ไทย123"), "a new salt each time");
+        // the audit of 2026-12-12 (v2 HIGH-02): a password of 1 MiB is refused at once, not hashed
+        let huge = "a".repeat(1 << 20);
+        let t = Instant::now();
+        assert!(try_hash_password(&huge).is_err());
+        assert_eq!(hash_password(&huge), "!");
+        assert!(!verify_password(&huge, "!") && !verify_password("", "!"));
+        assert!(t.elapsed() < Duration::from_millis(100), "{:?}", t.elapsed());
+        // up to the longest, as before: what verify_password has always taken
+        assert!(try_hash_password(&"a".repeat(MAX_PASSWORD + 1)).is_err());
     }
 }

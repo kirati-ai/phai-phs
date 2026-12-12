@@ -34,9 +34,7 @@ const OFF_ARG0: u32 = 16;
 /// x32 system calls on x86_64 carry this bit: refused, as nothing of Phai uses them.
 const X32_BIT: u32 = 0x4000_0000;
 const AF_UNIX: u32 = 1;
-#[cfg(test)]
 const AF_INET: u32 = 2;
-#[cfg(test)]
 const AF_INET6: u32 = 10;
 
 /// The architecture the filter is for.
@@ -135,7 +133,7 @@ pub struct Deny {
     /// execve and execveat.
     pub programs: bool,
     /// Internet sockets (AF_INET, AF_INET6); local ones (AF_UNIX) stay, for the process's own
-    /// channel to its parent.
+    /// channel to its parent. Every other family is refused either way.
     pub network: bool,
 }
 
@@ -169,13 +167,18 @@ pub fn program(arch: Arch, deny: Deny) -> Vec<Insn> {
     for n in list {
         p.push((JEQ, n, To::Deny, To::Next));
     }
+    p.push((JEQ, nr(&SOCKET), To::Next, To::Allow));
+    p.push((LD_ABS, OFF_ARG0, To::Next, To::Next));
+    // local sockets only: not AF_INET(6) alone but every other family too - AF_NETLINK
+    // (the machine's routes and devices), AF_PACKET, AF_VSOCK, Bluetooth... (the audit of
+    // 2026-12-10, MEDIUM-10). With the network allowed, the internet's two families as well and
+    // still none of the others: they reach the kernel, not the network (PHAI-BOX-01)
     if deny.network {
-        p.push((JEQ, nr(&SOCKET), To::Next, To::Allow));
-        p.push((LD_ABS, OFF_ARG0, To::Next, To::Next));
-        // local sockets only: not AF_INET(6) alone but every other family too - AF_NETLINK
-        // (the machine's routes and devices), AF_PACKET, AF_VSOCK, Bluetooth... (the audit of
-        // 2026-12-10, MEDIUM-10)
         p.push((JEQ, AF_UNIX, To::Allow, To::Deny));
+    } else {
+        p.push((JEQ, AF_UNIX, To::Allow, To::Next));
+        p.push((JEQ, AF_INET, To::Allow, To::Next));
+        p.push((JEQ, AF_INET6, To::Allow, To::Deny));
     }
     p.push((RET, RET_ALLOW, To::Next, To::Next));
     p.push((RET, RET_ERRNO | EPERM, To::Next, To::Next));
@@ -274,7 +277,22 @@ mod tests {
         let p = program(Arch::X86_64, Deny::default());
         assert_eq!(run(&p, X, 59, 0), RET_ALLOW);
         assert_eq!(run(&p, X, 41, AF_INET), RET_ALLOW);
+        assert_eq!(run(&p, X, 41, AF_INET6), RET_ALLOW);
+        assert_eq!(run(&p, X, 41, AF_UNIX), RET_ALLOW);
         assert_eq!(run(&p, X, 101, 0), RET_ERRNO | EPERM);
+        assert_eq!(run(&p, X, 0, AF_INET), RET_ALLOW, "read's first argument is not a family");
+    }
+
+    /// PHAI-BOX-01: the network allowed is the internet's two families, not the kernel's others.
+    #[test]
+    fn with_the_network_no_other_family() {
+        for (arch, audit, socket) in [(Arch::X86_64, X, 41), (Arch::Aarch64, A, 198)] {
+            let p = program(arch, Deny { programs: true, network: false });
+            for (family, name) in [(16, "AF_NETLINK"), (17, "AF_PACKET"), (40, "AF_VSOCK"), (31, "AF_BLUETOOTH"), (38, "AF_ALG"), (0, "AF_UNSPEC"), (0xFFFF_FFFF, "a number no family has")] {
+                assert_eq!(run(&p, audit, socket, family), RET_ERRNO | EPERM, "{name}");
+            }
+            assert!(p.len() < 255, "every jump fits in a byte");
+        }
     }
 
     #[test]

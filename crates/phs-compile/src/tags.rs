@@ -132,12 +132,55 @@ fn unknown_tag(s: &str, pos: Pos) -> Error {
     )
 }
 
+/// Whether `b[i..]` opens a raw string (`r"`, `r#"`, `br#"`, `cr#"`...) that is not the end of a
+/// name: how long its prefix is and how many `#` it has.
+fn raw_string_open(b: &[u8], i: usize) -> Option<(usize, usize)> {
+    if i > 0 && (b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_') {
+        return None;
+    }
+    let rest = &b[i..];
+    let plen = if rest.starts_with(b"br") || rest.starts_with(b"cr") {
+        2
+    } else if rest.starts_with(b"r") {
+        1
+    } else {
+        return None;
+    };
+    let hashes = rest[plen..].iter().take_while(|&&c| c == b'#').count();
+    (rest.get(plen + hashes) == Some(&b'"')).then_some((plen, hashes))
+}
+
 /// Where the first `?>` is, refusing one that falls inside a Rust string or character, which
 /// would cut the code in two.
 fn find_end(s: &str, start: Pos) -> Result<Option<usize>> {
     let b = s.as_bytes();
     let mut i = 0;
     while i < b.len() {
+        // r"...", r#"..."#, br#"..."#, cr#"..."#: no escapes inside, ended by the quote and as many #
+        // (`br` was read as a name and a plain string before: the audit of 2026-12-12)
+        if let Some((plen, hashes)) = raw_string_open(b, i) {
+            let open = i;
+            let close: Vec<u8> = std::iter::once(b'"').chain(std::iter::repeat_n(b'#', hashes)).collect();
+            i += plen + hashes + 1;
+            loop {
+                if i >= b.len() {
+                    return Ok(None);
+                }
+                if b[i..].starts_with(&close) {
+                    i += close.len();
+                    break;
+                }
+                if b[i] == b'?' && b.get(i + 1) == Some(&b'>') {
+                    return Err(Error::new(
+                        start.after(&s[..open]),
+                        "?> ในข้อความของโค้ดปิดแท็กทันที: เขียน \"?\\x3e\" แทน",
+                        "?> inside a string in code ends the tag at once: write \"?\\x3e\" instead",
+                    ));
+                }
+                i += 1;
+            }
+            continue;
+        }
         match b[i] {
             b'?' if b.get(i + 1) == Some(&b'>') => return Ok(Some(i)),
             b'"' => {
@@ -159,35 +202,6 @@ fn find_end(s: &str, start: Pos) -> Result<Option<usize>> {
                     }
                 }
             }
-            // r"...", r#"..."#: no escapes inside, ended by the quote and as many #
-            b'r' if (i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_')) && {
-                let h = b[i + 1..].iter().take_while(|&&c| c == b'#').count();
-                b.get(i + 1 + h) == Some(&b'"')
-            } =>
-            {
-                let open = i;
-                let hashes = b[i + 1..].iter().take_while(|&&c| c == b'#').count();
-                let close: Vec<u8> = std::iter::once(b'"').chain(std::iter::repeat_n(b'#', hashes)).collect();
-                i += 2 + hashes;
-                loop {
-                    if i >= b.len() {
-                        return Ok(None);
-                    }
-                    if b[i..].starts_with(&close) {
-                        i += close.len();
-                        break;
-                    }
-                    if b[i] == b'?' && b.get(i + 1) == Some(&b'>') {
-                        return Err(Error::new(
-                            start.after(&s[..open]),
-                            "?> ในข้อความของโค้ดปิดแท็กทันที: เขียน \"?\\x3e\" แทน",
-                            "?> inside a string in code ends the tag at once: write \"?\\x3e\" instead",
-                        ));
-                    }
-                    i += 1;
-                }
-                continue;
-            }
             // a char literal ('"', '\'', '\u{3f}'), not a lifetime ('a): its quote is no string
             b'\'' => {
                 let rest = &s[i + 1..];
@@ -199,14 +213,23 @@ fn find_end(s: &str, start: Pos) -> Result<Option<usize>> {
                 i += 1 + len.map(|l| l + 1).unwrap_or(0);
                 continue;
             }
-            // a block comment: what is in it is not code, but ?> still ends the tag as in a line comment
+            // a block comment, nested as Rust nests them: what is in it is not code, but ?> still
+            // ends the tag as in a line comment
             b'/' if b.get(i + 1) == Some(&b'*') => {
+                let mut depth = 1usize;
                 i += 2;
-                while i < b.len() && !(b[i] == b'*' && b.get(i + 1) == Some(&b'/')) && !(b[i] == b'?' && b.get(i + 1) == Some(&b'>')) {
-                    i += 1;
-                }
-                if b.get(i) == Some(&b'*') {
-                    i += 2;
+                while i < b.len() && depth > 0 {
+                    if b[i] == b'?' && b.get(i + 1) == Some(&b'>') {
+                        return Ok(Some(i));
+                    } else if b[i] == b'/' && b.get(i + 1) == Some(&b'*') {
+                        depth += 1;
+                        i += 2;
+                    } else if b[i] == b'*' && b.get(i + 1) == Some(&b'/') {
+                        depth -= 1;
+                        i += 2;
+                    } else {
+                        i += 1;
+                    }
                 }
                 continue;
             }
@@ -422,6 +445,16 @@ mod tests {
         assert_eq!(kinds(&read(r#"<?phs /* " */ let a = 1; ?>b"#).unwrap()), vec![r#"S/* " */ let a = 1;"#, "T\"b\""]);
         assert_eq!(kinds(&read(r##"<?= r#"say "hi""# ?>b"##).unwrap()), vec![r##"Er#"say "hi""#"##, "T\"b\""]);
         assert_eq!(kinds(&read("<?= f::<'a>(x) ?>b").unwrap()), vec!["Ef::<'a>(x)", "T\"b\""], "a lifetime is not a char");
+    }
+
+    #[test]
+    fn byte_and_c_raw_strings_and_nested_comments() {
+        // the audit of 2026-12-12 (v2 MEDIUM-03): br"..." and cr"..." have no escapes, comments nest
+        assert_eq!(kinds(&read(r##"<?= br#"say "hi""# ?>b"##).unwrap()), vec![r##"Ebr#"say "hi""#"##, "T\"b\""]);
+        assert_eq!(kinds(&read(r#"<?= f(br"\", 1) ?>b"#).unwrap()), vec![r#"Ef(br"\", 1)"#, "T\"b\""]);
+        assert!(read(r#"<?= f(cr"\", "?>") ?>"#).is_err(), "?> inside the string after a raw C string");
+        assert_eq!(kinds(&read(r#"<?= b"\"" ?>b"#).unwrap()), vec![r#"Eb"\"""#, "T\"b\""], "a byte string keeps its escapes");
+        assert_eq!(kinds(&read(r#"<?phs /* a /* b */ " */ let a = 1; ?>b"#).unwrap()), vec![r#"S/* a /* b */ " */ let a = 1;"#, "T\"b\""]);
         assert!(read(r##"<?= r#"?>"# ?>"##).is_err(), "?> inside a raw string");
     }
 

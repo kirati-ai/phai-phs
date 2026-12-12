@@ -229,27 +229,43 @@ impl Curve {
     }
 }
 
-/// An ECDSA signature in DER (SEQUENCE of two INTEGERs) to (r, s) bytes.
+/// An ECDSA signature in DER (SEQUENCE of two INTEGERs) to (r, s) bytes, as each INTEGER holds
+/// them (a leading 00 kept). Strict DER (X.690 8.3, 10.1): the lengths must be exact and minimal,
+/// nothing may follow, and the INTEGERs must be positive and minimally encoded, so one signature
+/// has one encoding (no malleability).
 pub fn der_signature(der: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
     if der.len() < 8 || der[0] != 0x30 {
         return None;
     }
-    let mut p = 2;
-    if der[1] & 0x80 != 0 {
-        p += (der[1] & 0x7f) as usize;
+    // the SEQUENCE's length: short form, or 81 xx for 128..255 (P-521's signatures)
+    let (len, mut p) = match der[1] {
+        l @ 0..=0x7f => (l as usize, 2),
+        0x81 if der[2] >= 0x80 => (der[2] as usize, 3),
+        _ => return None,
+    };
+    if p + len != der.len() {
+        return None;
     }
     let take = |p: &mut usize| -> Option<Vec<u8>> {
         if *der.get(*p)? != 0x02 {
             return None;
         }
         let len = *der.get(*p + 1)? as usize;
-        let v = der.get(*p + 2..*p + 2 + len)?.to_vec();
+        // a curve's numbers fit the short form; no empty, negative, padded or zero INTEGER
+        // (ECDSA's r and s are 1..n-1)
+        if len == 0 || len >= 0x80 {
+            return None;
+        }
+        let v = der.get(*p + 2..*p + 2 + len)?;
+        if v[0] & 0x80 != 0 || (v[0] == 0 && (len == 1 || v[1] & 0x80 == 0)) {
+            return None;
+        }
         *p += 2 + len;
-        Some(v)
+        Some(v.to_vec())
     };
     let r = take(&mut p)?;
     let s = take(&mut p)?;
-    Some((r, s))
+    (p == der.len()).then_some((r, s))
 }
 
 #[cfg(test)]
@@ -300,5 +316,32 @@ mod tests {
         let g = (c.gx.clone(), c.gy.clone(), c.p.one());
         let (_, _, z) = c.twin(&n, &g, &zero);
         assert!(is_zero(&z));
+    }
+
+    #[test]
+    fn der_signatures_are_strict() {
+        let ok = [0x30, 6, 0x02, 1, 0x05, 0x02, 1, 0x07];
+        assert_eq!(der_signature(&ok), Some((vec![5], vec![7])));
+        let padded = [0x30, 7, 0x02, 2, 0x00, 0x80, 0x02, 1, 0x07];
+        assert_eq!(der_signature(&padded), Some((vec![0, 0x80], vec![7])), "00 before a high bit is needed");
+        let bad: [&[u8]; 9] = [
+            &[0x30, 6, 0x02, 1, 0x05, 0x02, 1, 0x07, 0x00],       // a byte after the SEQUENCE
+            &[0x30, 7, 0x02, 1, 0x05, 0x02, 1, 0x07, 0x00],       // the SEQUENCE's length takes it in
+            &[0x30, 9, 0x02, 1, 0x05, 0x02, 1, 0x07],             // too long a SEQUENCE
+            &[0x30, 0x81, 6, 0x02, 1, 0x05, 0x02, 1, 0x07],       // long form for a short length
+            &[0x30, 7, 0x02, 2, 0x00, 0x05, 0x02, 1, 0x07],       // 00 not needed
+            &[0x30, 6, 0x02, 1, 0x85, 0x02, 1, 0x07],             // negative
+            &[0x30, 6, 0x02, 0, 0x02, 0x02, 2, 0x07, 0x07][..8], // empty INTEGER
+            &[0x30, 6, 0x02, 1, 0x00, 0x02, 1, 0x07],             // 00 alone: zero
+            &[0x30, 6, 0x03, 1, 0x05, 0x02, 1, 0x07],             // not an INTEGER
+        ];
+        for (i, b) in bad.iter().enumerate() {
+            assert_eq!(der_signature(b), None, "case {i}");
+        }
+        // P-521 sized: SEQUENCE length in the 81 form, INTEGERs of 66 bytes
+        let int = |b: u8| [vec![0x02, 66, 0x01], vec![b; 65]].concat();
+        let body = [int(1), int(2)].concat();
+        let der = [vec![0x30, 0x81, body.len() as u8], body].concat();
+        assert_eq!(der_signature(&der).map(|(r, s)| (r.len(), s.len())), Some((66, 66)));
     }
 }

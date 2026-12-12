@@ -14,6 +14,8 @@ pub enum At {
     Attr,
     Url,
     UrlPart,
+    FormAction,
+    LocalUrl,
     Script,
 }
 
@@ -26,8 +28,9 @@ pub enum Node {
     Stmt(Code),
     Part { name: String, arg: Option<Code>, pos: Pos },
     Slot(Pos),
-    /// The CSRF field, right after a `<form method="post">` start tag.
-    Csrf,
+    /// The CSRF field, right after a `<form method="post">` start tag; `true` when its `action`
+    /// began with a value, so the field is left out if that led to another site.
+    Csrf(bool),
     /// ` nonce="..."` inside a `<script>` start tag.
     Nonce,
 }
@@ -90,7 +93,7 @@ pub fn parse(src: &str, kind: FileKind) -> Result<Page> {
                     only_lets_so_far = false;
                 }
                 html.feed(&t, item.pos);
-                let mut marks: Vec<(usize, Node)> = html.post_forms.iter().map(|&a| (a, Node::Csrf)).collect();
+                let mut marks: Vec<(usize, Node)> = html.post_forms.iter().map(|&(a, from_value)| (a, Node::Csrf(from_value))).collect();
                 marks.extend(html.scripts.iter().map(|&a| (a, Node::Nonce)));
                 marks.sort_by_key(|(a, _)| *a);
                 let mut from = 0;
@@ -218,6 +221,8 @@ fn value_place(code: &Code, html: &mut Tokenizer, pos: Pos) -> Result<At> {
         Place::Attr => At::Attr,
         Place::Url => At::Url,
         Place::UrlPart => At::UrlPart,
+        Place::FormAction => At::FormAction,
+        Place::LocalUrl => At::LocalUrl,
         Place::Script => At::Script,
         Place::Refused(th, en) => return Err(Error::new(pos, th, en)),
     };
@@ -324,7 +329,8 @@ mod tests {
                 Node::Stmt(c) => format!("S:{}", c.text.trim()),
                 Node::Part { name, .. } => format!("Part:{name}"),
                 Node::Slot(_) => "Slot".into(),
-                Node::Csrf => "Csrf".into(),
+                Node::Csrf(false) => "Csrf".into(),
+                Node::Csrf(true) => "CsrfFor".into(),
                 Node::Nonce => "Nonce".into(),
             })
             .collect()
@@ -423,9 +429,13 @@ mod tests {
         // a page that wrote its own nonce keeps it; an end tag gets none
         assert!(!nodes("<script nonce=\"x\"></script>").iter().any(|n| n == "Nonce"));
         // with a value in the tag, the nonce still goes before its >
-        let n = nodes("<form method=post><script src=\"<?= u ?>\"></script></form>");
+        let n = nodes("<form method=post><script data-x=\"<?= u ?>\"></script></form>");
         assert_eq!(n.iter().filter(|x| *x == "Nonce").count(), 1, "{n:?}");
         assert_eq!(n.iter().filter(|x| *x == "Csrf").count(), 1, "{n:?}");
+        // the audits of 2026-12-12: a <script> carries the nonce, so its address cannot come from a value
+        for src in ["<script src=\"<?= u ?>\"></script>", "<script src=\"/js/<?= u ?>.js\"></script>", "<svg><script href=\"<?= u ?>\"></script></svg>"] {
+            assert!(err(src).en.contains("<script src>"), "{src}");
+        }
     }
 
     #[test]
@@ -433,7 +443,12 @@ mod tests {
         assert_eq!(nodes("<form method=\"post\" action=\"?buy\"><input name=q></form>"), ["T<form method=\"post\" action=\"?buy\">", "Csrf", "T<input name=q></form>"]);
         assert_eq!(nodes("<FORM METHOD=POST>x</FORM><form method=post>y</form>"), ["T<FORM METHOD=POST>", "Csrf", "Tx</FORM><form method=post>", "Csrf", "Ty</form>"]);
         // the tag split by a value: the field goes where the tag ends
-        assert_eq!(nodes("<form method=\"post\" action=\"<?= a ?>\">x</form>"), ["T<form method=\"post\" action=\"", "Url:a", "T\">", "Csrf", "Tx</form>"]);
+        assert_eq!(nodes("<form method=\"post\" action=\"<?= a ?>\">x</form>"), ["T<form method=\"post\" action=\"", "FormAction:a", "T\">", "CsrfFor", "Tx</form>"]);
+        // v3 HIGH-02: only an action that begins with a value is checked when the page runs; one
+        // that begins on this site always takes the field
+        assert_eq!(nodes("<form action=\" <?= a ?>\" method=post>x</form>")[3], "CsrfFor");
+        assert_eq!(nodes("<form method=post action=\"/product/<?= id ?>?buy\">x</form>")[3], "Csrf");
+        assert_eq!(nodes("<form method=post><button formaction=\"<?= b ?>\">x</button></form>")[3], "LocalUrl:b");
         // a method given by a value may be post
         assert_eq!(nodes("<form method=\"<?= m ?>\">x</form>").iter().filter(|n| *n == "Csrf").count(), 1);
         // not: GET, dialog, another site, text that only looks like a form

@@ -10,8 +10,9 @@
 //!   owner of a name out for good, only slow every guesser down.
 //!
 //! What if a flood comes from many addresses: each table keeps at most 100,000 entries;
-//! past that the ones unused longest are dropped first, and an address not in the table is let
-//! in (the queue's end and 503 still hold). Nothing here grows without end.
+//! past that the ones unused longest are dropped first (if every one still had a connection open,
+//! a newcomer would get 503, never a free pass). An IPv6 address counts by its /64 ([`bucket`]).
+//! Nothing here grows without end.
 
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -64,6 +65,9 @@ impl Ticket {
         let now = Instant::now();
         let mut map = door.map.lock().unwrap_or_else(|e| e.into_inner());
         let Some(e) = map.get_mut(ip) else { return Ok(()) };
+        if door.rate <= 0.0 {
+            return Ok(());
+        }
         e.tokens = (e.tokens + now.duration_since(e.last).as_secs_f64() * door.rate).min(door.burst);
         e.last = now;
         if e.tokens < 1.0 {
@@ -89,36 +93,56 @@ impl Door {
         Arc::new(Door { map: Mutex::new(HashMap::new()), max_open, rate, burst: burst.max(1.0), exempt })
     }
 
-    /// A connection from `ip`: let in with its ticket, or why not.
+    /// A connection from `ip`: let in with its ticket, or why not. An IPv6 address is counted with
+    /// its /64 (one visitor's whole network: a new address from it is no new visitor). `max_open` 0:
+    /// no limit on connections; `rate` 0: none on requests a second; each holds on its own.
     pub fn admit(self: &Arc<Self>, ip: IpAddr) -> Result<Ticket, TurnedAway> {
         let ip = ip.to_canonical();
-        if self.exempt.contains(&ip) || self.max_open == 0 {
+        if self.exempt.contains(&ip) || (self.max_open == 0 && self.rate <= 0.0) {
             return Ok(Ticket { door: None });
         }
+        let ip = bucket(ip);
         let now = Instant::now();
         let mut map = self.map.lock().unwrap_or_else(|e| e.into_inner());
         if !map.contains_key(&ip) && map.len() >= MOST {
             prune(&mut map, now);
             if map.len() >= MOST {
-                return Ok(Ticket { door: None });
+                // every entry has a connection open (more than threads and queue can hold, so
+                // never in practice): a newcomer waits rather than going in uncounted
+                return Err(TurnedAway::TooMany);
             }
         }
         let e = map.entry(ip).or_insert(Entry { open: 0, tokens: self.burst, last: now });
-        e.tokens = (e.tokens + now.duration_since(e.last).as_secs_f64() * self.rate).min(self.burst);
+        e.tokens = (e.tokens + now.duration_since(e.last).as_secs_f64() * self.rate.max(0.0)).min(self.burst);
         e.last = now;
-        if e.open >= self.max_open {
+        if self.max_open > 0 && e.open >= self.max_open {
             return Err(TurnedAway::TooMany);
         }
-        if e.tokens < 1.0 {
-            return Err(TurnedAway::TooFast);
+        if self.rate > 0.0 {
+            if e.tokens < 1.0 {
+                return Err(TurnedAway::TooFast);
+            }
+            e.tokens -= 1.0;
         }
-        e.tokens -= 1.0;
         e.open += 1;
         Ok(Ticket { door: Some((self.clone(), ip)) })
     }
 
     pub fn len(&self) -> usize {
         self.map.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+}
+
+/// What an address is counted as: IPv4 as it is (an IPv4 address seen through IPv6 too); IPv6 by
+/// its /64, the least one visitor is given (RFC 6177), so an attacker cannot take a fresh address
+/// from its own network for each request. Loopback stays itself.
+pub fn bucket(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        IpAddr::V6(v6) if !v6.is_loopback() => {
+            let s = v6.segments();
+            IpAddr::V6(std::net::Ipv6Addr::new(s[0], s[1], s[2], s[3], 0, 0, 0, 0))
+        }
+        other => other,
     }
 }
 
@@ -233,6 +257,47 @@ mod tests {
         assert_eq!(let_in, 5, "the burst, then none");
         std::thread::sleep(Duration::from_millis(250));
         assert!(d.admit(a).is_ok(), "the bucket fills again (10 a second)");
+    }
+
+    #[test]
+    fn no_connection_limit_keeps_the_rate() {
+        // the audit of 2026-12-12 (v3 MED-01): --max-per-ip 0 used to turn off the rate as well
+        let a: IpAddr = "10.0.0.7".parse().unwrap();
+        let d = Door::new(0, 10.0, 3.0, Vec::new());
+        let held: Vec<_> = (0..20).filter_map(|_| d.admit(a).ok()).collect();
+        assert_eq!(held.len(), 3, "the burst, then 429");
+        assert_eq!(d.admit(a).err(), Some(TurnedAway::TooFast));
+        // and the other way: no rate, the connections still counted
+        let d = Door::new(2, 0.0, 1.0, Vec::new());
+        let _t: Vec<_> = (0..2).map(|_| d.admit(a).unwrap()).collect();
+        assert_eq!(d.admit(a).err(), Some(TurnedAway::TooMany));
+        // neither: nothing counted, nothing kept
+        let d = Door::new(0, 0.0, 1.0, Vec::new());
+        assert!((0..100).all(|_| d.admit(a).is_ok()) && d.len() == 0);
+    }
+
+    #[test]
+    fn an_ipv6_network_is_one_visitor() {
+        // the audit of 2026-12-12 (v3 MED-01): each address of one /64 had a bucket of its own
+        let d = Door::new(1000, 10.0, 5.0, Vec::new());
+        let let_in = (0..50u16)
+            .filter(|i| d.admit(IpAddr::V6(std::net::Ipv6Addr::new(0x2001, 0xdb8, 1, 2, *i, 0, 0, 1))).is_ok())
+            .count();
+        assert_eq!(let_in, 5, "one /64 shares the burst");
+        assert!(d.admit("2001:db8:1:3::1".parse().unwrap()).is_ok(), "the next /64 is another visitor");
+        assert_eq!(bucket("::ffff:10.1.2.3".parse().unwrap()), "10.1.2.3".parse::<IpAddr>().unwrap());
+        assert_eq!(bucket("::1".parse().unwrap()), "::1".parse::<IpAddr>().unwrap());
+    }
+
+    #[test]
+    fn a_full_table_turns_newcomers_away() {
+        // every entry with a connection open (cannot happen with the queue's end, but if): a new
+        // address is not let in uncounted
+        let d = Door::new(4, 0.0, 1.0, Vec::new());
+        let held: Vec<_> = (0..MOST as u32).map(|i| d.admit(IpAddr::from(std::net::Ipv4Addr::from(0x0b00_0000 + i))).unwrap()).collect();
+        assert_eq!(d.admit("12.0.0.1".parse().unwrap()).err(), Some(TurnedAway::TooMany));
+        drop(held);
+        assert!(d.admit("12.0.0.1".parse().unwrap()).is_ok(), "closed ones make room");
     }
 
     #[test]

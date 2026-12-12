@@ -315,3 +315,27 @@ commit ทีละขั้น ทุกขั้นมีเทสต์ (ร�
 regex หลัง `return`, template `${...}` ซ้อน) และรายงานของมันชี้อีกหลายเรื่องที่ main ยังต้องตรวจ (ที่อยู่จริงหลัง proxy กับ backoff,
 ความยาวรหัสผ่าน, CSRF token ไปกับ form action ภายนอก) ยังไม่ได้ยกเข้ามา รอเจ้านาย
 
+
+## 2026-12-12 (ต่อ): แก้ตามรายงาน v2 และ v3 ของ Gemini (phai-phs's session)
+
+เจ้านายให้ Gemini ตรวจในสำเนา `phai-phs-v2` (ไม่แตะ ไม่ commit ที่นั่น) แล้วสั่ง "อ่าน v2 และ v3 แก้ไข แล้วแก้ไขไปในชั้นเดียวกันเลย":
+ทุกข้อตรวจกับโค้ดของ main ก่อน ข้อที่จริงแก้ใน main ด้วยเทสต์ที่ล้มก่อนแก้ (ยกโค้ดของ Gemini มาปรับเมื่อมี) และช่องใน crates ของ
+phai-os แก้ในสำเนาของเรา (crates/FROM-PHAI-OS.md บอกรายการ ต้องส่งกลับ phai-os)
+
+- **ตัว compile:** JS ใน `<script>`: regex หลัง `return`/`if (...)`, template `${}` ซ้อน, `++ /`, comment หลัง keyword, สตริงขึ้นบรรทัดใหม่,
+  `-->` ต้นบรรทัด; ค่าใน `<script src>`; comment จบตามเบราว์เซอร์ (`--!>`, `<!-->`); ข้อความใน svg/math; ค่าใน `javascript:` URL;
+  entity ใน action/method/http-equiv; `<div/>`; ฟอร์ม post ที่ action เป็นค่า: `out.form_action` + `csrf_for_action` (token ไม่ไปเว็บอื่น),
+  `formaction` เป็นค่า: `out.local_url`; address ชนกัน (`shop.phs` กับ `shop/index.phs`) build ไม่ผ่าน; `br"..."` และ comment ซ้อนใน tags.rs
+- **phs audit:** forbid(unsafe) ในโค้ดจริงเท่านั้น, `phs-audit: ok` ต้องอยู่บรรทัดของมันเอง, `br"`, `Command as X`, SQL ต่อด้วย `+`/`push_str`,
+  Rust ในแท็กของ `.phs` ถูกตรวจด้วย, `<?raw` ต้องมีเหตุผล
+- **runtime:** IP จริงหลัง proxy จาก X-Forwarded-For ของ proxy ที่เชื่อเท่านั้น (ทุกคำขอผ่าน Door, FastCGI ด้วย); thread กับ watch ไม่เขียน
+  พร้อมกัน (Slot เป็น AtomicU64 + CAS); `max_per_ip 0` ไม่ปิด rate; IPv6 นับต่อ /64; รหัสผ่านยาวสุด 4096; `Reply::file` ไม่ส่งไฟล์ภายใน;
+  หน้า panic แล้วเปิด db ใหม่; thread ทดแทนมีเพดาน; CSRF ใหม่เมื่อ renew_session; session เกิน 64 KiB/เขียนไม่ครบไม่รับ; CSV ช่องว่างนำ;
+  โฟลเดอร์อัปโหลดของ process เอง
+- **phs serve:** `.phsa` ชื่อซ้ำไม่รับ; แพ็กเกจต้องชื่อตรงกับเว็บ (`package`); รุ่นเก่ากว่าไม่รับ จำไว้ใน `<state>/run/<site>/.built` ข้ามการ
+  restart (`allow_rollback`); โฟลเดอร์เหนือ data ต้องเป็นของ root; version ถึงนาโนวินาที; log 0600 (ค่าใหม่ดู packaging/sites/example.toml)
+- **phai-http / phai-crypto / phai-box / phai-beneath:** ดู crates/FROM-PHAI-OS.md
+
+**ยังไม่ทำ:** multipart แบบไหล (body ยังอยู่ใน RAM ไม่เกิน `--max-body`); ล้างความลับใน RAM แบบแน่นอน (phai-crypto ห้าม unsafe: เป็นการตัดสินใจ
+ของเจ้านาย); ส่วน Linux (seccomp, landlock, โฟลเดอร์ของ root) compile ผ่านแต่ยังไม่รันบน Alpine-Phai; สลับลิงก์ระหว่างสองครั้งที่ดู
+(phai-beneath นอก Linux); netlink ใน seccomp ต้องลอง getaddrinfo บน phai-os; สถานะเกิน 999 ใน phai-http

@@ -8,3 +8,10 @@ fastcgi = true              # answer nginx/Apache as php-fpm does (false: plain 
 # session_idle = 7200       # seconds before an unused session ends
 # phsa = "/var/lib/phs/sites/example.phsa"
 # data = "/var/lib/phs/data/example"   # the site's own folder (PHS_DATA), its database
+# package = "example"        # the name its .phsa must carry (phs pack); another site's package is refused
+# allow_rollback = false     # true: a signed package older than the running one may replace it
+# trust_proxy = "127.0.0.1"  # the proxy in front: it must send X-Forwarded-For
+#                            #   (nginx: proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;)
+#                            #   so each visitor keeps its own limits; from anyone else the field is removed
+# max_per_ip = 32            # connections at once per address (IPv6: per /64); 0 = no limit
+# rate_per_ip = 100          # requests a second per address; 0 = no limit (each limit on its own)

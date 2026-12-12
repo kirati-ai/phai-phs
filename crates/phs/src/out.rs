@@ -82,16 +82,18 @@ pub struct Out<'a> {
     fields: Vec<(String, String)>,
     dev: bool,
     scratch: String,
+    /// The last [`Out::form_action`] led away from the site: the CSRF field after it is left out.
+    form_action_external: bool,
 }
 
 impl<'a> Out<'a> {
     pub fn new(wire: &'a mut dyn Wire, status: u16, fields: Vec<(String, String)>, dev: bool) -> Out<'a> {
-        Out { buf: Vec::with_capacity(PIECE), wire: Some(wire), status, fields, dev, scratch: String::new() }
+        Out { buf: Vec::with_capacity(PIECE), wire: Some(wire), status, fields, dev, scratch: String::new(), form_action_external: false }
     }
 
     /// An `Out` that keeps everything, for tests and [`render_html`].
     pub fn memory() -> Out<'static> {
-        Out { buf: Vec::new(), wire: None, status: 200, fields: Vec::new(), dev: false, scratch: String::new() }
+        Out { buf: Vec::new(), wire: None, status: 200, fields: Vec::new(), dev: false, scratch: String::new(), form_action_external: false }
     }
 
     pub fn is_dev(&self) -> bool {
@@ -127,6 +129,39 @@ impl<'a> Out<'a> {
             self.buf.push(b'#');
         }
         self.check()
+    }
+
+    /// `<?= ?>` that is the whole start of a post form's `action`: as [`Out::url`], and remembered
+    /// for [`Out::csrf_for_action`], so a form sent to another site never carries this visitor's
+    /// token there (the audit of 2026-12-12, v3 HIGH-02). Only this sets it: a link elsewhere
+    /// before the form changes nothing.
+    pub fn form_action(&mut self, v: &(impl fmt::Display + ?Sized)) -> io::Result<()> {
+        self.scratch.clear();
+        let _ = write!(self.scratch, "{v}");
+        self.form_action_external = esc::url_allowed(&self.scratch) && esc::url_goes_elsewhere(&self.scratch);
+        self.url(v)
+    }
+
+    /// The CSRF field of a post form whose `action` was [`Out::form_action`]: left out when that
+    /// led away from the site. Read once: the next form starts clean.
+    pub fn csrf_for_action(&mut self, req: &crate::Request) -> io::Result<()> {
+        if std::mem::take(&mut self.form_action_external) {
+            return self.check();
+        }
+        self.text(&req.csrf_field())
+    }
+
+    /// `<?= ?>` at the start of `formaction` (`<button formaction="...">`): only a place on this
+    /// site; one elsewhere becomes `#`, since the button would send its form, CSRF field and all,
+    /// there (the audit of 2026-12-12, v3 HIGH-02).
+    pub fn local_url(&mut self, v: &(impl fmt::Display + ?Sized)) -> io::Result<()> {
+        self.scratch.clear();
+        let _ = write!(self.scratch, "{v}");
+        if esc::url_goes_elsewhere(&self.scratch) {
+            self.buf.push(b'#');
+            return self.check();
+        }
+        self.url(v)
     }
 
     /// `<?= ?>` inside a URL attribute after its start (`href="/search?q=<?= q ?>"`): one part of
@@ -292,6 +327,41 @@ mod tests {
         assert!(w.pieces > 10, "{}", w.pieces);
         assert!(w.ended);
         assert!(String::from_utf8(w.body).unwrap().ends_with("<tr><td>9999</td></tr>\n"));
+    }
+
+    #[test]
+    fn a_form_sent_elsewhere_carries_no_token() {
+        // the audit of 2026-12-12 (v3 HIGH-02): `<form method="post" action="<?= a ?>">` sent the
+        // visitor's CSRF token to wherever `a` led; `<button formaction="<?= b ?>">` the same
+        let req = crate::Request::get("/");
+        let field = |out: Out<'_>| out.into_string().contains("name=\"_csrf\"");
+        for here in ["/cart?buy", "?buy", "cart", "", "javascript:alert(1)"] {
+            let mut out = Out::memory();
+            out.form_action(here).unwrap();
+            out.csrf_for_action(&req).unwrap();
+            assert!(field(out), "{here} is this site");
+        }
+        for away in ["https://pay.example/x", "//evil.example", "/\\evil.example", "\\\\evil", " \t//evil", "HTTP://x", "mailto:a@b"] {
+            let mut out = Out::memory();
+            out.form_action(away).unwrap();
+            out.csrf_for_action(&req).unwrap();
+            assert!(!field(out), "{away:?} took the token away");
+        }
+        // only the form's own action counts: a link elsewhere before it, a form after it
+        let mut out = Out::memory();
+        out.url("https://elsewhere.example").unwrap();
+        out.form_action("/here").unwrap();
+        out.csrf_for_action(&req).unwrap();
+        out.form_action("https://elsewhere.example").unwrap();
+        out.csrf_for_action(&req).unwrap();
+        out.csrf_for_action(&req).unwrap();
+        assert_eq!(out.into_string().matches("name=\"_csrf\"").count(), 2);
+        let mut out = Out::memory();
+        for v in ["https://evil.example/x", "//evil", "/\\evil", "/ok?a=1&b=2", "javascript:x"] {
+            out.local_url(v).unwrap();
+            out.text("|").unwrap();
+        }
+        assert_eq!(out.into_string(), "#|#|#|/ok?a=1&amp;b=2|#|");
     }
 
     #[test]

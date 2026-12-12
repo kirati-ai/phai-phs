@@ -41,8 +41,8 @@ pub struct Request {
     pub(crate) form: Vec<(String, String)>,
     pub(crate) errors: Vec<FieldError>,
     pub(crate) dev: bool,
-    /// This visitor's CSRF token (from the cookie, or new).
-    csrf: String,
+    /// This visitor's CSRF token (from the cookie, or new; a new one when the session is renewed).
+    csrf: std::cell::RefCell<String>,
     /// The session's id and values, read when first asked for.
     session: std::cell::RefCell<Option<(String, Vec<(String, String)>)>>,
     pub(crate) sessions: Option<std::sync::Arc<crate::secure::Sessions>>,
@@ -86,7 +86,7 @@ impl Request {
                 t
             }
         };
-        Request { http, path, params: Vec::new(), query, form, errors: Vec::new(), dev, csrf, session: Default::default(), sessions: None, set, uploads: std::cell::RefCell::new(uploads), nonce: crate::secure::token()[..32].to_string(), ip: None, backoff: None }
+        Request { http, path, params: Vec::new(), query, form, errors: Vec::new(), dev, csrf: std::cell::RefCell::new(csrf), session: Default::default(), sessions: None, set, uploads: std::cell::RefCell::new(uploads), nonce: crate::secure::token()[..32].to_string(), ip: None, backoff: None }
     }
 
     /// The files sent with the form (`<form method="post" enctype="multipart/form-data">`); each
@@ -110,7 +110,9 @@ impl Request {
         const SHORT: std::time::Duration = std::time::Duration::from_secs(2);
         let name = name.trim().to_lowercase();
         let mut keys = vec![(format!("name:{name}"), SHORT)];
-        if let Some(ip) = self.ip {
+        // an IPv6 address by its /64, as the door counts it: a new address from the same network is
+        // no fresh start (the audit of 2026-12-12, v3 MED-01)
+        if let Some(ip) = self.ip.map(crate::guard::bucket) {
             keys.push((format!("pair:{ip}\n{name}"), LONG));
             keys.push((format!("ip:{ip}"), LONG));
         }
@@ -169,13 +171,13 @@ impl Request {
 
     /// This visitor's CSRF token, for a `fetch` from the page (`X-CSRF-Token`); forms get it
     /// without asking.
-    pub fn csrf(&self) -> &str {
-        &self.csrf
+    pub fn csrf(&self) -> String {
+        self.csrf.borrow().clone()
     }
 
     /// The hidden field every `<form method="post">` carries (phs-compile puts it in).
     pub fn csrf_field(&self) -> String {
-        format!("<input type=\"hidden\" name=\"{}\" value=\"{}\">", crate::secure::CSRF_FIELD, self.csrf)
+        format!("<input type=\"hidden\" name=\"{}\" value=\"{}\">", crate::secure::CSRF_FIELD, self.csrf.borrow())
     }
 
     fn session_name(&self) -> String {
@@ -239,8 +241,11 @@ impl Request {
     }
 
     /// A new id for the same session: call it when someone logs in, so an id known before
-    /// (planted by someone else) is worth nothing after.
+    /// (planted by someone else) is worth nothing after. The CSRF token is new too: one planted
+    /// before the login (a cookie set from a neighbour site over HTTP) is worth nothing after
+    /// either (the audit of 2026-12-12, v3 MED-02); forms of this answer already carry the new one.
     pub fn renew_session(&self) {
+        self.renew_csrf();
         self.load_session();
         let Some(store) = &self.sessions else { return };
         let mut s = self.session.borrow_mut();
@@ -255,6 +260,16 @@ impl Request {
         store.put(&id, values.clone());
         self.session_cookie(&id, None);
         *s = Some((id, values));
+    }
+
+    fn renew_csrf(&self) {
+        let https = crate::secure::is_https(&self.http);
+        let name = crate::secure::cookie_name(crate::secure::CSRF_COOKIE, https);
+        let t = crate::secure::token();
+        let mut set = self.set.borrow_mut();
+        set.retain(|(n, v)| !(n == "Set-Cookie" && v.starts_with(&format!("{name}="))));
+        set.push(("Set-Cookie".to_string(), crate::secure::cookie(&name, &t, https, None)));
+        *self.csrf.borrow_mut() = t;
     }
 
     /// Ends the session (log out): its values are gone and the browser forgets the cookie.
@@ -439,8 +454,10 @@ impl Reply {
                     out.push(',');
                 }
                 let v = v.to_string();
-                // a field beginning with = + - @ is a formula to a spreadsheet: a quote keeps it text
-                let formula = v.starts_with(['=', '+', '-', '@', '\t', '\r']);
+                // a field beginning with = + - @ is a formula to a spreadsheet: a quote keeps it text;
+                // so is one after spaces or line breaks, which a spreadsheet may drop (the audit
+                // of 2026-12-12, v3 MED-02)
+                let formula = v.starts_with(['\t', '\r', '\n']) || v.trim_start_matches([' ', '\t', '\r', '\n']).starts_with(['=', '+', '-', '@']);
                 if formula || v.contains([',', '"', '\n', '\r']) {
                     out.push('"');
                     if formula {
@@ -631,6 +648,42 @@ mod tests {
     }
 
     #[test]
+    fn a_renewed_session_has_a_new_csrf_token() {
+        // the audit of 2026-12-12 (v3 MED-02): a token planted before the login stayed good after it
+        let mut r = post("x=1");
+        r.sessions = Some(std::sync::Arc::new(crate::secure::Sessions::new(std::time::Duration::from_secs(60), 10)));
+        let before = r.csrf();
+        r.set_session("user", "rung");
+        r.renew_session();
+        let after = r.csrf();
+        assert!(crate::secure::is_token(&after) && after != before);
+        assert!(r.csrf_field().contains(&after), "forms of this answer carry the new one");
+        let set = r.set.borrow();
+        let csrf: Vec<_> = set.iter().filter(|(n, v)| n == "Set-Cookie" && v.starts_with(&format!("{}=", crate::secure::CSRF_COOKIE))).collect();
+        assert_eq!(csrf.len(), 1, "one cookie for it: {set:?}");
+        assert!(csrf[0].1.contains(&after));
+        drop(set);
+        assert_eq!(r.session("user").as_deref(), Some("rung"));
+    }
+
+    #[test]
+    fn an_ipv6_network_waits_as_one() {
+        // the audit of 2026-12-12 (v3 MED-01): each address of a /64 used to be a new start
+        let b = std::sync::Arc::new(crate::guard::Backoff::default());
+        let at = |ip: &str| {
+            let mut r = post("x=1");
+            r.ip = Some(ip.parse().unwrap());
+            r.backoff = Some(b.clone());
+            r
+        };
+        for i in 0..12 {
+            at(&format!("2001:db8:5:6::{i:x}")).login_failed(&format!("n{i}"));
+        }
+        assert!(at("2001:db8:5:6:ffff::9").login_wait("anyone").is_some(), "the same /64");
+        assert!(at("2001:db8:5:7::1").login_wait("anyone").is_none(), "another /64");
+    }
+
+    #[test]
     fn redirects_stay_home() {
         for (to, want) in [("/cart", "/cart"), ("//evil.example", "/"), ("https://evil.example", "/"), ("/\\evil", "/"), ("javascript:x", "/"), ("/a\r\nSet-Cookie: x", "/"), ("/\t/evil.example", "/"), ("/\n/evil", "/"), ("/x\\..\\evil", "/"), ("/สินค้า?q=1#a", "/สินค้า?q=1#a")] {
             let r = Reply::redirect(to);
@@ -646,5 +699,9 @@ mod tests {
         let s = String::from_utf8(b.clone()).unwrap();
         assert_eq!(s, "\u{feff}ชื่อ,ราคา\r\n\"ไผ่, ลำ\",\"'=1+1\"\r\n\"\"\"q\"\"\",\"'-5\"\r\n");
         assert!(r.fields[1].1.contains("filename*=UTF-8''%E0%B8%AA"));
+        // after spaces or a line break it is still a formula (the audit of 2026-12-12, v3 MED-02)
+        let r = Reply::csv("a.csv", [vec![" =1+1", "\n=2", "  @SUM(A1)", "\u{3000}x", "a b"]]);
+        let Body::Bytes(b) = &r.body else { panic!() };
+        assert_eq!(String::from_utf8(b.clone()).unwrap(), "\u{feff}\"' =1+1\",\"'\n=2\",\"'  @SUM(A1)\",\u{3000}x,a b\r\n");
     }
 }

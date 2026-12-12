@@ -250,19 +250,30 @@ fn unpack_into(phsa: &Path, dir: &Path) -> Result<Info, String> {
             phai_tar::Kind::File => {}
             _ => return Err(at(&format!("{} ไม่ใช่ไฟล์ธรรมดา (link) / not a plain file", rel.display()))),
         }
-        total += h.size;
+        total = total.checked_add(h.size).ok_or_else(|| at(&"ขนาดไฟล์ใน .phsa ล้น / archive size overflow"))?;
         if total > 4 << 30 {
             return Err(at(&"ใหญ่เกิน 4 GiB / over 4 GiB"));
         }
         let first = rel.components().next().map(|c| c.as_os_str().to_string_lossy().into_owned()).unwrap_or_default();
         let target = match (first.as_str(), rel.components().count()) {
             ("phsa.toml", 1) => {
+                // one phsa.toml, read whole: read_info reads the first, so a second one (or one cut
+                // at 64 KiB) could say one name to `phs status` and another to the unpacking
+                if info.is_some() {
+                    return Err(at(&"มี phsa.toml ซ้ำใน .phsa / duplicate phsa.toml"));
+                }
+                if h.size > 64 * 1024 {
+                    return Err(at(&"phsa.toml ใหญ่เกิน 64 KiB / phsa.toml exceeds 64 KiB"));
+                }
                 let mut text = String::new();
-                (&mut r).take(64 * 1024).read_to_string(&mut text).map_err(|e| at(&e))?;
+                (&mut r).take(h.size).read_to_string(&mut text).map_err(|e| at(&e))?;
                 info = Some(info_of(&text, &phsa.display().to_string())?);
                 continue;
             }
             ("site", 1) => {
+                if has_site {
+                    return Err(at(&"มีโปรแกรม site ซ้ำใน .phsa / duplicate site program"));
+                }
                 has_site = true;
                 program(dir)
             }
@@ -272,8 +283,13 @@ fn unpack_into(phsa: &Path, dir: &Path) -> Result<Info, String> {
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent).map_err(|e| at(&e))?;
         }
-        let mut out = fs::File::create(&target).map_err(|e| at(&e))?;
-        io::copy(&mut r, &mut out).map_err(|e| at(&e))?;
+        // a name met twice (or twice once Windows folds its case) is refused, not written over:
+        // the folder is new, so whatever is there came from this archive
+        let mut out = fs::OpenOptions::new().write(true).create_new(true).open(&target).map_err(|e| at(&format!("{}: {e}", rel.display())))?;
+        let copied = io::copy(&mut (&mut r).take(h.size), &mut out).map_err(|e| at(&e))?;
+        if copied != h.size {
+            return Err(at(&format!("{} สั้นกว่าขนาดในหัวไฟล์ / truncated member", rel.display())));
+        }
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -351,6 +367,10 @@ mod tests {
             vec![ok, site, ("public/C:x", phai_tar::Kind::File, b"x")],
             vec![ok],
             vec![site],
+            vec![ok, ok, site],
+            vec![ok, site, site],
+            vec![ok, site, ("public/a.css", phai_tar::Kind::File, b"x"), ("public/a.css", phai_tar::Kind::File, b"y")],
+            vec![ok, site, ("public/b", phai_tar::Kind::Directory, b""), ("public/b", phai_tar::Kind::File, b"y")],
             vec![("phsa.toml", phai_tar::Kind::File, b"format = 9\nname = \"x\"\narch = \"a\"\nos = \"b\"\n"), site],
         ];
         for (i, members) in cases.iter().enumerate() {
@@ -361,6 +381,11 @@ mod tests {
             assert!(!to.exists() && !to.with_extension("part").exists(), "case {i}: nothing left");
         }
         assert!(!d.parent().unwrap().join("evil").exists());
+        // a phsa.toml over 64 KiB: refused, not read up to 64 KiB and the rest left out
+        let big = format!("{toml}# {}\n", "x".repeat(70 * 1024));
+        let f = d.join("big.phsa");
+        fs::write(&f, raw_archive(&[("phsa.toml", phai_tar::Kind::File, big.as_bytes()), site])).unwrap();
+        assert!(unpack(&f, &d.join("big")).is_err() && !d.join("big").exists());
         // cut short
         let good = raw_archive(&[ok, site]);
         let f = d.join("cut.phsa");

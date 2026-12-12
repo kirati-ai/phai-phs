@@ -73,6 +73,12 @@ impl Engine {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SiteConf {
     pub name: String,
+    /// The name its `.phsa` must carry in `phsa.toml` (default: `name`): a package signed for
+    /// another site with the same key is not run in this one's place.
+    pub package: Option<String>,
+    /// Whether a signed `.phsa` built before the one last started may run (default: no; the last
+    /// one's `built` is kept in `<state>/run/<name>/.built`, so a restart does not forget it).
+    pub allow_rollback: bool,
     pub phsa: PathBuf,
     pub listen: String,
     pub fastcgi: bool,
@@ -91,7 +97,7 @@ pub struct SiteConf {
     pub rate_per_ip: Option<i64>,
 }
 
-const SITE_KEYS: [&str; 13] = ["name", "phsa", "listen", "fastcgi", "user", "threads", "page_limit", "session_idle", "data", "trust_proxy", "wall", "max_per_ip", "rate_per_ip"];
+const SITE_KEYS: [&str; 15] = ["name", "package", "allow_rollback", "phsa", "listen", "fastcgi", "user", "threads", "page_limit", "session_idle", "data", "trust_proxy", "wall", "max_per_ip", "rate_per_ip"];
 
 pub fn site_conf(file: &Path, state: &Path) -> Result<SiteConf, String> {
     let text = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
@@ -108,6 +114,8 @@ pub fn site_conf(file: &Path, state: &Path) -> Result<SiteConf, String> {
     Ok(SiteConf {
         phsa: c.str("phsa")?.map(PathBuf::from).unwrap_or_else(|| state.join("sites").join(format!("{name}.phsa"))),
         data: c.str("data")?.map(PathBuf::from).unwrap_or_else(|| state.join("data").join(&name)),
+        package: c.str("package")?,
+        allow_rollback: c.bool("allow_rollback")?.unwrap_or(false),
         name,
         listen,
         fastcgi: c.bool("fastcgi")?.unwrap_or(false),
@@ -143,7 +151,12 @@ impl Log {
             self.size = 0;
         }
         if self.file.is_none() {
-            self.file = fs::OpenOptions::new().create(true).append(true).open(&self.path).ok();
+            // a site's log may say what its people sent: read by root only
+            let mut o = fs::OpenOptions::new();
+            o.create(true).append(true);
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+            self.file = o.open(&self.path).ok();
         }
         let line = format!("{} {text}\n", stamp());
         if let Some(f) = &mut self.file {
@@ -231,12 +244,84 @@ struct Site {
     /// A version that did not start: not tried again until the `.phsa` changes.
     bad: Option<String>,
     said: String,
+    /// The version this engine unpacked and checked, and its `built`: only its folder is used
+    /// again (after a crash); a folder left by an engine before is unpacked and checked anew.
+    checked: Option<(String, i64)>,
+    /// The `built` of the version last started, from `.built`: an older signed one is refused.
+    built: Option<i64>,
 }
 
+/// Which `.phsa` this is: its time to the nanosecond, its size and (on Unix) its inode, so a new
+/// file of the same size copied in within the same second is still seen as new (PHS-MED-03). A
+/// file made to look the same in all of them is still checked before it runs: at the next start.
 fn version_of(phsa: &Path) -> Option<String> {
     let m = fs::metadata(phsa).ok()?;
     let t = m.modified().ok()?.duration_since(SystemTime::UNIX_EPOCH).ok()?;
-    Some(format!("{}-{}", t.as_secs(), m.len()))
+    #[cfg(unix)]
+    let ino = std::os::unix::fs::MetadataExt::ino(&m);
+    #[cfg(not(unix))]
+    let ino = 0u64;
+    Some(format!("{}-{:09}-{}-{ino}", t.as_secs(), t.subsec_nanos(), m.len()))
+}
+
+/// Where a site's last started `built` is kept, across restarts of the engine.
+fn built_file(state: &Path, site: &str) -> PathBuf {
+    state.join("run").join(site).join(".built")
+}
+
+fn read_built(f: &Path) -> Option<i64> {
+    fs::read_to_string(f).ok()?.trim().parse().ok()
+}
+
+/// Written beside and renamed into place: a stop half way leaves the old number, never none.
+fn write_built(f: &Path, built: i64) -> std::io::Result<()> {
+    let tmp = f.with_extension("tmp");
+    let mut o = fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    let mut file = o.open(&tmp)?;
+    file.write_all(format!("{built}\n").as_bytes())?;
+    file.sync_all()?;
+    drop(file);
+    fs::rename(&tmp, f)
+}
+
+/// Every folder above a site's data folder, as it is now, may be changed by root alone (owned by
+/// root, not writable by group or others), and a link on the way is root's: otherwise whoever may
+/// change one could put a link there between the check and lchown, and be handed any folder of
+/// the machine (lchown leaves only the last name's link alone; PHS-MED-03). A folder not there yet
+/// is made by root.
+#[cfg(unix)]
+fn only_root_above(data: &Path) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    let full = if data.is_absolute() { data.to_path_buf() } else { std::env::current_dir().map_err(|e| e.to_string())?.join(data) };
+    let parts: Vec<_> = full.components().collect();
+    let mut at = PathBuf::new();
+    for part in &parts[..parts.len().saturating_sub(1)] {
+        at.push(part);
+        let bad = |why: &str| format!("{}: {} ทุกโฟลเดอร์เหนือโฟลเดอร์ข้อมูลต้องเป็นของ root และคนอื่นเขียนไม่ได้ / every folder above the data folder must be root's and not writable by others ({why})", data.display(), at.display());
+        let m = match fs::symlink_metadata(&at) {
+            Ok(m) => m,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(format!("{}: {e}", at.display())),
+        };
+        let m = if m.file_type().is_symlink() {
+            if m.uid() != 0 {
+                return Err(bad("a link not root's"));
+            }
+            fs::metadata(&at).map_err(|e| format!("{}: {e}", at.display()))?
+        } else {
+            m
+        };
+        if !m.is_dir() {
+            return Err(bad("not a folder"));
+        }
+        if m.uid() != 0 || m.mode() & 0o022 != 0 {
+            return Err(bad("owner or mode"));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(unix)]
@@ -254,6 +339,12 @@ fn user_ids(user: &str) -> Result<(u32, u32), String> {
 impl Site {
     fn start(&mut self, eng: &Engine, version: &str, dir: &Path, listen: &str, probe: bool) -> Result<(Run, Option<std::sync::mpsc::Receiver<String>>), String> {
         let c = &self.conf;
+        #[cfg(unix)]
+        let as_root = fs::metadata("/proc/self").map(|m| std::os::unix::fs::MetadataExt::uid(&m) == 0).unwrap_or(false);
+        #[cfg(unix)]
+        if as_root {
+            only_root_above(&c.data)?;
+        }
         fs::create_dir_all(&c.data).map_err(|e| format!("{}: {e}", c.data.display()))?;
         let program = phsa::program(dir);
         let mut cmd = Command::new(&program);
@@ -291,8 +382,7 @@ impl Site {
             if let Some(k) = keep {
                 cmd.env("PHS_TEST_SITE", k);
             }
-            let root = fs::metadata("/proc/self").map(|m| std::os::unix::fs::MetadataExt::uid(&m) == 0).unwrap_or(false);
-            match (root, &c.user) {
+            match (as_root, &c.user) {
                 (true, user) => {
                     let user = user.as_deref().unwrap_or("phs");
                     let (uid, gid) = user_ids(user)?;
@@ -300,7 +390,9 @@ impl Site {
                         return Err("ไม่รันเว็บด้วย root: ตั้ง user ของเว็บ / a site never runs as root".into());
                     }
                     // chown follows a link: a data folder swapped for a link to /etc/shadow would
-                    // hand that file to the site's user (the audit of 2026-12-12)
+                    // hand that file to the site's user (the audit of 2026-12-12); and the folders
+                    // above, now all there, again: none of them changed by anyone but root
+                    only_root_above(&c.data)?;
                     let meta = fs::symlink_metadata(&c.data).map_err(|e| format!("{}: {e}", c.data.display()))?;
                     if !meta.file_type().is_dir() {
                         return Err(format!("{}: โฟลเดอร์ข้อมูลต้องเป็นโฟลเดอร์จริง ไม่ใช่ลิงก์ / the data folder must be a real folder, not a link", c.data.display()));
@@ -421,53 +513,103 @@ impl Site {
             return;
         }
 
-        // a version to start: unpack it beside the others
+        // a version to start: unpack it beside the others. Its folder already there is used again
+        // only when this engine checked it (the running one died); one left by an engine before
+        // is unpacked and checked anew (and its stop file would end the site at once)
         let dir = eng.state.join("run").join(&self.conf.name).join(&version);
-        if !phsa::program(&dir).exists() {
-            let _ = fs::remove_dir_all(&dir);
-            // the file is copied into phs's own folder first, and that copy is checked and
-            // unpacked: a swap of the original after the check changes nothing (p4)
-            let copy = dir.with_extension("phsa");
-            let keys_dir = eng.config.join("keys");
-            let got = fs::create_dir_all(dir.parent().unwrap())
-                .and_then(|_| fs::copy(&self.conf.phsa, &copy))
-                .map_err(|e| format!("{}: {e}", self.conf.phsa.display()))
-                .and_then(|_| {
-                    let (keys, bad) = crate::sign::keys(&keys_dir);
-                    for b in bad {
-                        say(&self.log, &format!("{}: {b}", self.conf.name));
+        let checked = self.checked.as_ref().filter(|(v, _)| *v == version && phsa::program(&dir).exists()).map(|(_, b)| *b);
+        let built = match checked {
+            Some(b) => b,
+            None => {
+                if fs::remove_dir_all(&dir).is_err() && dir.exists() {
+                    // Windows: a site from before still runs from it; tried again next round
+                    self.tell(&format!("{}: รอโปรแกรมเก่าออกจาก {} / waiting for the old program to leave {}", self.conf.name, dir.display(), dir.display()));
+                    return;
+                }
+                // the file is copied into phs's own folder first, and that copy is checked and
+                // unpacked: a swap of the original after the check changes nothing (p4)
+                let copy = dir.with_extension("phsa");
+                let keys_dir = eng.config.join("keys");
+                let package = self.conf.package.clone().unwrap_or_else(|| self.conf.name.clone());
+                let last_built = if self.conf.allow_rollback { None } else { self.built };
+                let got = fs::create_dir_all(dir.parent().unwrap())
+                    .and_then(|_| fs::copy(&self.conf.phsa, &copy))
+                    .map_err(|e| format!("{}: {e}", self.conf.phsa.display()))
+                    .and_then(|_| {
+                        let (keys, bad) = crate::sign::keys(&keys_dir);
+                        for b in bad {
+                            say(&self.log, &format!("{}: {b}", self.conf.name));
+                        }
+                        // unsigned runs only on a machine that never asked for signatures: no keys
+                        // folder at all. A folder that is there, even empty or with only keys that
+                        // cannot be read, means signed ones only (fail closed, the audit of 2026-12-12)
+                        let unsigned_ok = keys.is_empty() && !keys_dir.exists();
+                        let signed = match crate::sign::check(&copy, &keys)? {
+                            Some(who) => {
+                                say(&self.log, &format!("{} รุ่น {version} ลงนามโดย {who} / signed by {who}", self.conf.name));
+                                true
+                            }
+                            None if unsigned_ok => {
+                                say(&self.log, &format!(
+                                    "{} รุ่น {version} ไม่ได้ลงนาม และ {} ไม่มีกุญแจ: ใครเขียนไฟล์นี้ได้ก็เปลี่ยนเว็บได้ / not signed and no keys in {}: whoever can write the file can change the site",
+                                    self.conf.name,
+                                    keys_dir.display(),
+                                    keys_dir.display()
+                                ));
+                                false
+                            }
+                            None => {
+                                return Err(format!(
+                                    "{}: ไม่ได้ลงนาม แต่เครื่องนี้รับแค่ที่ลงนาม (มี {}) / not signed, and this machine runs only signed ones ({} is there)",
+                                    self.conf.phsa.display(),
+                                    keys_dir.display(),
+                                    keys_dir.display()
+                                ))
+                            }
+                        };
+                        let info = phsa::unpack(&copy, &dir)?;
+                        info.runs_here()?;
+                        // the signature says who made it, not for which site: the name inside does
+                        if info.name != package {
+                            return Err(format!(
+                                "{}: .phsa นี้เป็นของเว็บ {:?} ไม่ใช่ {:?} (ตั้ง package = {:?} หากตั้งใจ) / the archive is {:?}'s, not {:?}",
+                                self.conf.phsa.display(),
+                                info.name,
+                                package,
+                                info.name,
+                                info.name,
+                                package
+                            ));
+                        }
+                        // an older signed one put back (it still verifies): refused, unless the
+                        // settings say allow_rollback. Unsigned ones prove nothing either way
+                        if let Some(last) = last_built.filter(|_| signed) {
+                            if info.built < last {
+                                return Err(format!(
+                                    "{}: รุ่นนี้ทำเมื่อ {} เก่ากว่ารุ่นที่เริ่มล่าสุด ({last}): ไม่ย้อนรุ่น (ตั้ง allow_rollback = true หากตั้งใจ) / built {} before the last one started ({last}): an older version is refused",
+                                    self.conf.phsa.display(),
+                                    info.built,
+                                    info.built
+                                ));
+                            }
+                        }
+                        Ok(info.built)
+                    });
+                let _ = fs::remove_file(&copy);
+                match got {
+                    Ok(b) => {
+                        self.checked = Some((version.clone(), b));
+                        b
                     }
-                    // unsigned runs only on a machine that never asked for signatures: no keys
-                    // folder at all. A folder that is there, even empty or with only keys that
-                    // cannot be read, means signed ones only (fail closed, the audit of 2026-12-12)
-                    let unsigned_ok = keys.is_empty() && !keys_dir.exists();
-                    match crate::sign::check(&copy, &keys)? {
-                        Some(who) => say(&self.log, &format!("{} รุ่น {version} ลงนามโดย {who} / signed by {who}", self.conf.name)),
-                        None if unsigned_ok => say(&self.log, &format!(
-                            "{} รุ่น {version} ไม่ได้ลงนาม และ {} ไม่มีกุญแจ: ใครเขียนไฟล์นี้ได้ก็เปลี่ยนเว็บได้ / not signed and no keys in {}: whoever can write the file can change the site",
-                            self.conf.name,
-                            keys_dir.display(),
-                            keys_dir.display()
-                        )),
-                        None => return Err(format!(
-                            "{}: ไม่ได้ลงนาม แต่เครื่องนี้รับแค่ที่ลงนาม (มี {}) / not signed, and this machine runs only signed ones ({} is there)",
-                            self.conf.phsa.display(),
-                            keys_dir.display(),
-                            keys_dir.display()
-                        )),
+                    Err(e) => {
+                        say(&self.log, &format!("{}: {e}", self.conf.name));
+                        let _ = fs::remove_dir_all(&dir);
+                        self.bad = Some(version);
+                        return;
                     }
-                    Ok(())
-                })
-                .and_then(|_| phsa::unpack(&copy, &dir))
-                .and_then(|info| info.runs_here().map(|_| info));
-            let _ = fs::remove_file(&copy);
-            if let Err(e) = got {
-                say(&self.log, &format!("{}: {e}", self.conf.name));
-                let _ = fs::remove_dir_all(&dir);
-                self.bad = Some(version);
-                return;
+                }
             }
-        }
+        };
         if self.current.is_some() {
             if let Err(e) = self.probe(eng, &version, &dir) {
                 say(&self.log, &format!("{} รุ่น {version} ใช้ไม่ได้: {e} คงรุ่น {} ไว้ / version does not start, keeping the running one", self.conf.name, running.unwrap_or_default()));
@@ -488,6 +630,12 @@ impl Site {
                 }
                 self.current = Some(run);
                 self.bad = None;
+                if self.built != Some(built) {
+                    self.built = Some(built);
+                    if let Err(e) = write_built(&built_file(&eng.state, &self.conf.name), built) {
+                        say(&self.log, &format!("{}: .built: {e}: รุ่นที่เริ่มล่าสุดจะถูกลืมเมื่อเริ่ม phs ใหม่ / the last version started is forgotten at a restart", self.conf.name));
+                    }
+                }
             }
             Err(e) => {
                 say(&self.log, &format!("{}: {e}", self.conf.name));
@@ -593,7 +741,12 @@ pub fn serve(eng: &Engine, stop: &std::sync::atomic::AtomicBool) -> Result<(), S
             }
             sites.entry(f.clone()).or_insert_with(|| {
                 let log = Arc::new(Mutex::new(Log::new(eng.log.join(format!("{}.log", conf.name)), eng.log_max)));
-                Site { conf, log, current: None, stopping: Vec::new(), failures: 0, next_try: Instant::now(), seen: None, bad: None, said: String::new() }
+                let file = built_file(&eng.state, &conf.name);
+                let built = read_built(&file);
+                if built.is_none() && file.exists() {
+                    say(&log, &format!("{}: {} อ่านไม่ได้: ไม่รู้รุ่นที่เริ่มล่าสุด / cannot be read: the last version started is not known", conf.name, file.display()));
+                }
+                Site { conf, log, current: None, stopping: Vec::new(), failures: 0, next_try: Instant::now(), seen: None, bad: None, said: String::new(), checked: None, built }
             });
         }
         for s in sites.values_mut() {
@@ -658,6 +811,65 @@ mod tests {
         fs::write(&f, "name = \"../etc\"\nlisten = \"x\"\n").unwrap();
         assert!(site_conf(&f, Path::new("/x")).is_err());
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn package_and_rollback_settings() {
+        let d = std::env::temp_dir().join(format!("phs-conf-pkg-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        let f = d.join("shop.toml");
+        fs::write(&f, "listen = \"x\"\n").unwrap();
+        let c = site_conf(&f, Path::new("/x")).unwrap();
+        assert!(c.package.is_none() && !c.allow_rollback, "the site's own name, no going back");
+        fs::write(&f, "listen = \"x\"\npackage = \"raan\"\nallow_rollback = true\n").unwrap();
+        let c = site_conf(&f, Path::new("/x")).unwrap();
+        assert!(c.package.as_deref() == Some("raan") && c.allow_rollback);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// PHS-MED-03: a new file of the same size within the same second is another version.
+    #[test]
+    fn a_version_to_the_nanosecond() {
+        let d = std::env::temp_dir().join(format!("phs-ver-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        let f = d.join("t.phsa");
+        let at = |nanos: u32| SystemTime::UNIX_EPOCH + Duration::new(1_765_000_000, nanos);
+        fs::write(&f, [1u8; 512]).unwrap();
+        fs::File::options().write(true).open(&f).unwrap().set_modified(at(100_000_000)).unwrap();
+        let a = version_of(&f).unwrap();
+        fs::write(&f, [2u8; 512]).unwrap();
+        fs::File::options().write(true).open(&f).unwrap().set_modified(at(600_000_000)).unwrap();
+        assert_ne!(version_of(&f).unwrap(), a);
+        // a name for a folder: no dot, which with_extension would cut at
+        assert!(!a.contains('.') && !a.contains('/'));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// The last version started is kept on disk, and a bad file is no number at all.
+    #[test]
+    fn built_is_kept_across_restarts() {
+        let d = std::env::temp_dir().join(format!("phs-built-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        let f = built_file(&d, "t");
+        fs::create_dir_all(f.parent().unwrap()).unwrap();
+        assert_eq!(read_built(&f), None);
+        write_built(&f, 1_765_000_000).unwrap();
+        write_built(&f, 1_765_000_123).unwrap();
+        assert_eq!(read_built(&f), Some(1_765_000_123));
+        assert!(!f.with_extension("tmp").exists());
+        fs::write(&f, "not a number").unwrap();
+        assert_eq!(read_built(&f), None);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn data_folder_only_under_roots_folders() {
+        // /tmp is everyone's (1777): someone could put a link in it
+        assert!(only_root_above(Path::new("/tmp/phs-x/data")).is_err());
+        // /usr is root's and 755; a folder not there yet is made by root
+        assert!(only_root_above(Path::new("/usr/phs-not-there/data")).is_ok());
+        assert!(only_root_above(Path::new("/")).is_ok());
     }
 
     #[test]

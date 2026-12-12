@@ -159,6 +159,8 @@ phs: refused and 4812 more not written (over 20 a second)\n";
     fn firewall_lines_read_as_phai_fw_reads_them() {
         let site = |name: &str, listen: &str, fastcgi: bool| crate::serve::SiteConf {
             name: name.into(),
+            package: None,
+            allow_rollback: false,
             phsa: "x".into(),
             listen: listen.into(),
             fastcgi,

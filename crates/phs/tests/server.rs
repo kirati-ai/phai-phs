@@ -20,7 +20,12 @@ static ROUTES: &[Route] = &[
     Route { segs: &[Seg::Lit("hook")], file: "pages/api/hook.rs", open: true },
     Route { segs: &[Seg::Lit("hold")], file: "pages/hold.phs", open: false },
     Route { segs: &[Seg::Lit("upload")], file: "pages/upload.phs", open: false },
+    Route { segs: &[Seg::Lit("guess")], file: "pages/guess.phs", open: false },
+    Route { segs: &[Seg::Lit("stuck")], file: "pages/stuck.phs", open: false },
 ];
+
+/// `/stuck` waits while this is set (its own, so no other test's `/hold` is held).
+static STUCK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// `/hold` waits while this is set: a page as busy as a test needs, without guessing a time.
 static HOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -107,6 +112,21 @@ fn call(i: usize, req: &mut Request, _db: &(), ans: &mut Answer) -> Result<()> {
                 std::thread::sleep(Duration::from_millis(2));
             }
             ans.page(200, |out| out.text("held"))
+        }
+        14 => {
+            // a login page as a site writes one: the wait first, then the password (always wrong here)
+            let name = req.query("name").unwrap_or("").to_string();
+            if req.login_wait(&name).is_some() {
+                return ans.reply(Reply::status(429));
+            }
+            req.login_failed(&name);
+            ans.reply(Reply::status(401))
+        }
+        15 => {
+            while STUCK.load(std::sync::atomic::Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            ans.page(200, |out| out.text("unstuck"))
         }
         _ => Err(phs::not_found()),
     }
@@ -758,5 +778,132 @@ fn a_kept_connection_does_not_go_around_the_rate() {
     }
     assert_eq!(got, [200, 200, 200, 429], "the same tokens as new connections");
     assert!(c.closed());
+    s.stop();
+}
+
+/// Behind a proxy (loopback, trusted by default) each visitor is its own by `X-Forwarded-For`:
+/// its own rate, its own wait after wrong passwords. The audit of 2026-12-12 (v3 HIGH-01): every
+/// visitor was the proxy, 127.0.0.1, so one guesser made everyone wait up to 15 minutes, and
+/// none was held to a rate.
+#[test]
+fn behind_a_proxy_each_visitor_is_its_own() {
+    let (s, a) = start(Config { rate_per_ip: 1.0, burst_per_ip: 3.0, ..Config::default() });
+    let from = |ip: &str, path: &str| phai_http::send(&a, "GET", path, &[("X-Forwarded-For", ip)], b"").unwrap().status;
+    let got: Vec<u16> = (0..5).map(|_| from("203.0.113.10", "/")).collect();
+    assert_eq!(got, [200, 200, 200, 429, 429], "one visitor past its rate");
+    assert_eq!(from("198.51.100.20", "/"), 200, "another is not held");
+    // a visitor's own field before the proxy's: the proxy's (the last) counts
+    let both = phai_http::send(&a, "GET", "/", &[("X-Forwarded-For", "198.51.100.77"), ("X-Forwarded-For", "203.0.113.10")], b"").unwrap();
+    assert_eq!(both.status, 429, "a field of its own does not make it someone else");
+    s.stop();
+
+    let (s, a) = start(Config::default());
+    let from = |ip: &str, path: &str| phai_http::send(&a, "GET", path, &[("X-Forwarded-For", ip)], b"").unwrap().status;
+    for i in 0..8 {
+        from("203.0.113.10", &format!("/guess?name=n{i}"));
+    }
+    assert_eq!(from("203.0.113.10", "/guess?name=other"), 429, "the guesser waits");
+    assert_eq!(from("198.51.100.20", "/guess?name=owner"), 401, "the owner from elsewhere does not");
+    // a proxy that gives no address: no one is known, so no one waits for anyone else
+    for i in 0..8 {
+        assert_ne!(phai_http::get(&a, &format!("/guess?name=m{i}")).unwrap().status, 500);
+    }
+    assert_eq!(phai_http::get(&a, "/guess?name=fresh").unwrap().status, 401);
+    s.stop();
+
+    // no proxy trusted: the field is the visitor's own words, not believed (one address, one wait)
+    let (s, a) = start(Config { trust_proxy: Vec::new(), ..Config::default() });
+    let from = |ip: &str, path: &str| phai_http::send(&a, "GET", path, &[("X-Forwarded-For", ip)], b"").unwrap().status;
+    for i in 0..8 {
+        from(&format!("203.0.113.{i}"), &format!("/guess?name=k{i}"));
+    }
+    assert_eq!(from("198.51.100.20", "/guess?name=owner"), 429, "a spoofed field changes nothing");
+    s.stop();
+}
+
+/// FastCGI: each visitor (REMOTE_ADDR) is held to its rate as over HTTP (v3 HIGH-01: no limit at all).
+#[test]
+fn fastcgi_holds_each_visitor_to_its_rate() {
+    use phs::fastcgi::{read_response, request_bytes};
+    use std::io::{BufReader, Write};
+    let (server, addr) = start(Config { fastcgi: true, rate_per_ip: 1.0, burst_per_ip: 2.0, ..Config::default() });
+    let conn = std::net::TcpStream::connect(&addr).unwrap();
+    conn.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let mut r = BufReader::new(conn.try_clone().unwrap());
+    let mut w = conn;
+    let mut ask = |id: u16, remote: &'static str| {
+        let p = vec![("REQUEST_METHOD", "GET"), ("REQUEST_URI", "/"), ("SERVER_PROTOCOL", "HTTP/1.1"), ("HTTP_HOST", "shop.example"), ("REMOTE_ADDR", remote)];
+        w.write_all(&request_bytes(id, true, &p, b"")).unwrap();
+        read_response(&mut r, id).unwrap().0
+    };
+    assert_eq!([ask(1, "203.0.113.10"), ask(2, "203.0.113.10"), ask(3, "203.0.113.10")], [200, 200, 429]);
+    assert_eq!(ask(4, "198.51.100.20"), 200, "another visitor, on the same connection");
+    // the web server's own address (no visitor known): not counted
+    assert!((5..10).all(|id| ask(id, "127.0.0.1") == 200));
+    server.stop();
+}
+
+/// A page that panics may leave its database inside a transaction: its thread opens a new
+/// connection for the next request (the audit of 2026-12-12).
+#[test]
+fn a_page_that_panics_lets_its_database_go() {
+    static OPENS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    fn call_db(i: usize, req: &mut Request, _db: &usize, ans: &mut Answer) -> Result<()> {
+        call(i, req, &(), ans)
+    }
+    let site = Site { name: "db", routes: ROUTES, call: call_db, open_db: || Ok(OPENS.fetch_add(1, std::sync::atomic::Ordering::SeqCst)) };
+    let s = phs::serve(site, Config { listen: "127.0.0.1:0".into(), root: std::env::temp_dir(), threads: 1, ..Config::default() }).unwrap();
+    let a = s.addr.to_string();
+    let opens = || OPENS.load(std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(phai_http::get(&a, "/").unwrap().status, 200);
+    assert_eq!(phai_http::get(&a, "/").unwrap().status, 200);
+    assert_eq!(opens(), 1, "one connection for the thread");
+    assert_eq!(phai_http::get(&a, "/panic").unwrap().status, 500);
+    assert_eq!(phai_http::get(&a, "/").unwrap().status, 200);
+    assert_eq!(opens(), 2, "a new one after the panic");
+    // on a kept connection too: the connection goes on, the database is a new one
+    let mut k = Kept::open(&a);
+    k.send("GET /panic HTTP/1.1\r\nHost: t\r\n\r\n");
+    assert_eq!(k.answer().status, 500);
+    k.send(GET);
+    assert_eq!(k.answer().status, 200);
+    assert_eq!(opens(), 3);
+    s.stop();
+}
+
+/// Pages that never end: past `threads * 2` (at least 4) stuck at once no more threads are
+/// started for them, and when they end the site has its threads back (the audit of 2026-12-12:
+/// a thread was started for every one, without end).
+#[test]
+fn stuck_pages_do_not_start_threads_without_end() {
+    use std::io::{Read, Write};
+    STUCK.store(true, std::sync::atomic::Ordering::SeqCst);
+    let (s, a) = start(Config { threads: 2, page_limit: Duration::from_secs(1), ..Config::default() });
+    let askers: Vec<_> = (0..6)
+        .map(|_| {
+            let a = a.clone();
+            std::thread::spawn(move || phai_http::get(&a, "/stuck").map(|r| r.status).unwrap_or(0))
+        })
+        .collect();
+    let t = Instant::now();
+    while s.replaced.load(std::sync::atomic::Ordering::SeqCst) < 6 && t.elapsed() < Duration::from_secs(20) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(s.replaced.load(std::sync::atomic::Ordering::SeqCst), 6);
+    for h in askers {
+        assert_eq!(h.join().unwrap(), 503);
+    }
+    // 2 threads + 4 stuck at most: the 2 owed are not started, so nothing answers now
+    let c = std::net::TcpStream::connect(&a).unwrap();
+    c.set_read_timeout(Some(Duration::from_millis(1500))).unwrap();
+    (&c).write_all(b"GET / HTTP/1.1\r\nHost: t\r\n\r\n").unwrap();
+    let mut b = [0u8; 16];
+    assert!((&c).read(&mut b).is_err(), "no thread was free");
+    // the stuck ones end: the owed threads start and answer what waited
+    STUCK.store(false, std::sync::atomic::Ordering::SeqCst);
+    c.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let r = phai_http::read_response(&mut std::io::BufReader::new(&c), false).unwrap();
+    assert_eq!(r.status, 200);
+    assert_eq!(phai_http::get(&a, "/").unwrap().status, 200);
     s.stop();
 }

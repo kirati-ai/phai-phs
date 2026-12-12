@@ -229,7 +229,8 @@ fn node(w: &mut W, job: &Job, file: &str, n: &Node) -> Result<()> {
             }
         }
         Node::Slot(_) => {}
-        Node::Csrf => w.push("    out.text(&req.csrf_field())?;\n"),
+        Node::Csrf(false) => w.push("    out.text(&req.csrf_field())?;\n"),
+        Node::Csrf(true) => w.push("    out.csrf_for_action(req)?;\n"),
         Node::Nonce => w.push("    out.text(&req.nonce_attr())?;\n"),
     }
     Ok(())
@@ -243,6 +244,8 @@ fn value(w: &mut W, file: &str, code: &Code, at: At, debug: bool) {
             At::Text | At::Attr => "value",
             At::Url => "url",
             At::UrlPart => "url_part",
+            At::FormAction => "form_action",
+            At::LocalUrl => "local_url",
             At::Script => "script",
         }
     };
@@ -310,6 +313,15 @@ mod tests {
         let job = Job { file: "pages/a.phs", page: &p, layout: None, data_mod: None, data_type: "Page", fields: None, part: &part, release: true };
         assert!(page(&job).unwrap_err().en.contains("release"));
         assert!(page(&Job { release: false, ..job }).unwrap().code.contains("out.debug(&( x ))?;"));
+    }
+
+    #[test]
+    fn a_form_sent_by_a_value_checks_where_it_goes() {
+        // v3 HIGH-02: the token goes with a form only when its action stays on this site
+        let o = gen("<form method=\"post\" action=\"<?= a ?>\"><button formaction=\"<?= b ?>\">x</button></form><form method=post action=\"/p/<?= id ?>\">y</form>", None);
+        assert!(o.code.contains("out.form_action(&( a ))?;") && o.code.contains("out.csrf_for_action(req)?;"), "{}", o.code);
+        assert!(o.code.contains("out.local_url(&( b ))?;"), "{}", o.code);
+        assert!(o.code.contains("out.url_part(&( id ))?;") && o.code.contains("out.text(&req.csrf_field())?;"), "{}", o.code);
     }
 
     #[test]

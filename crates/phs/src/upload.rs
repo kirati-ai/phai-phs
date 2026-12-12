@@ -67,11 +67,15 @@ impl Drop for Upload {
     }
 }
 
-/// The folder uploads wait in: `$PHS_DATA/.uploads`, or the system's temporary folder.
+/// The folder uploads wait in: `$PHS_DATA/.uploads`, or, without it, one of this process's own in
+/// the system's temporary folder under a random name: a shared `/tmp/phs-uploads` could be made
+/// first by another user of the machine (theirs, or a link to elsewhere), and uploads would stop or
+/// go there (the audit of 2026-12-12). `private_dir` refuses a link and leaves it 0700.
 pub fn folder() -> PathBuf {
+    static OWN: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     match std::env::var_os("PHS_DATA") {
         Some(d) => PathBuf::from(d).join(".uploads"),
-        None => std::env::temp_dir().join("phs-uploads"),
+        None => OWN.get_or_init(|| std::env::temp_dir().join(format!("phs-uploads-{}-{}", std::process::id(), &crate::secure::token()[..16]))).clone(),
     }
 }
 
@@ -276,6 +280,17 @@ mod tests {
         }
         b.extend_from_slice(b"--XyZ--\r\n");
         b
+    }
+
+    #[test]
+    fn the_temporary_folder_is_this_process_s_own() {
+        if std::env::var_os("PHS_DATA").is_some() {
+            return;
+        }
+        let f = folder();
+        assert_eq!(f, folder(), "the same for the whole run");
+        let name = f.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(name.starts_with(&format!("phs-uploads-{}-", std::process::id())) && name.len() > 30, "{name}");
     }
 
     #[test]

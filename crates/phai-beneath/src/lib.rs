@@ -17,7 +17,10 @@
 //! - The checks are the calling thread's: a thread that became a person (setfsuid) is checked
 //!   as that person, ACLs included.
 //! - Elsewhere than Linux (Windows, for the tests and the preview) the same calls work on joined
-//!   paths: no guard, as there is no share served there.
+//!   paths, with a weaker guard: each part on the way is looked at first and a link (an NTFS
+//!   junction too) refused with ELOOP's number, the file itself opened without following a link
+//!   at its end (Windows), and the way looked at again after the open. A part swapped for a link
+//!   and back between the two looks is not seen: no share is served from there (PHAI-BENEATH-01).
 
 use std::ffi::OsString;
 use std::fs::{File, Metadata, ReadDir};
@@ -239,10 +242,43 @@ pub fn open(root: &Path, rel: &Path, how: How) -> io::Result<File> {
     sys::open(root, &joined(rel)?, how)
 }
 
+/// `rel` under `root` with no link on the way (and, with `last`, none at its end either): each
+/// part that is there is looked at, not followed; the first that is not ends the look (it is
+/// made, or the call fails). ELOOP's number, as Linux says it.
+#[cfg(not(target_os = "linux"))]
+fn no_link(root: &Path, rel: &Path, last: bool) -> io::Result<PathBuf> {
+    let parts = plain(rel)?;
+    let mut at = root.to_path_buf();
+    for (i, part) in parts.iter().enumerate() {
+        if i + 1 == parts.len() && !last {
+            break;
+        }
+        at.push(part);
+        match std::fs::symlink_metadata(&at) {
+            Ok(m) if m.file_type().is_symlink() => return Err(io::Error::from_raw_os_error(40)),
+            Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => break,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(root.join(joined(rel)?))
+}
+
+/// A file opened without following a link at its end: on Windows the link (or junction) itself
+/// is opened, and refused below.
+#[cfg(not(target_os = "linux"))]
+fn options() -> std::fs::OpenOptions {
+    #[allow(unused_mut)]
+    let mut o = std::fs::OpenOptions::new();
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::custom_flags(&mut o, 0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
+    o
+}
+
 #[cfg(not(target_os = "linux"))]
 pub fn open(root: &Path, rel: &Path, how: How) -> io::Result<File> {
-    let p = root.join(joined(rel)?);
-    if how.path_only || how.dir {
+    let p = no_link(root, rel, true)?;
+    let f = if how.path_only || how.dir {
         let m = std::fs::metadata(&p)?;
         if how.dir && !m.is_dir() {
             return Err(io::Error::from_raw_os_error(20)); // ENOTDIR's number, as Linux says it
@@ -252,9 +288,16 @@ pub fn open(root: &Path, rel: &Path, how: How) -> io::Result<File> {
         if m.is_dir() {
             return Err(io::Error::new(io::ErrorKind::Unsupported, "a folder is not opened as a file here"));
         }
-        return File::open(&p);
+        options().read(true).open(&p)?
+    } else {
+        options().read(how.read || !how.write).write(how.write).truncate(how.truncate && how.write).create_new(how.create_new).open(&p)?
+    };
+    // what was opened is no link, and the way to it still has none
+    if f.metadata()?.file_type().is_symlink() {
+        return Err(io::Error::from_raw_os_error(40));
     }
-    std::fs::OpenOptions::new().read(how.read || !how.write).write(how.write).truncate(how.truncate && how.write).create_new(how.create_new).open(&p)
+    no_link(root, rel, true)?;
+    Ok(f)
 }
 
 /// The attributes of `rel` (a link is never followed: ELOOP on Linux).
@@ -265,7 +308,7 @@ pub fn stat(root: &Path, rel: &Path) -> io::Result<Metadata> {
 
 #[cfg(not(target_os = "linux"))]
 pub fn stat(root: &Path, rel: &Path) -> io::Result<Metadata> {
-    std::fs::symlink_metadata(root.join(joined(rel)?))
+    std::fs::symlink_metadata(no_link(root, rel, true)?)
 }
 
 /// A folder's entries being read (without `.` and `..`), as read_dir gives them.
@@ -300,7 +343,7 @@ pub fn list(root: &Path, rel: &Path) -> io::Result<List> {
 
 #[cfg(not(target_os = "linux"))]
 pub fn list(root: &Path, rel: &Path) -> io::Result<List> {
-    Ok(List { entries: std::fs::read_dir(root.join(joined(rel)?))?, _dir: None })
+    Ok(List { entries: std::fs::read_dir(no_link(root, rel, true)?)?, _dir: None })
 }
 
 /// The folder `rel` made, with `mode`.
@@ -313,7 +356,7 @@ pub fn mkdir(root: &Path, rel: &Path, mode: u32) -> io::Result<()> {
 #[cfg(not(target_os = "linux"))]
 pub fn mkdir(root: &Path, rel: &Path, _mode: u32) -> io::Result<()> {
     split(rel)?;
-    std::fs::create_dir(root.join(joined(rel)?))
+    std::fs::create_dir(no_link(root, rel, false)?)
 }
 
 /// `rel` removed: a file, or (`dir`) an empty folder.
@@ -326,7 +369,8 @@ pub fn remove(root: &Path, rel: &Path, dir: bool) -> io::Result<()> {
 #[cfg(not(target_os = "linux"))]
 pub fn remove(root: &Path, rel: &Path, dir: bool) -> io::Result<()> {
     split(rel)?;
-    let p = root.join(joined(rel)?);
+    // a link at the end is taken away itself, as unlinkat does
+    let p = no_link(root, rel, false)?;
     if dir { std::fs::remove_dir(p) } else { std::fs::remove_file(p) }
 }
 
@@ -343,7 +387,7 @@ pub fn rename(root: &Path, from: &Path, to: &Path) -> io::Result<()> {
 pub fn rename(root: &Path, from: &Path, to: &Path) -> io::Result<()> {
     split(from)?;
     split(to)?;
-    std::fs::rename(root.join(joined(from)?), root.join(joined(to)?))
+    std::fs::rename(no_link(root, from, false)?, no_link(root, to, false)?)
 }
 
 /// The last access and last write times of `rel` (seconds and nanoseconds since 1970; None: left
@@ -365,9 +409,9 @@ pub fn set_times(root: &Path, rel: &Path, accessed: Option<(i64, i64)>, modified
     if let Some(m) = modified {
         t = t.set_modified(at(m));
     }
-    let p = root.join(joined(rel)?);
+    let p = no_link(root, rel, true)?;
     // a folder opens for its times only with backup semantics on Windows: left as it is there
-    match std::fs::OpenOptions::new().write(true).open(&p) {
+    match options().write(true).open(&p) {
         Ok(f) => f.set_times(t),
         Err(_) if p.is_dir() => Ok(()),
         Err(e) => Err(e),
@@ -388,7 +432,7 @@ pub fn may(root: &Path, rel: &Path, mode: i32) -> bool {
 
 #[cfg(not(target_os = "linux"))]
 pub fn may(root: &Path, rel: &Path, _mode: i32) -> bool {
-    joined(rel).is_ok_and(|r| root.join(r).exists())
+    no_link(root, rel, true).is_ok_and(|p| p.exists())
 }
 
 /// Whether the person may take `rel` out of its folder: write and go into the folder it is in.

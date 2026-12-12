@@ -78,9 +78,13 @@ pub fn code_only(src: &str) -> String {
                     i += 1;
                 }
             }
-        } else if c == 'r' && (next == Some('"') || next == Some('#')) && !b.get(i.wrapping_sub(1)).is_some_and(|p| p.is_alphanumeric() || *p == '_') {
-            // a raw string r"..." or r#"..."#
-            let mut j = i + 1;
+        } else if let Some(plen) = (!i.checked_sub(1).and_then(|p| b.get(p)).is_some_and(|p| p.is_alphanumeric() || *p == '_'))
+            .then(|| if c == 'r' { 1 } else if matches!(c, 'b' | 'c') && next == Some('r') { 2 } else { 0 })
+            .filter(|&n| n > 0 && matches!(b.get(i + n), Some('"' | '#')))
+        {
+            // a raw string r"...", r#"..."#, br"...", cr#"..."# (br and cr were read as a name and a
+            // plain string, whose escapes hid code: the audit of 2026-12-12)
+            let mut j = i + plen;
             let mut hashes = 0;
             while b.get(j) == Some(&'#') {
                 hashes += 1;
@@ -159,7 +163,7 @@ fn word_at(line: &str, word: &str) -> bool {
     false
 }
 
-const SQL_WORDS: [&str; 6] = ["select ", "insert ", "update ", "delete ", " where ", " values"];
+const SQL_WORDS: [&str; 11] = ["select ", "insert ", "update ", "delete ", " where ", " values", "drop ", "alter ", "create ", "pragma ", "attach "];
 
 /// One statement of code: from one `;`, `{` or `}` to the next, its first line (0-based), the
 /// lines it covers, and its text with every run of spaces and line breaks made one space and none
@@ -207,11 +211,23 @@ fn accepted_line(l: &str) -> bool {
 
 /// The findings in one `.rs` file of a site.
 pub fn audit_rs(file: &Path, src: &str) -> Vec<Finding> {
+    audit_code(file, src, src)
+}
+
+/// The findings in `src`, Rust; `notes` is the text whose comments accept them, line for line
+/// (the page itself, for the Rust of a `.phs`).
+fn audit_code(file: &Path, src: &str, notes: &str) -> Vec<Finding> {
     let code = code_only(src);
     let raw: Vec<&str> = src.lines().collect();
+    let note_lines: Vec<&str> = notes.lines().collect();
+    let code_lines: Vec<&str> = code.lines().collect();
     let mut found = Vec::new();
+    let mut after_process_group = false;
     for (first, last, stmt) in statements(&code) {
-        let accepted = (first.saturating_sub(1)..=last).any(|k| raw.get(k).is_some_and(|l| accepted_line(l)));
+        // the line above counts only when it holds nothing but the comment: the one at the end of
+        // the statement before belongs to that statement (v3 PHS-MED-04)
+        let above = first.checked_sub(1).filter(|&k| code_lines.get(k).is_some_and(|l| l.trim().is_empty()));
+        let accepted = above.into_iter().chain(first..=last).any(|k| note_lines.get(k).is_some_and(|l| accepted_line(l)));
         let mut add = |level, th, en| found.push(Finding { file: file.to_path_buf(), line: first + 1, level, th, en, accepted });
         let t = stmt.as_str();
         let line = t;
@@ -229,9 +245,11 @@ pub fn audit_rs(file: &Path, src: &str) -> Vec<Finding> {
         {
             add(Level::Warning, "static ที่เปลี่ยนค่าได้: ของที่ทุกคำขอใช้ร่วมกัน", "a static that changes: shared by every request");
         }
-        if word_at(line, "Command") && (line.contains("Command::new") || line.contains("process::Command")) {
+        // `use std::process::{Command as Run}` reads as two statements: `...process::{` and `Command as Run}`
+        if word_at(line, "Command") && (line.contains("Command::new") || line.contains("process::Command") || after_process_group) {
             add(Level::Warning, "เริ่มโปรแกรมอื่นจากเว็บ (Command)", "a program started from the site (Command)");
         }
+        after_process_group = line.ends_with("process::{") || (after_process_group && !line.ends_with('}'));
         if line.contains("file_anywhere") {
             add(Level::Warning, "Reply::file_anywhere: ส่งไฟล์ที่ไหนก็ได้ในเครื่อง อย่าให้ชื่อมาจากผู้ใช้", "Reply::file_anywhere: any file on the machine; never a name from a visitor");
         }
@@ -249,7 +267,7 @@ pub fn audit_rs(file: &Path, src: &str) -> Vec<Finding> {
                 add(Level::Note, "เปลี่ยนนโยบายความปลอดภัยของหน้า", "a page's security policy changed");
             }
         }
-        // SQL put together with format!
+        // SQL put together with format!, or with + and push_str (v2 MEDIUM-03)
         if line.contains("format!") {
             let r = raw_stmt();
             if let Some(q) = r.find("format!") {
@@ -258,15 +276,48 @@ pub fn audit_rs(file: &Path, src: &str) -> Vec<Finding> {
                     add(Level::Warning, "SQL สร้างด้วย format!: ส่งค่าเป็น parameter แทน", "SQL made with format!: send the values as parameters");
                 }
             }
+        } else if line.contains('+') || line.contains("push_str(") || line.contains(".concat(") {
+            let r = raw_stmt();
+            // the words inside "...", not in a comment
+            if r.split('"').skip(1).step_by(2).any(|lit| SQL_WORDS.iter().any(|w| lit.contains(w))) {
+                add(Level::Warning, "SQL ต่อข้อความเอง: ส่งค่าเป็น parameter แทน", "SQL put together by joining text: send the values as parameters");
+            }
         }
     }
     found
 }
 
-/// The findings in one `.phs` page.
+/// The Rust in a `.phs` page's tags, each on the line it is written on, the rest spaces; each tag
+/// ends its statement.
+fn phs_rust(src: &str) -> String {
+    let mut lines: Vec<String> = src.split('\n').map(|l| " ".repeat(l.chars().count())).collect();
+    let Ok(items) = phs_compile::tags::read(src) else { return lines.join("\n") };
+    use phs_compile::tags::Piece;
+    for item in &items {
+        let code = match &item.piece {
+            Piece::Echo(c) | Piece::Raw(c) | Piece::Stmt(c) | Piece::Debug(c) | Piece::Part { arg: Some(c), .. } => c,
+            _ => continue,
+        };
+        let mut row = (code.pos.line as usize).saturating_sub(1);
+        for piece in code.text.split('\n') {
+            if let Some(l) = lines.get_mut(row) {
+                l.push(' ');
+                l.push_str(piece.trim_end_matches('\r'));
+            }
+            row += 1;
+        }
+        if let Some(l) = lines.get_mut(row.saturating_sub(1)) {
+            l.push(';');
+        }
+    }
+    lines.join("\n")
+}
+
+/// The findings in one `.phs` page: `<?raw`, and the Rust in its tags as in a `.rs` (v2 MEDIUM-03).
 pub fn audit_phs(file: &Path, src: &str) -> Vec<Finding> {
     let raw: Vec<&str> = src.lines().collect();
-    raw.iter()
+    let mut found: Vec<Finding> = raw
+        .iter()
         .enumerate()
         .filter(|(_, l)| l.contains("<?raw"))
         .map(|(n, l)| Finding {
@@ -275,9 +326,12 @@ pub fn audit_phs(file: &Path, src: &str) -> Vec<Finding> {
             level: Level::Note,
             th: "<?raw: HTML ที่ไม่ถูก escape (ค่าต้องเป็น Html)",
             en: "<?raw: HTML not escaped (the value must be Html)",
-            accepted: l.contains("phs-audit: ok") || (n > 0 && raw[n - 1].contains("phs-audit: ok")),
+            accepted: accepted_line(l) || (n > 0 && accepted_line(raw[n - 1])),
         })
-        .collect()
+        .collect();
+    found.extend(audit_code(file, &phs_rust(src), src));
+    found.sort_by_key(|f| f.line);
+    found
 }
 
 /// Every finding in the site at `root`, by file and line.
@@ -312,14 +366,15 @@ pub fn audit(root: &Path) -> Vec<Finding> {
     }
     let main = root.join("src").join("main.rs");
     if let Ok(src) = std::fs::read_to_string(&main) {
-        if !src.contains("#![forbid(unsafe_code)]") {
+        // in code, not in a comment or a string (v3 PHS-MED-04)
+        if !normalize(&code_only(&src)).contains("#![forbid(unsafe_code)]") {
             found.push(Finding {
                 file: PathBuf::from("src").join("main.rs"),
                 line: 1,
                 level: Level::Warning,
                 th: "ไม่มี #![forbid(unsafe_code)] บนสุดของ main.rs",
                 en: "no #![forbid(unsafe_code)] at the top of main.rs",
-                accepted: src.contains("phs-audit: ok"),
+                accepted: src.lines().any(accepted_line),
             });
         }
     }
@@ -383,5 +438,51 @@ mod tests {
     fn pages_with_raw() {
         let f = audit_phs(Path::new("p.phs"), "<p>\n<?raw body ?>\n</p>");
         assert_eq!((f.len(), f[0].line, f[0].level), (1, 2, Level::Note));
+    }
+
+    #[test]
+    fn the_rust_of_a_page_is_audited_and_its_acceptance_needs_a_reason() {
+        // the audits of 2026-12-12 (v2 MEDIUM-03): `phs-audit: ok` alone accepted a <?raw, and the
+        // Rust in a page's tags was not looked at
+        assert!(!audit_phs(Path::new("p.phs"), "<?raw body ?> <!-- phs-audit: ok -->")[0].accepted);
+        assert!(audit_phs(Path::new("p.phs"), "<?raw body ?> <!-- phs-audit: ok trusted markdown -->")[0].accepted);
+        let f = audit_phs(Path::new("p.phs"), "<p><?= Html::trusted(x) ?></p>\n<p>\n<?phs if req.set_header(\"Content-Security-Policy\",\n \"default-src *\") { ?>x<?phs } ?></p>");
+        let got: Vec<(usize, Level)> = f.iter().map(|f| (f.line, f.level)).collect();
+        assert_eq!(got, [(1, Level::Note), (3, Level::Note)], "{f:?}");
+        let f = audit_phs(Path::new("p.phs"), "<!-- phs-audit: ok shown as written by the editor -->\n<p><?= Html::trusted(x) ?></p>");
+        assert!(f[0].accepted);
+    }
+
+    #[test]
+    fn what_slipped_past_before() {
+        // v3 PHS-MED-04: a reason at the end of one statement does not accept the next
+        assert_eq!(kinds("static A: AtomicU64 = AtomicU64::new(0); // phs-audit: ok visits\nstatic B: Mutex<u8> = Mutex::new(0);"), [(1, Level::Warning, true), (2, Level::Warning, false)]);
+        assert_eq!(kinds("let a = 1;\n// phs-audit: ok visits\nstatic B: Mutex<u8> = Mutex::new(0);"), [(3, Level::Warning, true)]);
+        // br"..." and cr"..." have no escapes: what follows is code (v2 MEDIUM-03)
+        assert_eq!(kinds("let x = br\"\\\"; unsafe { f() } let y = \"\";"), [(1, Level::Error, false)]);
+        assert_eq!(kinds("let x = cr#\"\\\"#; static mut N: u8 = 0; let y = \"\";"), [(1, Level::Error, false)]);
+        assert!(!code_only("let s = br#\"unsafe\"#; let c = cr\"static mut\"; let b = b\"unsafe\";").contains("unsafe"));
+        // Command under another name; SQL that drops, or joined with +
+        assert_eq!(kinds("use std::process::{Stdio, Command as Run};\nfn f() { Run::new(\"sh\"); }"), [(1, Level::Warning, false)]);
+        assert_eq!(kinds("let q = format!(\"DROP TABLE {t}\");"), [(1, Level::Warning, false)]);
+        assert_eq!(kinds("let q = \"SELECT * FROM u WHERE id = \".to_string() + &id;"), [(1, Level::Warning, false)]);
+        assert_eq!(kinds("let mut q = String::new();\nq.push_str(\"delete from u where id = \");"), [(2, Level::Warning, false)]);
+        assert_eq!(kinds("let n = a + b; // update the total\nlet s = \"items: \".to_string() + &n;"), [], "words in a comment, text that is not SQL");
+    }
+
+    #[test]
+    fn forbid_unsafe_in_a_comment_is_none() {
+        let dir = std::env::temp_dir().join(format!("phs-audit-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        let main = |src: &str| {
+            std::fs::write(dir.join("src").join("main.rs"), src).unwrap();
+            audit(&dir).into_iter().find(|f| f.en.contains("forbid")).map(|f| f.accepted)
+        };
+        assert_eq!(main("#![forbid(unsafe_code)]\nfn main() {}"), None);
+        assert_eq!(main("// #![forbid(unsafe_code)]\nfn main() {}"), Some(false));
+        assert_eq!(main("fn main() { let s = \"#![forbid(unsafe_code)]\"; }"), Some(false));
+        assert_eq!(main("// phs-audit: ok\nfn main() {}"), Some(false), "no reason");
+        assert_eq!(main("// phs-audit: ok built with a C library\nfn main() {}"), Some(true));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

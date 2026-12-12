@@ -62,6 +62,20 @@ pub fn url_allowed(url: &str) -> bool {
     !matches!(scheme.to_ascii_lowercase().as_str(), "javascript" | "data" | "vbscript")
 }
 
+/// Whether a URL leads away from this site (`https://...`, `//...`, `/\...`, any scheme), read as
+/// [`url_allowed`] reads it: a form sent there must never carry this visitor's CSRF token.
+pub fn url_goes_elsewhere(url: &str) -> bool {
+    let cleaned: String = url.trim_start_matches(|c: char| c <= ' ').chars().filter(|c| !matches!(c, '\t' | '\n' | '\r')).collect();
+    // a browser reads `\` as `/` in http(s) URLs: `/\evil` and `\\evil` are `//evil`
+    let mut start = cleaned.chars().take(2);
+    if matches!((start.next(), start.next()), (Some('/' | '\\'), Some('/' | '\\'))) {
+        return true;
+    }
+    let Some(colon) = cleaned.find(':') else { return false };
+    let scheme = &cleaned[..colon];
+    !scheme.is_empty() && scheme.starts_with(|c: char| c.is_ascii_alphabetic()) && scheme.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
+}
+
 /// A value as JSON, the form it takes inside `<script>` (docs/phs.md 5). `<`, `>`, `&`, U+2028
 /// and U+2029 are written as `\uXXXX`, so `</script>` and `<!--` can never appear.
 pub trait ToJson {

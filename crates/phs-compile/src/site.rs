@@ -257,6 +257,9 @@ pub fn scan(root: &Path) -> Result<Site> {
     let mut files = Vec::new();
     walk(&root.join("pages"), &mut files);
     let mut by_route: BTreeMap<Vec<String>, PageFile> = BTreeMap::new();
+    // the file, without its extension, each route came from: pages/shop.phs and
+    // pages/shop/index.phs are both /shop, and one would take the other's place unseen
+    let mut from: BTreeMap<Vec<String>, String> = BTreeMap::new();
     for f in &files {
         let ext = f.extension().and_then(|e| e.to_str()).unwrap_or("");
         if ext != "phs" && ext != "rs" {
@@ -275,8 +278,18 @@ pub fn scan(root: &Path) -> Result<Site> {
                 return Err(Error::new(Pos::new(1, 1), format!("ชื่อ {part} ใช้ไม่ได้: [ชื่อ] ใช้ตัวอักษร ตัวเลข _"), format!("the name {part} is not allowed: [name] takes letters, digits, _")).in_file(&rel(root, f)));
             }
         }
-        let entry = by_route.entry(route.clone()).or_insert(PageFile { phs: None, rs: None, route });
         let name = rel(root, f);
+        if let Some(other) = from.get(&route).filter(|o| **o != r) {
+            let shown = format!("/{}", route.join("/"));
+            return Err(Error::new(
+                Pos::new(1, 1),
+                format!("pages/{other} กับ {name} เป็นที่อยู่เดียวกัน {shown}: เก็บไว้ที่เดียว"),
+                format!("pages/{other} and {name} are the same address {shown}: keep one"),
+            )
+            .in_file(&name));
+        }
+        from.insert(route.clone(), r.clone());
+        let entry = by_route.entry(route.clone()).or_insert(PageFile { phs: None, rs: None, route });
         if ext == "phs" {
             entry.phs = Some(name);
         } else {
@@ -400,7 +413,7 @@ pub fn build(site: &Site, name: &str, release: bool) -> std::result::Result<Buil
                     if !info.has_type("Part") {
                         errors.push(Error::new(Pos::new(1, 1), "parts/*.rs ต้องประกาศ pub struct Part (หรือ pub type Part = ...)", "parts/*.rs must declare pub struct Part (or pub type Part = ...)").in_file(rs));
                     }
-                    decls.push_str(&format!("#[path = \"../{rs}\"]\npub mod {m};\n"));
+                    decls.push_str(&format!("#[path = {}]\npub mod {m};\n", gen::literal(&format!("../{rs}"))));
                     Some(info)
                 }
                 Err(e) => {
@@ -411,7 +424,7 @@ pub fn build(site: &Site, name: &str, release: bool) -> std::result::Result<Buil
             None => None,
         };
         let vf = view_file(phs, "part");
-        decls.push_str(&format!("#[path = \"../{vf}\"]\npub mod {view};\n"));
+        decls.push_str(&format!("#[path = {}]\npub mod {view};\n", gen::literal(&format!("../{vf}"))));
         part_refs.insert(pname.clone(), PartRef { data_mod: rs.as_ref().map(|_| format!("crate::phs_site::{m}")), view_mod: format!("crate::phs_site::{view}") });
         part_jobs.push((phs.clone(), vf, rs.is_some().then(|| format!("crate::phs_site::{m}")), info));
     }
@@ -476,7 +489,7 @@ pub fn build(site: &Site, name: &str, release: bool) -> std::result::Result<Buil
                 }
                 let has_data = rs.is_some() && info.has_type("Page");
                 match rs {
-                    Some(rs) => decls.push_str(&format!("#[path = \"../{rs}\"]\npub mod {m};\n")),
+                    Some(rs) => decls.push_str(&format!("#[path = {}]\npub mod {m};\n", gen::literal(&format!("../{rs}")))),
                     None => {}
                 }
                 let vf = view_file(phs, "page");
@@ -485,7 +498,7 @@ pub fn build(site: &Site, name: &str, release: bool) -> std::result::Result<Buil
                     continue;
                 }
                 let view = format!("{m}_page");
-                decls.push_str(&format!("#[path = \"../{vf}\"]\npub mod {view};\n"));
+                decls.push_str(&format!("#[path = {}]\npub mod {view};\n", gen::literal(&format!("../{vf}"))));
                 let parsed = read(root, phs).and_then(|s| page::parse(&s, FileKind::Page).map_err(|e| e.in_file(phs)));
                 let out = parsed.and_then(|pg| {
                     let layout = match &pg.layout {
@@ -541,7 +554,7 @@ pub fn build(site: &Site, name: &str, release: bool) -> std::result::Result<Buil
             }
             (None, Some(rs)) => {
                 // an API route: pub fn get/post/put/patch/delete(req, db) -> Result<Reply>
-                decls.push_str(&format!("#[path = \"../{rs}\"]\npub mod {m};\n"));
+                decls.push_str(&format!("#[path = {}]\npub mod {m};\n", gen::literal(&format!("../{rs}"))));
                 let methods: Vec<&str> = ["get", "post", "put", "patch", "delete"].into_iter().filter(|x| info.fns.contains_key(*x)).collect();
                 if methods.is_empty() {
                     errors.push(Error::new(Pos::new(1, 1), ".rs ที่ไม่มี .phs คือ API: ต้องมี pub fn get, post, put, patch หรือ delete (req, db) -> Result<Reply>", "a .rs without a .phs is an API: it needs pub fn get, post, put, patch or delete (req, db) -> Result<Reply>").in_file(rs));
@@ -744,5 +757,34 @@ impl X { pub fn inner(&self) {} }
         assert!(write(&dir2, &b).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
         std::fs::remove_dir_all(&dir2).unwrap();
+    }
+
+    #[test]
+    fn one_address_one_file() {
+        // the audit of 2026-12-12 (v2 MEDIUM-03): the second file took the first's place unseen
+        for files in [
+            [("pages/shop.phs", "a"), ("pages/shop/index.phs", "b")],
+            [("pages/shop.phs", "a"), ("pages/shop/index.rs", "pub fn get(req: &Request, db: &Db) -> Result<Reply> { Ok(Reply::json(&1)) }")],
+            [("pages/docs.rs", "pub fn get(req: &Request, db: &Db) -> Result<Reply> { Ok(Reply::json(&1)) }"), ("pages/docs/index.phs", "b")],
+        ] {
+            let dir = site(&files);
+            let e = scan(&dir).unwrap_err();
+            assert!(e.en.contains("the same address"), "{files:?}: {e}");
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+        // a page and its own .rs are one address, as before
+        let dir = site(&[("pages/shop/index.phs", "a"), ("pages/shop/index.rs", "pub struct Page {}"), ("pages/shop/item.phs", "b")]);
+        assert_eq!(scan(&dir).unwrap().pages.len(), 2);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_name_with_a_quote_stays_a_name() {
+        let dir = site(&[("pages/a\"b.phs", "x")]);
+        let b = build(&scan(&dir).unwrap(), "t", false).unwrap();
+        let site_rs = &b.files.iter().find(|(f, _)| f == "src/phs_site.rs").unwrap().1;
+        assert!(site_rs.contains("#[path = \"../pages/a\\\"b_page.rs\"]"), "{site_rs}");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
