@@ -242,7 +242,9 @@ pub fn to_request(pairs: &[(String, String)], body: Vec<u8>) -> phai_http::Reque
             headers.push((h.to_ascii_lowercase().replace('_', "-"), v.clone()));
         }
     }
-    // the web server reached over TLS: cookies get Secure
+    // HTTPS is what the web server in front says (its HTTPS param), never a header a visitor
+    // sent (HTTP_X_FORWARDED_PROTO): that one is dropped
+    headers.retain(|(n, _)| n != "x-forwarded-proto");
     if get("HTTPS").is_some_and(|v| !v.is_empty() && !v.eq_ignore_ascii_case("off")) || get("REQUEST_SCHEME") == Some("https") {
         headers.retain(|(n, _)| n != "x-forwarded-proto");
         headers.push(("x-forwarded-proto".into(), "https".into()));
@@ -372,6 +374,17 @@ pub fn request_bytes(id: u16, keep: bool, params: &[(&str, &str)], body: &[u8]) 
 mod tests {
     use super::*;
     use crate::out::Wire;
+
+    #[test]
+    fn https_only_from_the_web_server() {
+        let p = |v: &[(&str, &str)]| v.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
+        let r = to_request(&p(&[("REQUEST_METHOD", "GET"), ("HTTP_X_FORWARDED_PROTO", "https")]), Vec::new());
+        assert!(!crate::secure::is_https(&r), "a visitor's header is dropped");
+        let r = to_request(&p(&[("REQUEST_METHOD", "GET"), ("HTTPS", "on")]), Vec::new());
+        assert!(crate::secure::is_https(&r));
+        let r = to_request(&p(&[("REQUEST_METHOD", "GET"), ("HTTPS", "off"), ("HTTP_X_FORWARDED_PROTO", "https")]), Vec::new());
+        assert!(!crate::secure::is_https(&r));
+    }
 
     #[test]
     fn pairs_both_lengths() {

@@ -501,3 +501,17 @@ fn host_cookies_over_https() {
     assert!(plain.header("set-cookie").unwrap().starts_with("phs_csrf="));
     s.stop();
 }
+
+/// "It came over HTTPS" is believed only from a proxy that was set: with none trusted, the
+/// header a visitor sends changes nothing.
+#[test]
+fn forwarded_proto_only_from_a_trusted_proxy() {
+    let (s, a) = start(Config { trust_proxy: Vec::new(), ..Config::default() });
+    let r = phai_http::send(&a, "GET", "/login", &[("X-Forwarded-Proto", "https")], b"").unwrap();
+    assert!(r.header("strict-transport-security").is_none());
+    assert!(r.header("set-cookie").unwrap().starts_with("phs_csrf="), "not a __Host- cookie");
+    s.stop();
+    assert_eq!(phs::server::parse_trust("none").unwrap(), Vec::<std::net::IpAddr>::new());
+    assert_eq!(phs::server::parse_trust("10.0.0.1, ::1").unwrap().len(), 2);
+    assert!(phs::server::parse_trust("nginx").is_err());
+}

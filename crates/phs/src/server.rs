@@ -65,6 +65,18 @@ pub struct Config {
     pub stop_file: Option<PathBuf>,
     /// The address is still held (by the version before): try again for this long.
     pub bind_wait: Duration,
+    /// Proxies whose `X-Forwarded-Proto` is believed (the TLS in front of PHS); from anyone else
+    /// it is dropped at the door, so a visitor cannot say "this came over HTTPS". Loopback by
+    /// default (nginx or Caddy on the same machine); `--trust-proxy none` believes no one.
+    pub trust_proxy: Vec<std::net::IpAddr>,
+}
+
+/// `127.0.0.1,::1` or `none`, as `--trust-proxy` and `PHS_TRUST_PROXY` take it.
+pub fn parse_trust(v: &str) -> std::result::Result<Vec<std::net::IpAddr>, String> {
+    if v.trim().eq_ignore_ascii_case("none") {
+        return Ok(Vec::new());
+    }
+    v.split(',').filter(|p| !p.trim().is_empty()).map(|p| p.trim().parse().map_err(|_| format!("--trust-proxy: {p} is not an IP address"))).collect()
 }
 
 impl Default for Config {
@@ -86,6 +98,7 @@ impl Default for Config {
             session_dir: None,
             stop_file: None,
             bind_wait: Duration::ZERO,
+            trust_proxy: vec![std::net::Ipv4Addr::LOCALHOST.into(), std::net::Ipv6Addr::LOCALHOST.into()],
         }
     }
 }
@@ -112,6 +125,9 @@ impl Config {
         if let Ok(v) = std::env::var("PHS_STOP_FILE") {
             c.stop_file = Some(v.into());
         }
+        if let Ok(v) = std::env::var("PHS_TRUST_PROXY") {
+            c.trust_proxy = parse_trust(&v)?;
+        }
         let mut args = std::env::args().skip(1);
         while let Some(a) = args.next() {
             let mut value = |name: &str| args.next().ok_or(format!("{name} needs a value"));
@@ -125,8 +141,9 @@ impl Config {
                 "--stop-file" => c.stop_file = Some(value("--stop-file")?.into()),
                 "--bind-wait" => c.bind_wait = Duration::from_secs(value("--bind-wait")?.parse().map_err(|_| "--bind-wait takes seconds")?),
                 "--max-body" => c.limits.body = value("--max-body")?.parse::<usize>().map_err(|_| "--max-body takes megabytes")?.max(1) << 20,
+                "--trust-proxy" => c.trust_proxy = parse_trust(&value("--trust-proxy")?)?,
                 "--session-idle" => c.session_idle = Duration::from_secs(value("--session-idle")?.parse().map_err(|_| "--session-idle takes seconds")?),
-                other => return Err(format!("unknown argument {other} (--listen ADDR --root DIR --threads N --page-limit SECONDS --dev --fastcgi --stop-file FILE --bind-wait SECONDS --session-idle SECONDS --max-body MB)")),
+                other => return Err(format!("unknown argument {other} (--listen ADDR --root DIR --threads N --page-limit SECONDS --dev --fastcgi --stop-file FILE --bind-wait SECONDS --session-idle SECONDS --max-body MB --trust-proxy IPS|none)")),
             }
         }
         c.threads = c.threads.max(1);
@@ -619,6 +636,11 @@ fn handle<D: 'static>(shared: &Shared<D>, conn: &TcpStream, db: Option<&D>, slot
             return;
         }
     };
+    // "it came over HTTPS" is believed only from a proxy that was set (blueprint 6.1, p1)
+    let peer = conn.peer_addr().map(|a| a.ip().to_canonical());
+    if !peer.is_ok_and(|ip| cfg.trust_proxy.contains(&ip)) {
+        http.headers.retain(|(n, _)| !n.eq_ignore_ascii_case("x-forwarded-proto"));
+    }
     if let Err(e) = phai_http::read_request_body(&mut reader, &mut http, &cfg.limits) {
         if let Some(r) = phai_http::error_response(&e) {
             let _ = r.write_to(&mut &*conn, now_unix(), false);

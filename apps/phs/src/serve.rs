@@ -81,9 +81,11 @@ pub struct SiteConf {
     pub page_limit: Option<i64>,
     pub session_idle: Option<i64>,
     pub data: PathBuf,
+    /// `trust_proxy = "127.0.0.1,::1"` or `"none"`: whose X-Forwarded-Proto is believed.
+    pub trust_proxy: Option<String>,
 }
 
-const SITE_KEYS: [&str; 9] = ["name", "phsa", "listen", "fastcgi", "user", "threads", "page_limit", "session_idle", "data"];
+const SITE_KEYS: [&str; 10] = ["name", "phsa", "listen", "fastcgi", "user", "threads", "page_limit", "session_idle", "data", "trust_proxy"];
 
 pub fn site_conf(file: &Path, state: &Path) -> Result<SiteConf, String> {
     let text = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
@@ -107,6 +109,7 @@ pub fn site_conf(file: &Path, state: &Path) -> Result<SiteConf, String> {
         threads: c.int("threads")?,
         page_limit: c.int("page_limit")?,
         session_idle: c.int("session_idle")?,
+        trust_proxy: c.str("trust_proxy")?,
     })
 }
 
@@ -260,6 +263,9 @@ impl Site {
         }
         if let Some(n) = c.session_idle {
             cmd.arg("--session-idle").arg(n.to_string());
+        }
+        if let Some(t) = &c.trust_proxy {
+            cmd.arg("--trust-proxy").arg(t);
         }
         cmd.current_dir(&c.data).env("PHS_DATA", &c.data).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         #[cfg(unix)]
