@@ -305,7 +305,7 @@ fn bench(url: &str, conns: usize, seconds: u64) -> Result<(), String> {
                         s.write_all(request.as_bytes())?;
                         buf.clear();
                         s.read_to_end(&mut buf)?;
-                        Ok(buf.starts_with(b"HTTP/1.1 200"))
+                        Ok(buf.starts_with(b"HTTP/1.") && buf.get(9) == Some(&b'2'))
                     })();
                     match ok {
                         Ok(true) => {
@@ -367,7 +367,7 @@ fn new_site(dir: &Path, name: Option<&str>) -> Result<(), String> {
         (
             "Cargo.toml",
             format!(
-                "# A site of ภาษาไผ่ · PHS (docs/phs.md). `phs dev` runs it; `phs build --release` builds it to put on a server.\n[package]\nname = \"{pkg}\"\nversion = \"0.1.0\"\nedition = \"2021\"\npublish = false\n\n[package.metadata.phs]\ntitle = {}\n\n[dependencies]\nphs = {{ path = \"{}\" }}\n\n# a site is a workspace of its own\n[workspace]\n\n# phs dev builds again on every change: no debug info to link makes it faster (docs/blueprint.md 7)\n[profile.dev]\ndebug = 0\n",
+                "# A site of ภาษาไผ่ · PHS (docs/phs.md). `phs dev` runs it; `phs build --release` builds it to put on a server.\n[package]\nname = \"{pkg}\"\nversion = \"0.1.0\"\nedition = \"2021\"\npublish = false\n\n[package.metadata.phs]\ntitle = {}\n\n[dependencies]\nphs = {{ path = \"{}\" }}\n\n# a site is a workspace of its own\n[workspace]\n\n# phs dev builds again on every change: no debug info to link makes it faster (docs/blueprint.md 7)\n[profile.dev]\ndebug = 0\n\n# passwords take 100,000 rounds of SHA-512 by design: fast even in debug builds\n[profile.dev.package.phai-crypto]\nopt-level = 3\n",
                 phs_compile::gen::literal(title),
                 phs_crate()
             ),

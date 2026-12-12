@@ -1,0 +1,314 @@
+//! What keeps a site safe by default (docs/blueprint.md 6, ร3): random tokens, CSRF on every
+//! form, sessions in a cookie that scripts cannot read, and passwords kept only as a slow hash.
+//!
+//! - CSRF: a token in the cookie `phs_csrf` (HttpOnly, SameSite=Lax) and the same token in every
+//!   `<form method="post">` (phs-compile puts `<input type="hidden" name="_csrf">` in for you).
+//!   A POST, PUT, PATCH or DELETE to a page or API passes only when the token sent (field
+//!   `_csrf` or header `X-CSRF-Token`) is the cookie's, its `Origin` (if any) is this site's,
+//!   and `Sec-Fetch-Site` (if any) is not `cross-site`. A route that other programs post to
+//!   says so in its `.rs`: `pub const CSRF: bool = false;`.
+//! - Sessions: the cookie `phs_session` holds only a random id (32 bytes); what is kept is in
+//!   the server's memory, cleared when idle past [`Sessions::idle`] and never more than
+//!   [`Sessions::max`] at once. A restart logs everyone out.
+//! - Passwords: SHA-512-crypt (phai-crypto) with 100,000 rounds and a random salt.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+/// Random bytes. Linux and other unix: the kernel's (`/dev/urandom`). Windows (where `phs dev`
+/// runs): SipHash under std's per-process keys, which come from the system's generator, mixed
+/// through SHA-256 with a counter.
+pub fn random(out: &mut [u8]) {
+    #[cfg(unix)]
+    {
+        use std::io::Read;
+        if std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(out)).is_ok() {
+            return;
+        }
+    }
+    use std::hash::{BuildHasher, Hasher};
+    static KEYS: std::sync::OnceLock<std::collections::hash_map::RandomState> = std::sync::OnceLock::new();
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let keys = KEYS.get_or_init(std::collections::hash_map::RandomState::new);
+    for chunk in out.chunks_mut(32) {
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let mut seed = Vec::with_capacity(48);
+        for i in 0..4u64 {
+            let mut h = keys.build_hasher();
+            h.write_u64(n);
+            h.write_u64(i);
+            seed.extend_from_slice(&h.finish().to_le_bytes());
+        }
+        seed.extend_from_slice(&n.to_le_bytes());
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+        seed.extend_from_slice(&(t as u64).to_le_bytes());
+        let d = phai_crypto::Sha256::digest(&seed);
+        chunk.copy_from_slice(&d[..chunk.len()]);
+    }
+}
+
+/// A new token: 32 random bytes as 64 hex digits.
+pub fn token() -> String {
+    let mut b = [0u8; 32];
+    random(&mut b);
+    phai_crypto::hex(&b)
+}
+
+/// A token as [`token`] makes them: 64 lower-case hex digits, nothing else.
+pub fn is_token(t: &str) -> bool {
+    t.len() == 64 && t.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+}
+
+/// Equal, in a time that does not tell how much of it matched.
+pub fn same(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    a.iter().zip(b).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
+}
+
+pub const CSRF_COOKIE: &str = "phs_csrf";
+pub const CSRF_FIELD: &str = "_csrf";
+pub const SESSION_COOKIE: &str = "phs_session";
+
+/// A cookie set by phs: whole path, HttpOnly, SameSite=Lax; Secure when the site is reached
+/// over HTTPS (or behind a web server that says so).
+pub fn cookie(name: &str, value: &str, secure: bool, max_age: Option<u64>) -> String {
+    let mut c = format!("{name}={value}; Path=/; HttpOnly; SameSite=Lax");
+    if secure {
+        c.push_str("; Secure");
+    }
+    if let Some(s) = max_age {
+        c.push_str(&format!("; Max-Age={s}"));
+    }
+    c
+}
+
+/// Why a request that changes something was refused.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Refusal {
+    CrossSite,
+    OtherOrigin,
+    NoToken,
+    WrongToken,
+}
+
+impl Refusal {
+    pub fn th(&self) -> &'static str {
+        match self {
+            Refusal::CrossSite | Refusal::OtherOrigin => "คำขอนี้มาจากเว็บอื่น จึงไม่รับ",
+            Refusal::NoToken | Refusal::WrongToken => "ฟอร์มนี้หมดอายุแล้ว เปิดหน้าใหม่แล้วส่งอีกครั้ง",
+        }
+    }
+    pub fn en(&self) -> &'static str {
+        match self {
+            Refusal::CrossSite => "sent from another site (Sec-Fetch-Site: cross-site)",
+            Refusal::OtherOrigin => "sent from another origin",
+            Refusal::NoToken => "no CSRF token: open the page again and send it again",
+            Refusal::WrongToken => "the CSRF token does not match: open the page again and send it again",
+        }
+    }
+}
+
+/// The check before a POST, PUT, PATCH or DELETE runs: the browser's own word first
+/// (`Sec-Fetch-Site`, `Origin`), then the token, against the cookie.
+pub fn check_csrf(http: &phai_http::Request, form: &[(String, String)]) -> Result<(), Refusal> {
+    if http.header("sec-fetch-site").is_some_and(|s| s.trim().eq_ignore_ascii_case("cross-site")) {
+        return Err(Refusal::CrossSite);
+    }
+    if let Some(origin) = http.header("origin") {
+        let host = http.header("host").unwrap_or("");
+        let from = origin.trim().split_once("://").map(|(_, h)| h.trim_end_matches('/')).unwrap_or("");
+        if from.is_empty() || !from.eq_ignore_ascii_case(host.trim()) {
+            return Err(Refusal::OtherOrigin);
+        }
+    }
+    let Some(cookie) = http.cookie(CSRF_COOKIE).filter(|c| is_token(c)) else {
+        return Err(Refusal::NoToken);
+    };
+    let sent = http
+        .header("x-csrf-token")
+        .map(str::to_string)
+        .or_else(|| form.iter().find(|(k, _)| k == CSRF_FIELD).map(|(_, v)| v.clone()));
+    match sent {
+        None => Err(Refusal::NoToken),
+        Some(t) if same(t.trim(), &cookie) => Ok(()),
+        Some(_) => Err(Refusal::WrongToken),
+    }
+}
+
+/// Whether the request reached the site over HTTPS: phs's own TLS later, or the web server in
+/// front saying so (`X-Forwarded-Proto: https`, or FastCGI's `HTTPS=on`).
+pub fn is_https(http: &phai_http::Request) -> bool {
+    http.header("x-forwarded-proto").is_some_and(|p| p.trim().eq_ignore_ascii_case("https"))
+}
+
+struct Entry {
+    values: Vec<(String, String)>,
+    last: Instant,
+}
+
+/// The sessions of a running site, in memory.
+pub struct Sessions {
+    map: Mutex<HashMap<String, Entry>>,
+    /// A session not used for this long is gone.
+    pub idle: Duration,
+    /// The most sessions kept at once; past it the one unused the longest goes.
+    pub max: usize,
+}
+
+impl Sessions {
+    pub fn new(idle: Duration, max: usize) -> Sessions {
+        Sessions { map: Mutex::new(HashMap::new()), idle, max: max.max(1) }
+    }
+
+    fn map(&self) -> std::sync::MutexGuard<'_, HashMap<String, Entry>> {
+        self.map.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The session's values, if it is still there; using it keeps it alive.
+    pub fn get(&self, id: &str) -> Option<Vec<(String, String)>> {
+        let mut m = self.map();
+        let idle = self.idle;
+        let e = m.get_mut(id)?;
+        if e.last.elapsed() > idle {
+            m.remove(id);
+            return None;
+        }
+        e.last = Instant::now();
+        Some(e.values.clone())
+    }
+
+    /// Keeps `values` under `id`, making the session if it is not there.
+    pub fn put(&self, id: &str, values: Vec<(String, String)>) {
+        let mut m = self.map();
+        if !m.contains_key(id) && m.len() >= self.max {
+            Self::sweep_in(&mut m, self.idle);
+            if m.len() >= self.max {
+                if let Some(oldest) = m.iter().min_by_key(|(_, e)| e.last).map(|(k, _)| k.clone()) {
+                    m.remove(&oldest);
+                }
+            }
+        }
+        m.insert(id.to_string(), Entry { values, last: Instant::now() });
+    }
+
+    pub fn remove(&self, id: &str) {
+        self.map().remove(id);
+    }
+
+    pub fn len(&self) -> usize {
+        self.map().len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Drops every session idle too long; the server calls it every minute.
+    pub fn sweep(&self) {
+        Self::sweep_in(&mut self.map(), self.idle);
+    }
+
+    fn sweep_in(m: &mut HashMap<String, Entry>, idle: Duration) {
+        m.retain(|_, e| e.last.elapsed() <= idle);
+    }
+}
+
+/// A password kept as SHA-512-crypt (`$6$rounds=100000$salt$hash`), as Linux keeps them.
+pub fn hash_password(password: &str) -> String {
+    let mut salt = [0u8; 16];
+    random(&mut salt);
+    phai_crypto::shacrypt::sha512_crypt(password.as_bytes(), phai_crypto::shacrypt::salt(&salt).as_bytes(), Some(100_000))
+}
+
+/// Whether `password` is the one `hash` was made from.
+pub fn verify_password(password: &str, hash: &str) -> bool {
+    phai_crypto::shacrypt::verify(password.as_bytes(), hash)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn post(headers: &[(&str, &str)]) -> phai_http::Request {
+        phai_http::Request {
+            method: "POST".into(),
+            target: "/buy".into(),
+            path: "/buy".into(),
+            query: String::new(),
+            minor: 1,
+            headers: headers.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            body: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn tokens_are_random_and_whole() {
+        let a = token();
+        let b = token();
+        assert!(is_token(&a) && is_token(&b) && a != b);
+        assert!(!is_token(&a[1..]) && !is_token(&a.to_uppercase()) && !is_token(&format!("{}g", &a[1..])));
+        assert!(same(&a, &a.clone()) && !same(&a, &b) && !same(&a, &a[..63]));
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..10_000 {
+            assert!(seen.insert(token()));
+        }
+    }
+
+    #[test]
+    fn csrf_every_way_it_can_go() {
+        let t = token();
+        let ck = format!("{CSRF_COOKIE}={t}");
+        let field = vec![(CSRF_FIELD.to_string(), t.clone())];
+        let ok = [("host", "shop.example"), ("cookie", ck.as_str())];
+        assert_eq!(check_csrf(&post(&ok), &field), Ok(()));
+        // the header instead of the field (fetch from the page)
+        assert_eq!(check_csrf(&post(&[ok[0], ok[1], ("x-csrf-token", &t)]), &[]), Ok(()));
+        // same origin said by the browser
+        assert_eq!(check_csrf(&post(&[ok[0], ok[1], ("origin", "https://shop.example"), ("sec-fetch-site", "same-origin")]), &field), Ok(()));
+        // another site
+        assert_eq!(check_csrf(&post(&[ok[0], ok[1], ("sec-fetch-site", "cross-site")]), &field), Err(Refusal::CrossSite));
+        assert_eq!(check_csrf(&post(&[ok[0], ok[1], ("origin", "https://evil.example")]), &field), Err(Refusal::OtherOrigin));
+        assert_eq!(check_csrf(&post(&[ok[0], ok[1], ("origin", "https://shop.example.evil.example")]), &field), Err(Refusal::OtherOrigin));
+        assert_eq!(check_csrf(&post(&[ok[0], ok[1], ("origin", "null")]), &field), Err(Refusal::OtherOrigin));
+        // no cookie, a cookie that is not a token, no field, a wrong field
+        assert_eq!(check_csrf(&post(&[ok[0]]), &field), Err(Refusal::NoToken));
+        assert_eq!(check_csrf(&post(&[ok[0], ("cookie", "phs_csrf=")]), &[(CSRF_FIELD.into(), String::new())]), Err(Refusal::NoToken));
+        assert_eq!(check_csrf(&post(&ok), &[]), Err(Refusal::NoToken));
+        assert_eq!(check_csrf(&post(&ok), &[(CSRF_FIELD.into(), token())]), Err(Refusal::WrongToken));
+    }
+
+    #[test]
+    fn sessions_end_and_never_pile_up() {
+        let s = Sessions::new(Duration::from_millis(80), 1000);
+        s.put("a", vec![("user".into(), "รุ่ง".into())]);
+        assert_eq!(s.get("a").unwrap()[0].1, "รุ่ง");
+        std::thread::sleep(Duration::from_millis(120));
+        assert!(s.get("a").is_none(), "idle past its time");
+        s.put("b", Vec::new());
+        std::thread::sleep(Duration::from_millis(120));
+        s.sweep();
+        assert!(s.is_empty(), "swept");
+        // many more than max: the oldest go, never more than max
+        let s = Sessions::new(Duration::from_secs(3600), 1000);
+        s.put("first", Vec::new());
+        for i in 0..5000 {
+            s.put(&format!("k{i}"), Vec::new());
+        }
+        assert_eq!(s.len(), 1000);
+        assert!(s.get("first").is_none() && s.get("k4999").is_some());
+    }
+
+    #[test]
+    fn passwords() {
+        let h = hash_password("ไผ่ไทย123");
+        assert!(h.starts_with("$6$rounds=100000$"));
+        assert!(verify_password("ไผ่ไทย123", &h));
+        assert!(!verify_password("ไผ่ไทย124", &h));
+        assert_ne!(h, hash_password("ไผ่ไทย123"), "a new salt each time");
+    }
+}

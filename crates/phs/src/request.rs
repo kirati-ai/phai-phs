@@ -38,9 +38,16 @@ pub struct Request {
     path: String,
     pub(crate) params: Vec<(String, String)>,
     query: Vec<(String, String)>,
-    form: Vec<(String, String)>,
+    pub(crate) form: Vec<(String, String)>,
     pub(crate) errors: Vec<FieldError>,
     pub(crate) dev: bool,
+    /// This visitor's CSRF token (from the cookie, or new).
+    csrf: String,
+    /// The session's id and values, read when first asked for.
+    session: std::cell::RefCell<Option<(String, Vec<(String, String)>)>>,
+    pub(crate) sessions: Option<std::sync::Arc<crate::secure::Sessions>>,
+    /// Header fields the answer must carry (`Set-Cookie`), shared with [`crate::Answer`].
+    pub(crate) set: std::rc::Rc<std::cell::RefCell<Vec<(String, String)>>>,
 }
 
 impl Request {
@@ -48,7 +55,113 @@ impl Request {
     pub fn new(http: phai_http::Request, path: String, dev: bool) -> Request {
         let query = http.query_pairs();
         let form = http.form();
-        Request { http, path, params: Vec::new(), query, form, errors: Vec::new(), dev }
+        let set = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let csrf = match http.cookie(crate::secure::CSRF_COOKIE).filter(|c| crate::secure::is_token(c)) {
+            Some(c) => c,
+            None => {
+                let t = crate::secure::token();
+                let c = crate::secure::cookie(crate::secure::CSRF_COOKIE, &t, crate::secure::is_https(&http), None);
+                set.borrow_mut().push(("Set-Cookie".to_string(), c));
+                t
+            }
+        };
+        Request { http, path, params: Vec::new(), query, form, errors: Vec::new(), dev, csrf, session: Default::default(), sessions: None, set }
+    }
+
+    /// This visitor's CSRF token, for a `fetch` from the page (`X-CSRF-Token`); forms get it
+    /// without asking.
+    pub fn csrf(&self) -> &str {
+        &self.csrf
+    }
+
+    /// The hidden field every `<form method="post">` carries (phs-compile puts it in).
+    pub fn csrf_field(&self) -> String {
+        format!("<input type=\"hidden\" name=\"{}\" value=\"{}\">", crate::secure::CSRF_FIELD, self.csrf)
+    }
+
+    fn session_cookie(&self, id: &str, max_age: Option<u64>) {
+        let c = crate::secure::cookie(crate::secure::SESSION_COOKIE, id, crate::secure::is_https(&self.http), max_age);
+        let mut set = self.set.borrow_mut();
+        set.retain(|(n, v)| !(n == "Set-Cookie" && v.starts_with(crate::secure::SESSION_COOKIE)));
+        set.push(("Set-Cookie".to_string(), c));
+    }
+
+    /// The session, read once: its id and values, or `None` with no session.
+    fn load_session(&self) {
+        let mut s = self.session.borrow_mut();
+        if s.is_some() {
+            return;
+        }
+        let Some(store) = &self.sessions else { return };
+        if let Some(id) = self.http.cookie(crate::secure::SESSION_COOKIE).filter(|c| crate::secure::is_token(c)) {
+            if let Some(values) = store.get(&id) {
+                *s = Some((id, values));
+            }
+        }
+    }
+
+    /// A value kept in this visitor's session (`req.session("user")`).
+    pub fn session(&self, key: &str) -> Option<String> {
+        self.load_session();
+        self.session.borrow().as_ref().and_then(|(_, v)| v.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone()))
+    }
+
+    /// Keeps a value in the session, starting one (and its cookie) if there is none.
+    pub fn set_session(&self, key: &str, value: impl Into<String>) {
+        self.load_session();
+        let Some(store) = &self.sessions else { return };
+        let mut s = self.session.borrow_mut();
+        if s.is_none() {
+            let id = crate::secure::token();
+            self.session_cookie(&id, None);
+            *s = Some((id, Vec::new()));
+        }
+        let (id, values) = s.as_mut().unwrap();
+        let value = value.into();
+        match values.iter_mut().find(|(k, _)| k == key) {
+            Some(slot) => slot.1 = value,
+            None => values.push((key.to_string(), value)),
+        }
+        store.put(id, values.clone());
+    }
+
+    pub fn remove_session(&self, key: &str) {
+        self.load_session();
+        let Some(store) = &self.sessions else { return };
+        if let Some((id, values)) = self.session.borrow_mut().as_mut() {
+            values.retain(|(k, _)| k != key);
+            store.put(id, values.clone());
+        }
+    }
+
+    /// A new id for the same session: call it when someone logs in, so an id known before
+    /// (planted by someone else) is worth nothing after.
+    pub fn renew_session(&self) {
+        self.load_session();
+        let Some(store) = &self.sessions else { return };
+        let mut s = self.session.borrow_mut();
+        let values = match s.take() {
+            Some((old, values)) => {
+                store.remove(&old);
+                values
+            }
+            None => Vec::new(),
+        };
+        let id = crate::secure::token();
+        store.put(&id, values.clone());
+        self.session_cookie(&id, None);
+        *s = Some((id, values));
+    }
+
+    /// Ends the session (log out): its values are gone and the browser forgets the cookie.
+    pub fn end_session(&self) {
+        self.load_session();
+        if let (Some(store), Some((id, _))) = (&self.sessions, self.session.borrow_mut().take()) {
+            store.remove(&id);
+        }
+        if self.http.cookie(crate::secure::SESSION_COOKIE).is_some() {
+            self.session_cookie("", Some(0));
+        }
     }
 
     /// A request for tests: `GET` of a path with its query.

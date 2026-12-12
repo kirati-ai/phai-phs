@@ -24,6 +24,8 @@ pub struct RsInfo {
     pub types: Vec<String>,
     /// `pub fn` at the top: name and how many parameters.
     pub fns: BTreeMap<String, usize>,
+    /// `const` at the top: name and the first token of its value (`CSRF` = `false`).
+    pub consts: BTreeMap<String, String>,
 }
 
 impl RsInfo {
@@ -60,6 +62,15 @@ pub fn rs_info(src: &str) -> Result<RsInfo> {
                 Some("type") | Some("enum") => {
                     if let Some(name) = tokens.get(i + 1).and_then(Token::ident) {
                         info.types.push(name.to_string());
+                    }
+                }
+                Some("const") => {
+                    if let Some(name) = tokens.get(i + 1).and_then(Token::ident) {
+                        if let Some(eq) = tokens[i + 1..].iter().position(|t| t.is("=")).map(|p| p + i + 1) {
+                            if let Some(v) = tokens.get(eq + 1) {
+                                info.consts.insert(name.to_string(), src[v.start..v.end].to_string());
+                            }
+                        }
                     }
                 }
                 _ => {}
@@ -441,17 +452,20 @@ pub fn build(site: &Site, name: &str, release: bool) -> std::result::Result<Buil
                 None => format!("phs::Seg::Lit({})", gen::literal(s)),
             })
             .collect();
-        routes.push_str(&format!("    phs::Route {{ segs: &[{}], file: {} }},\n", segs.join(", "), gen::literal(shown)));
         let info = match &p.rs {
             Some(rs) => match read(root, rs).and_then(|s| rs_info(&s).map_err(|e| e.in_file(rs))) {
                 Ok(info) => info,
                 Err(e) => {
+                    routes.push_str(&format!("    phs::Route {{ segs: &[{}], file: {}, open: false }},\n", segs.join(", "), gen::literal(shown)));
                     errors.push(e);
                     continue;
                 }
             },
             None => RsInfo::default(),
         };
+        // a route other programs post to says so in its .rs: `pub const CSRF: bool = false;`
+        let open = info.consts.get("CSRF").is_some_and(|v| v == "false");
+        routes.push_str(&format!("    phs::Route {{ segs: &[{}], file: {}, open: {open} }},\n", segs.join(", "), gen::literal(shown)));
         let f = format!("page_{}", i + 1);
         calls.push_str(&format!("        {} => {f}(req, db, ans),\n", i));
         match (&p.phs, &p.rs) {

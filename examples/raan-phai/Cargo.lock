@@ -678,6 +678,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "phai-crypto"
+version = "0.1.0"
+
+[[package]]
 name = "phai-http"
 version = "0.1.0"
 
@@ -706,6 +710,7 @@ dependencies = [
 name = "phs"
 version = "0.1.0"
 dependencies = [
+ "phai-crypto",
  "phai-http",
 ]
 

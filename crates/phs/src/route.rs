@@ -15,6 +15,9 @@ pub enum Seg {
 pub struct Route {
     pub segs: &'static [Seg],
     pub file: &'static str,
+    /// Other sites and programs may post here: no CSRF check (`pub const CSRF: bool = false;`
+    /// in the route's `.rs`). False for every route unless said.
+    pub open: bool,
 }
 
 /// The path decoded once (`%E0%B8%AA` → `ส`), as `/a/b`: `None` when it may not be served (not
@@ -44,23 +47,67 @@ pub fn decode_path(raw: &str) -> Option<String> {
 /// from the left, so `/product/new` is `new.phs` and `/product/42` is `[id].phs`.
 pub fn find(routes: &[Route], path: &str) -> Option<(usize, Vec<(String, String)>)> {
     let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
-    let mut best: Option<(usize, Vec<bool>)> = None;
-    for (i, r) in routes.iter().enumerate() {
+    best_of(routes, 0..routes.len(), &parts)
+}
+
+/// The routes of a site sorted for finding: by how many parts, then by the first part, so a
+/// request looks only at the routes that can fit, however many pages the site has.
+pub struct Router {
+    routes: &'static [Route],
+    /// (parts, first part) -> routes whose first part is that name
+    named: std::collections::HashMap<(usize, &'static str), Vec<usize>>,
+    /// parts -> routes whose first part is a parameter (or that have no parts)
+    open: std::collections::HashMap<usize, Vec<usize>>,
+}
+
+impl Router {
+    pub fn new(routes: &'static [Route]) -> Router {
+        let mut r = Router { routes, named: Default::default(), open: Default::default() };
+        for (i, route) in routes.iter().enumerate() {
+            match route.segs.first() {
+                Some(Seg::Lit(l)) => r.named.entry((route.segs.len(), *l)).or_default().push(i),
+                _ => r.open.entry(route.segs.len()).or_default().push(i),
+            }
+        }
+        r
+    }
+
+    pub fn find(&self, path: &str) -> Option<(usize, Vec<(String, String)>)> {
+        let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+        let n = parts.len();
+        let named = parts.first().and_then(|f| self.named.get(&(n, *f))).map(Vec::as_slice).unwrap_or(&[]);
+        let open = self.open.get(&n).map(Vec::as_slice).unwrap_or(&[]);
+        best_of(self.routes, named.iter().chain(open).copied(), &parts)
+    }
+}
+
+fn best_of(routes: &[Route], candidates: impl Iterator<Item = usize>, parts: &[&str]) -> Option<(usize, Vec<(String, String)>)> {
+    // a literal beats a parameter, the earlier part first: the score has a bit for each
+    // literal, the first part the highest (paths past 128 parts compare on their first 128);
+    // the same score: the route written first
+    let mut best: Option<(usize, u128)> = None;
+    for i in candidates {
+        let r = &routes[i];
         if r.segs.len() != parts.len() {
             continue;
         }
-        let mut score = Vec::with_capacity(parts.len());
-        let fits = r.segs.iter().zip(&parts).all(|(s, p)| match s {
-            Seg::Lit(l) => {
-                score.push(true);
-                l == p
+        let mut score = 0u128;
+        let mut fits = true;
+        for (k, (s, p)) in r.segs.iter().zip(parts).enumerate() {
+            match s {
+                Seg::Lit(l) => {
+                    if l != p {
+                        fits = false;
+                        break;
+                    }
+                    if k < 128 {
+                        score |= 1u128 << (127 - k);
+                    }
+                }
+                Seg::Param(_) => {}
             }
-            Seg::Param(_) => {
-                score.push(false);
-                true
-            }
-        });
-        if fits && best.as_ref().is_none_or(|(_, b)| score > *b) {
+        }
+        if fits && best.is_none_or(|(b, bs)| score > bs || (score == bs && i < b)) {
             best = Some((i, score));
         }
     }
@@ -68,7 +115,7 @@ pub fn find(routes: &[Route], path: &str) -> Option<(usize, Vec<(String, String)
     let params = routes[i]
         .segs
         .iter()
-        .zip(&parts)
+        .zip(parts)
         .filter_map(|(s, p)| match s {
             Seg::Param(n) => Some((n.to_string(), p.to_string())),
             Seg::Lit(_) => None,
@@ -90,16 +137,20 @@ mod tests {
     use super::*;
 
     const ROUTES: &[Route] = &[
-        Route { segs: &[], file: "pages/index.phs" },
-        Route { segs: &[Seg::Lit("shop")], file: "pages/shop.phs" },
-        Route { segs: &[Seg::Lit("product"), Seg::Param("id")], file: "pages/product/[id].phs" },
-        Route { segs: &[Seg::Lit("product"), Seg::Lit("new")], file: "pages/product/new.phs" },
-        Route { segs: &[Seg::Param("cat"), Seg::Lit("all")], file: "pages/[cat]/all.phs" },
-        Route { segs: &[Seg::Lit("สินค้า")], file: "pages/สินค้า.phs" },
+        Route { segs: &[], file: "pages/index.phs", open: false },
+        Route { segs: &[Seg::Lit("shop")], file: "pages/shop.phs", open: false },
+        Route { segs: &[Seg::Lit("product"), Seg::Param("id")], file: "pages/product/[id].phs", open: false },
+        Route { segs: &[Seg::Lit("product"), Seg::Lit("new")], file: "pages/product/new.phs", open: false },
+        Route { segs: &[Seg::Param("cat"), Seg::Lit("all")], file: "pages/[cat]/all.phs", open: false },
+        Route { segs: &[Seg::Lit("สินค้า")], file: "pages/สินค้า.phs", open: false },
     ];
 
     fn file(path: &str) -> Option<&'static str> {
-        find(ROUTES, &decode_path(path)?).map(|(i, _)| ROUTES[i].file)
+        let p = decode_path(path)?;
+        let a = find(ROUTES, &p);
+        // the router finds the same as looking at every route
+        assert_eq!(Router::new(ROUTES).find(&p), a, "{path}");
+        a.map(|(i, _)| ROUTES[i].file)
     }
 
     #[test]
@@ -133,11 +184,16 @@ mod tests {
     fn many_routes_stay_fast() {
         let names: Vec<&'static str> = (0..5000).map(|i| &*Box::leak(format!("p{i}").into_boxed_str())).collect();
         let segs: Vec<&'static [Seg]> = names.iter().map(|n| &*Box::leak(vec![Seg::Lit(n)].into_boxed_slice())).collect();
-        let routes: Vec<Route> = segs.iter().map(|s| Route { segs: s, file: "x" }).collect();
+        let routes: Vec<Route> = segs.iter().map(|s| Route { segs: s, file: "x", open: false }).collect();
+        let routes: &'static [Route] = Box::leak(routes.into_boxed_slice());
+        let router = Router::new(routes);
         let t = std::time::Instant::now();
-        for _ in 0..1000 {
-            assert!(find(&routes, "/p4999").is_some());
+        for i in 0..100_000 {
+            let (at, _) = router.find(&format!("/p{}", i % 5000)).unwrap();
+            assert_eq!(at, i % 5000);
         }
-        assert!(t.elapsed().as_secs() < 5, "{:?}", t.elapsed());
+        assert!(router.find("/p5000").is_none());
+        // 100,000 finds among 5,000 routes: each looks at one route, not 5,000
+        assert!(t.elapsed().as_secs() < 2, "{:?}", t.elapsed());
     }
 }

@@ -35,7 +35,9 @@ pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
     out.value(&( msg ))?;
     out.text("</p>\n")?;
      } 
-    out.text("<form method=\"post\" action=\"?buy\">\n  <label>จำนวน <input name=\"qty\" type=\"number\" min=\"1\" value=\"1\"></label>\n  ")?;
+    out.text("<form method=\"post\" action=\"?buy\">")?;
+    out.text(&req.csrf_field())?;
+    out.text("\n  <label>จำนวน <input name=\"qty\" type=\"number\" min=\"1\" value=\"1\"></label>\n  ")?;
      if let Some(e) = req.form_error("qty") { 
     out.text("<span class=\"error\">")?;
     out.value(&( e ))?;

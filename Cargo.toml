@@ -10,3 +10,8 @@ edition = "2021"
 publish = false
 authors = ["Monrak Net (Kirati Kittikhun)"]
 license = "MIT"
+
+# Passwords take 100,000 rounds of SHA-512 by design: built fast even in debug builds, or a
+# login on `phs dev` takes seconds (the site's own code stays quick to build again)
+[profile.dev.package.phai-crypto]
+opt-level = 3

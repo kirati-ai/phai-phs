@@ -10,3 +10,5 @@ description = "ภาษาไผ่ · PHS: what a site's pages run on - escapi
 [dependencies]
 # Phai's own HTTP/1.1 (RFC 9110/9112), phai-os's crate (docs/blueprint.md ร-ค)
 phai-http = { path = "../../../phai-os/crates/phai-http" }
+# SHA-256 for tokens on Windows, SHA-512-crypt for passwords: written from their specifications
+phai-crypto = { path = "../../../phai-os/crates/phai-crypto" }

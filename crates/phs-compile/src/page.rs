@@ -25,6 +25,8 @@ pub enum Node {
     Stmt(Code),
     Part { name: String, arg: Option<Code>, pos: Pos },
     Slot(Pos),
+    /// The CSRF field, right after a `<form method="post">` start tag.
+    Csrf,
 }
 
 /// What kind of file a page is: a layout holds one `<?slot ?>`, a page or part none.
@@ -85,7 +87,13 @@ pub fn parse(src: &str, kind: FileKind) -> Result<Page> {
                     only_lets_so_far = false;
                 }
                 html.feed(&t, item.pos);
-                nodes.push(Node::Text(t));
+                let mut from = 0;
+                for &at in &html.post_forms {
+                    nodes.push(Node::Text(t[from..at].to_string()));
+                    nodes.push(Node::Csrf);
+                    from = at;
+                }
+                nodes.push(Node::Text(t[from..].to_string()));
             }
             Piece::Echo(code) => {
                 no_arms(in_match, item.pos)?;
@@ -309,6 +317,7 @@ mod tests {
                 Node::Stmt(c) => format!("S:{}", c.text.trim()),
                 Node::Part { name, .. } => format!("Part:{name}"),
                 Node::Slot(_) => "Slot".into(),
+                Node::Csrf => "Csrf".into(),
             })
             .collect()
     }
@@ -397,5 +406,29 @@ mod tests {
         assert!(err("<a title=\"<?raw x ?>\">").en.contains("brings HTML"));
         assert!(err("<title><?part \"x\" ?></title>").en.contains("brings HTML"));
         assert!(err("<script><?raw x ?></script>").en.contains("brings HTML"));
+    }
+
+    #[test]
+    fn post_forms_get_the_csrf_field() {
+        assert_eq!(nodes("<form method=\"post\" action=\"?buy\"><input name=q></form>"), ["T<form method=\"post\" action=\"?buy\">", "Csrf", "T<input name=q></form>"]);
+        assert_eq!(nodes("<FORM METHOD=POST>x</FORM><form method=post>y</form>"), ["T<FORM METHOD=POST>", "Csrf", "Tx</FORM><form method=post>", "Csrf", "Ty</form>"]);
+        // the tag split by a value: the field goes where the tag ends
+        assert_eq!(nodes("<form method=\"post\" action=\"<?= a ?>\">x</form>"), ["T<form method=\"post\" action=\"", "Url:a", "T\">", "Csrf", "Tx</form>"]);
+        // a method given by a value may be post
+        assert_eq!(nodes("<form method=\"<?= m ?>\">x</form>").iter().filter(|n| *n == "Csrf").count(), 1);
+        // not: GET, dialog, another site, text that only looks like a form
+        for src in [
+            "<form>x</form>",
+            "<form method=get>x</form>",
+            "<form method=dialog>x</form>",
+            "<form method=post action=\"https://pay.example/\">x</form>",
+            "<form method=post action=\"//pay.example/\">x</form>",
+            "<!-- <form method=post> -->",
+            "<script>const f = '<form method=post>';</script>",
+            "<textarea><form method=post></textarea>",
+            "<p>&lt;form method=post&gt;</p>",
+        ] {
+            assert!(!nodes(src).iter().any(|n| n == "Csrf"), "{src}");
+        }
     }
 }

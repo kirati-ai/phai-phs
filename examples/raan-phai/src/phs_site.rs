@@ -32,10 +32,10 @@ pub mod page_4_products;
 pub mod page_4_products_page;
 
 pub static ROUTES: &[phs::Route] = &[
-    phs::Route { segs: &[], file: "pages/index.phs" },
-    phs::Route { segs: &[phs::Seg::Lit("api"), phs::Seg::Lit("stock")], file: "pages/api/stock.rs" },
-    phs::Route { segs: &[phs::Seg::Lit("product"), phs::Seg::Param("id")], file: "pages/product/[id].phs" },
-    phs::Route { segs: &[phs::Seg::Lit("products")], file: "pages/products.phs" },
+    phs::Route { segs: &[], file: "pages/index.phs", open: false },
+    phs::Route { segs: &[phs::Seg::Lit("api"), phs::Seg::Lit("stock")], file: "pages/api/stock.rs", open: false },
+    phs::Route { segs: &[phs::Seg::Lit("product"), phs::Seg::Param("id")], file: "pages/product/[id].phs", open: false },
+    phs::Route { segs: &[phs::Seg::Lit("products")], file: "pages/products.phs", open: false },
 ];
 
 fn open_db() -> phs::Result<Db> {

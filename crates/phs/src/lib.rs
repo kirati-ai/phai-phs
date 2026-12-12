@@ -9,10 +9,12 @@
 #![forbid(unsafe_code)]
 
 pub mod esc;
+pub mod fastcgi;
 pub mod files;
 pub mod out;
 pub mod request;
 pub mod route;
+pub mod secure;
 pub mod server;
 pub mod thai;
 

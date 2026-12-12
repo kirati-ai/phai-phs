@@ -19,3 +19,7 @@ phai-sql = { path = "../../../phai-sql" }
 
 [profile.dev]
 debug = 0
+
+# passwords take 100,000 rounds of SHA-512 by design: fast even in debug builds
+[profile.dev.package.phai-crypto]
+opt-level = 3

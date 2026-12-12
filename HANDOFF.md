@@ -33,3 +33,43 @@
 
 เจ้านาย: "ยังก่อน เขียนไว้ใน blueprint weekly น้อยๆ" ยังไม่เริ่มโค้ด: blueprint ข้อ 5.1 แบ่ง ร1-ร3 เป็น 14 สัปดาห์
 สัปดาห์ละชิ้น, ข้อ 5.2 สิ่งที่ต้องมีวันประกาศสู่ทั่วโลก สัปดาห์ 1 (ตัวอ่านแท็ก) เริ่มเมื่อเจ้านายสั่ง
+
+## 2026-12-11 ถึง 12: ร1 ทำจริง (phai-phs's session)
+
+เจ้านาย: "เริ่มไปเรื่อยๆ ทุก ร ไป" ทำตาม docs/blueprint.md 5.1 ทีละสัปดาห์ commit ทีละชิ้น
+
+**มีแล้ว**
+- `crates/phs-compile` (ไม่พึ่งใคร): แท็กทั้ง 7 แบบพร้อมบรรทัดและคอลัมน์ (tags.rs), lexer ของ Rust และกฎที่หน้าเขียนไม่ได้ (rust.rs),
+  WHATWG tokenizer ส่วนที่ใช้ บอกที่ของทุกค่า (text, attribute, URL, script) หรือไม่ยอม build (html.rs), หน้า/part/layout (page.rs),
+  เขียนเป็น Rust พร้อมแผนที่กลับ `.phs` (gen.rs), ทั้งเว็บ: route จากไฟล์, `[id]`, layout, part, API `.rs`, `post_<ชื่อ>` (site.rs)
+- `crates/phs` (runtime บน phai-http ของ phai-os): escape, `Out` ส่งทีละ 16 KiB, `Request`/`Reply`/ฟอร์ม/CSV, เงินบาทและวันที่ไทย,
+  route ที่หาด้วยตัวแรกของ path (5,000 หน้าไม่ช้าลง), `public/`, เซิร์ฟเวอร์ thread คงที่ คิวเต็มตอบ 503, panic ตอบ 500,
+  หน้าที่ค้างเกินเวลาถูกตัดและได้ thread ใหม่, **FastCGI** (fastcgi.rs, จากสเปก 1.0: `--fastcgi` หรือ `PHS_FASTCGI=1` หลัง nginx/Apache แบบ php-fpm),
+  **CSRF ทุกฟอร์ม** (compiler ใส่ `<input type="hidden" name="_csrf">` หลังทุก `<form method="post">`, เซิร์ฟเวอร์ตรวจก่อนหน้าไหนจะรัน:
+  `Sec-Fetch-Site`, `Origin` กับ `Host`, token กับ cookie `phs_csrf`; route ที่ให้ที่อื่นส่งมาเขียน `pub const CSRF: bool = false;` ใน `.rs`),
+  **session** (`req.session/set_session/remove_session/renew_session/end_session`, cookie `phs_session` HttpOnly SameSite=Lax, Secure เมื่อมาทาง HTTPS,
+  เก็บในหน่วยความจำ หมดอายุเมื่อไม่ใช้ 2 ชั่วโมง กวาดทุกนาที ไม่เกิน 100,000), **รหัสผ่าน** `phs::secure::hash_password/verify_password`
+  (SHA-512-crypt 100,000 รอบ ของ phai-crypto), `Server.waiting/busy`
+- `apps/phs` (โปรแกรม `phs`): `new`, `build [--release]` (error ของ rustc ชี้กลับ `.phs`), `check`, `dev` (ดูไฟล์ build รีสตาร์ต รีเฟรชเบราว์เซอร์;
+  รันสำเนาของ exe เพราะ Windows ไม่ให้เขียนทับตัวที่รันอยู่), `bench URL --conns N --seconds S`
+- `examples/raan-phai` ร้านไผ่: หน้าแรก, สินค้า 100 ชิ้นจาก phai-sql, หน้าสินค้า `[id]` สั่งซื้อ (ตัดสต็อกใน transaction เดียว, ฟอร์มผิดกลับ 422), part การ์ด, `/api/stock` เป็น JSON
+- `.cargo/config.toml`: build เป็นไฟล์ static ของ Linux (musl) ด้วย rust-lld แบบ phai-os ไม่ต้องมี C toolchain
+- phai-studio (แม่) commit `3872781`: phai-editor ระบายสี `.phs` และ Ctrl+/ ใส่ `<?# ?>` (ร1.6 ส่วนแรก)
+- เทสต์: phs-compile 36, phs 22 + เซิร์ฟเวอร์จริง 10 (รวม FastCGI ทั้งเส้น, CSRF และ session แบบเบราว์เซอร์) ผ่านทั้งหมด
+
+**ตัวเลข (เครื่องนี้ Windows 11, 22 thread; ตอนวัดมี rustc ของ session อื่นรันอยู่ 9-16 ตัว CPU 74-86%)**
+- แก้ `.phs` แล้วเห็นผล (`phs dev`): มัธยฐาน 4.8 วินาที; ใส่ `[profile.dev] debug = 0` (อยู่ในแม่แบบของ `phs new` แล้ว) เหลือ 3.4 วินาที
+  (build 2.5 + รีสตาร์ต 0.9; exe ใหม่ถูก Windows ตรวจครั้งแรก ~1 วินาที) เป้า ≤ 2 วินาทียังไม่ถึงบน Windows: ทางต่อ วัดบน Linux, ข้อ 7 (dylib ต่อหน้า)
+- ร้านไผ่ release บน Windows, 8 การเชื่อมต่อพร้อมกัน แต่ละคำขอเปิดการเชื่อมต่อใหม่ (phai-http ยังไม่มี keep-alive):
+  หน้าแรก 1,444 คำขอ/วินาที p50 1.8 ms; รายการ 100 สินค้า (19 KB) 1,108/วินาที p50 2.5 ms; ผิด 0; หน่วยความจำ 7 MB ตอนเริ่ม 17 MB หลังวัด
+- ไฟล์ static ของ Linux: `raan-phai` 5.6 MB (มี phai-sql ในตัว), `phs` 1.2 MB
+- Alpine-Phai (VM): รันได้ หน้าไทยถูก; ครั้งแรก 1 การเชื่อมต่อ /product/7 300/วินาที p50 5.8 ms แต่ต่อมา VM ช้าลงทั้งเครื่อง (curl 50 ครั้งไป PHS 2.4 วินาที, ไป Apache 3.2 วินาที)
+  เพราะเครื่องจริงงานหนัก **ตัวเลขบน Linux ยังใช้ไม่ได้ ต้องวัดใหม่ตอนเครื่องว่าง** (`/root/phs-try` ใน VM มี `raan-phai` และ `phs` พร้อม)
+
+**ยังไม่ได้ทำ (ตามลำดับ)**
+1. วัดบน Alpine-Phai ใหม่ตอนเครื่องว่าง; ลองหลัง nginx จริง (VM ยังไม่มี nginx: ต้องขอเจ้านายก่อน `apk add`)
+2. keep-alive และอัปโหลดลงดิสก์ทีละส่วน: เป็นงานใน phai-http ของ phai-os (ร-ค) บอก session ของ phai-os หรือเจ้านาย ไม่แก้เอง
+3. `phs serve` เป็นบริการ (systemd, OpenRC, `/etc/phs/`), ชุดติดตั้ง `.deb` `.apk` `.rpm`, aarch64
+4. โปรเจกต์ "เว็บไซต์ไผ่" ใน Studio (Run เรียก `phs dev`) และ `.phs` คำแปลของฟอร์มเป็น `.pht` (ร-ข: แตะ phai-os และ Studio ระวัง session อื่น)
+5. session เก็บลง phai-sql (ตอนนี้รีสตาร์ตแล้วทุกคนหลุด), หน้า login ตัวอย่างในร้านไผ่, รัน 24 ชั่วโมงดูหน่วยความจำ
+6. เอกสารไทยก่อน, เว็บของ PHS, แล้ว ร2 (`.phf` บนเซิร์ฟเวอร์) และ ร4 (WASM)

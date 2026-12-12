@@ -117,6 +117,17 @@ pub struct Tokenizer {
     floor: usize,
     tag_pos: Pos,
     pub problems: Vec<Problem>,
+    /// Bytes of the text being fed so far.
+    fed: usize,
+    /// Where, in the text last fed, each `<form method="post">` start tag ended: the CSRF field
+    /// goes there (docs/phs.md 5). Cleared by each [`Tokenizer::feed`].
+    pub post_forms: Vec<usize>,
+}
+
+/// An action that sends the form to another site: it must not carry this site's token.
+fn goes_elsewhere(action: &str) -> bool {
+    let a = action.trim().to_ascii_lowercase();
+    a.starts_with("//") || a.starts_with("http:") || a.starts_with("https:") || a.starts_with("\\\\") || a.starts_with("/\\")
 }
 
 impl Default for Tokenizer {
@@ -145,13 +156,18 @@ impl Tokenizer {
             floor: 0,
             tag_pos: Pos::new(1, 1),
             problems: Vec::new(),
+            fed: 0,
+            post_forms: Vec::new(),
         }
     }
 
     /// Reads text that starts at `pos`.
     pub fn feed(&mut self, text: &str, pos: Pos) {
         self.pos = pos;
+        self.post_forms.clear();
+        self.fed = 0;
         for c in text.chars() {
+            self.fed += c.len_utf8();
             self.step(c);
             if c == '\n' {
                 self.pos.line += 1;
@@ -503,6 +519,13 @@ impl Tokenizer {
                 th: "ไม่รับค่าใน content ของ <meta http-equiv=\"refresh\">: ใช้ Reply::redirect ใน .rs".into(),
                 en: "no values in the content of <meta http-equiv=\"refresh\">: use Reply::redirect in the .rs".into(),
             });
+        }
+        // a form that posts: method="post" in any case, or a method given by a value (it may be)
+        if name == "form"
+            && (self.valued.iter().any(|a| a == "method") || self.attrs.iter().any(|(n, v)| n == "method" && v.trim().eq_ignore_ascii_case("post")))
+            && !self.attrs.iter().any(|(n, v)| n == "action" && goes_elsewhere(v))
+        {
+            self.post_forms.push(self.fed);
         }
         match name.as_str() {
             "script" => self.enter_raw(St::Script, &name),

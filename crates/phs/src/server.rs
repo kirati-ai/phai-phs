@@ -51,6 +51,12 @@ pub struct Config {
     pub read_timeout: Duration,
     pub write_timeout: Duration,
     pub limits: phai_http::Limits,
+    /// `listen` speaks FastCGI, for nginx or Apache in front (as php-fpm), not HTTP.
+    pub fastcgi: bool,
+    /// A session unused this long ends (2 hours).
+    pub session_idle: Duration,
+    /// The most sessions kept at once (100,000); past it the one unused the longest goes.
+    pub session_max: usize,
 }
 
 impl Default for Config {
@@ -66,13 +72,17 @@ impl Default for Config {
             read_timeout: Duration::from_secs(10),
             write_timeout: Duration::from_secs(30),
             limits: phai_http::Limits::default(),
+            fastcgi: false,
+            session_idle: Duration::from_secs(2 * 3600),
+            session_max: 100_000,
         }
     }
 }
 
 impl Config {
     /// From the command line and the environment: `--listen 0.0.0.0:80`, `--threads 8`,
-    /// `--root DIR`, `--dev`, `--page-limit 30`; `PHS_LISTEN`, `PHS_ROOT`, `PHS_DEV=1`.
+    /// `--root DIR`, `--dev`, `--page-limit 30`, `--fastcgi`; `PHS_LISTEN`, `PHS_ROOT`, `PHS_DEV=1`,
+    /// `PHS_FASTCGI=1`.
     pub fn from_args() -> std::result::Result<Config, String> {
         let mut c = Config::default();
         if let Ok(v) = std::env::var("PHS_LISTEN") {
@@ -84,6 +94,9 @@ impl Config {
         if std::env::var("PHS_DEV").is_ok_and(|v| v == "1") {
             c.dev = true;
         }
+        if std::env::var("PHS_FASTCGI").is_ok_and(|v| v == "1") {
+            c.fastcgi = true;
+        }
         let mut args = std::env::args().skip(1);
         while let Some(a) = args.next() {
             let mut value = |name: &str| args.next().ok_or(format!("{name} needs a value"));
@@ -93,7 +106,8 @@ impl Config {
                 "--threads" => c.threads = value("--threads")?.parse().map_err(|_| "--threads takes a number")?,
                 "--page-limit" => c.page_limit = Duration::from_secs(value("--page-limit")?.parse().map_err(|_| "--page-limit takes seconds")?),
                 "--dev" => c.dev = true,
-                other => return Err(format!("unknown argument {other} (--listen ADDR --root DIR --threads N --page-limit SECONDS --dev)")),
+                "--fastcgi" => c.fastcgi = true,
+                other => return Err(format!("unknown argument {other} (--listen ADDR --root DIR --threads N --page-limit SECONDS --dev --fastcgi)")),
             }
         }
         c.threads = c.threads.max(1);
@@ -107,22 +121,36 @@ pub struct Answer<'a> {
     wire: &'a mut dyn Wire,
     dev: bool,
     root: &'a std::path::Path,
+    /// Fields the request asked for (cookies), added to whatever is answered.
+    set: Option<std::rc::Rc<std::cell::RefCell<Vec<(String, String)>>>>,
 }
 
 impl<'a> Answer<'a> {
     pub fn new(wire: &'a mut dyn Wire, dev: bool, root: &'a std::path::Path) -> Answer<'a> {
-        Answer { wire, dev, root }
+        Answer { wire, dev, root, set: None }
+    }
+
+    /// The answer to `req`: it carries the cookies `req` set.
+    pub fn for_request(wire: &'a mut dyn Wire, dev: bool, root: &'a std::path::Path, req: &Request) -> Answer<'a> {
+        Answer { wire, dev, root, set: Some(req.set.clone()) }
+    }
+
+    fn extra(&self) -> Vec<(String, String)> {
+        self.set.as_ref().map(|s| s.borrow().clone()).unwrap_or_default()
     }
 
     /// A page made by `render`, sent as it is made.
     pub fn page(&mut self, status: u16, render: impl FnOnce(&mut Out<'_>) -> io::Result<()>) -> Result<()> {
-        let mut out = Out::new(&mut *self.wire, status, page_fields(self.dev), self.dev);
+        let mut fields = page_fields(self.dev);
+        fields.extend(self.extra());
+        let mut out = Out::new(&mut *self.wire, status, fields, self.dev);
         render(&mut out)?;
         out.finish()?;
         Ok(())
     }
 
-    pub fn reply(&mut self, r: Reply) -> Result<()> {
+    pub fn reply(&mut self, mut r: Reply) -> Result<()> {
+        r.fields.extend(self.extra());
         send_reply(self.wire, r, self.root)?;
         Ok(())
     }
@@ -255,6 +283,10 @@ pub struct Server {
     stop: Arc<AtomicBool>,
     pub served: Arc<AtomicU64>,
     pub replaced: Arc<AtomicUsize>,
+    /// Connections taken and waiting for a thread.
+    pub waiting: Arc<AtomicUsize>,
+    /// Connections a thread is answering now.
+    pub busy: Arc<AtomicUsize>,
 }
 
 impl Server {
@@ -274,6 +306,10 @@ struct Shared<D: 'static> {
     replaced: Arc<AtomicUsize>,
     slots: Mutex<Vec<Arc<Slot>>>,
     rx: Mutex<Receiver<TcpStream>>,
+    waiting: Arc<AtomicUsize>,
+    busy: Arc<AtomicUsize>,
+    sessions: Arc<crate::secure::Sessions>,
+    router: route::Router,
 }
 
 /// Starts serving `site` and returns at once.
@@ -284,6 +320,9 @@ pub fn serve<D: 'static>(site: Site<D>, cfg: Config) -> io::Result<Server> {
     let stop = Arc::new(AtomicBool::new(false));
     let served = Arc::new(AtomicU64::new(0));
     let replaced = Arc::new(AtomicUsize::new(0));
+    let router = route::Router::new(site.routes);
+    let waiting = Arc::new(AtomicUsize::new(0));
+    let busy = Arc::new(AtomicUsize::new(0));
     let shared = Arc::new(Shared {
         site,
         cfg: cfg.clone(),
@@ -293,6 +332,10 @@ pub fn serve<D: 'static>(site: Site<D>, cfg: Config) -> io::Result<Server> {
         replaced: replaced.clone(),
         slots: Mutex::new(Vec::new()),
         rx: Mutex::new(rx),
+        waiting: waiting.clone(),
+        busy: busy.clone(),
+        sessions: Arc::new(crate::secure::Sessions::new(cfg.session_idle, cfg.session_max)),
+        router,
     });
     for _ in 0..cfg.threads {
         start_worker(shared.clone());
@@ -304,9 +347,11 @@ pub fn serve<D: 'static>(site: Site<D>, cfg: Config) -> io::Result<Server> {
     }
     {
         let stop = stop.clone();
-        std::thread::Builder::new().name("phs-accept".into()).spawn(move || accept(listener, tx, stop))?;
+        let fastcgi = cfg.fastcgi;
+        let waiting = waiting.clone();
+        std::thread::Builder::new().name("phs-accept".into()).spawn(move || accept(listener, tx, stop, fastcgi, waiting))?;
     }
-    Ok(Server { addr, stop, served, replaced })
+    Ok(Server { addr, stop, served, replaced, waiting, busy })
 }
 
 /// Serves until the process ends: what a site's `main` calls.
@@ -319,9 +364,11 @@ pub fn run<D: 'static>(site: Site<D>) {
         }
     };
     let dev = cfg.dev;
+    let fastcgi = cfg.fastcgi;
     match serve(site, cfg) {
         Ok(s) => {
-            eprintln!("phs: {} at http://{}/{}", site.name, s.addr, if dev { " (dev)" } else { "" });
+            let how = if fastcgi { "fastcgi://" } else { "http://" };
+            eprintln!("phs: {} at {how}{}/{}", site.name, s.addr, if dev { " (dev)" } else { "" });
             loop {
                 std::thread::park();
             }
@@ -333,21 +380,29 @@ pub fn run<D: 'static>(site: Site<D>) {
     }
 }
 
-fn accept(listener: TcpListener, tx: SyncSender<TcpStream>, stop: Arc<AtomicBool>) {
+fn accept(listener: TcpListener, tx: SyncSender<TcpStream>, stop: Arc<AtomicBool>, fastcgi: bool, waiting: Arc<AtomicUsize>) {
     for conn in listener.incoming() {
         if stop.load(Ordering::SeqCst) {
             break;
         }
         let Ok(conn) = conn else { continue };
+        // counted before it is sent, so a thread never takes away more than was counted
+        waiting.fetch_add(1, Ordering::SeqCst);
         match tx.try_send(conn) {
             Ok(()) => {}
-            Err(TrySendError::Full(conn)) => {
+            Err(e) => {
+                waiting.fetch_sub(1, Ordering::SeqCst);
+                match e {
+            TrySendError::Full(conn) if fastcgi => drop(conn), // the web server in front answers 502
+            TrySendError::Full(conn) => {
                 // every thread busy and the queue full: say so now rather than keep them waiting
                 let _ = conn.set_write_timeout(Some(Duration::from_secs(2)));
                 let r = phai_http::Response::text(503, "503 ไม่ว่าง ลองใหม่อีกครู่ (busy, try again shortly)\n").with("Retry-After", "2");
                 let _ = (&conn).write_all(&r.to_bytes(now_unix(), false));
             }
-            Err(TrySendError::Disconnected(_)) => break,
+            TrySendError::Disconnected(_) => break,
+                }
+            }
         }
     }
 }
@@ -368,6 +423,8 @@ fn worker<D: 'static>(shared: Arc<Shared<D>>, slot: Arc<Slot>) {
                 Err(_) => return,
             }
         };
+        shared.waiting.fetch_sub(1, Ordering::SeqCst);
+        shared.busy.fetch_add(1, Ordering::SeqCst);
         if db.is_none() {
             match (shared.site.open_db)() {
                 Ok(d) => db = Some(d),
@@ -378,6 +435,7 @@ fn worker<D: 'static>(shared: Arc<Shared<D>>, slot: Arc<Slot>) {
         *slot.conn.lock().unwrap() = conn.try_clone().ok();
         slot.busy_since.store(shared.epoch.elapsed().as_millis() as u64 + 1, Ordering::SeqCst);
         handle(&shared, &conn, db.as_ref(), &slot);
+        shared.busy.fetch_sub(1, Ordering::SeqCst);
         slot.busy_since.store(0, Ordering::SeqCst);
         *slot.conn.lock().unwrap() = None;
         shared.served.fetch_add(1, Ordering::Relaxed);
@@ -391,8 +449,13 @@ fn worker<D: 'static>(shared: Arc<Shared<D>>, slot: Arc<Slot>) {
 /// takes its place (a thread cannot be stopped from outside; the stuck one ends when its page does).
 fn watch<D: 'static>(shared: Arc<Shared<D>>, stop: Arc<AtomicBool>) {
     let limit = shared.cfg.page_limit.as_millis() as u64;
+    let mut last_sweep = Instant::now();
     while !stop.load(Ordering::SeqCst) {
         std::thread::sleep(Duration::from_millis(500));
+        if last_sweep.elapsed() >= Duration::from_secs(60) {
+            shared.sessions.sweep();
+            last_sweep = Instant::now();
+        }
         let now = shared.epoch.elapsed().as_millis() as u64;
         let stuck: Vec<Arc<Slot>> = shared
             .slots
@@ -411,7 +474,7 @@ fn watch<D: 'static>(shared: Arc<Shared<D>>, stop: Arc<AtomicBool>) {
             let page = *s.page.lock().unwrap();
             eprintln!("phs: {page} ทำงานเกิน {} วินาที: ตอบ 503 และเริ่ม thread ใหม่แทน (a page ran past its limit; replaced)", limit / 1000);
             if let Some(c) = s.conn.lock().unwrap().take() {
-                if !s.started.load(Ordering::SeqCst) {
+                if !s.started.load(Ordering::SeqCst) && !shared.cfg.fastcgi {
                     let r = phai_http::Response::text(503, "503 หน้านี้ใช้เวลานานเกินไป (the page took too long)\n");
                     let _ = (&c).write_all(&r.to_bytes(now_unix(), false));
                 }
@@ -433,11 +496,10 @@ fn handle<D: 'static>(shared: &Shared<D>, conn: &TcpStream, db: Option<&D>, slot
     let _ = conn.set_read_timeout(Some(cfg.read_timeout));
     let _ = conn.set_write_timeout(Some(cfg.write_timeout));
     let _ = conn.set_nodelay(true);
+    if cfg.fastcgi {
+        return fastcgi_conn(shared, conn, db, slot);
+    }
     let mut reader = BufReader::new(conn);
-    let plain = |status: u16, th: &str| {
-        let r = phai_http::Response::text(status, &format!("{status} {th}\n"));
-        let _ = r.write_to(&mut &*conn, now_unix(), false);
-    };
     let mut http = match phai_http::read_request_head(&mut reader, &cfg.limits) {
         Ok(Some(r)) => r,
         Ok(None) => return,
@@ -456,20 +518,95 @@ fn handle<D: 'static>(shared: &Shared<D>, conn: &TcpStream, db: Option<&D>, slot
     }
     let head_only = http.method == "HEAD";
     let mut wire = HttpWire { w: BufWriter::new(conn), head_only, minor: http.minor, chunked: false, started: false, slot: Some(slot) };
+    answer(shared, http, &mut wire, db, slot);
+}
 
+/// Both halves of a connection, for FastCGI's records both ways.
+struct Duplex<'a> {
+    r: BufReader<&'a TcpStream>,
+    w: BufWriter<&'a TcpStream>,
+}
+
+impl Read for Duplex<'_> {
+    fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+        self.r.read(b)
+    }
+}
+
+impl Write for Duplex<'_> {
+    fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+        self.w.write(b)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.w.flush()
+    }
+}
+
+/// FastCGI from nginx or Apache: requests one after another on the connection while the web
+/// server keeps it (`fastcgi_keep_conn on`), each answered as a CGI response.
+fn fastcgi_conn<D: 'static>(shared: &Shared<D>, conn: &TcpStream, db: Option<&D>, slot: &Slot) {
+    use crate::fastcgi::{self, Refused};
+    let cfg = &shared.cfg;
+    let mut d = Duplex { r: BufReader::new(conn), w: BufWriter::new(conn) };
+    let mut first = true;
+    loop {
+        if !first {
+            slot.started.store(false, Ordering::SeqCst);
+            slot.busy_since.store(shared.epoch.elapsed().as_millis() as u64 + 1, Ordering::SeqCst);
+        }
+        first = false;
+        match fastcgi::read_request(&mut d, cfg.limits.body, cfg.limits.header_bytes * 4) {
+            Ok(None) => return,
+            Ok(Some(inc)) => {
+                let head_only = inc.request.method == "HEAD";
+                let keep = inc.keep;
+                let whole = {
+                    let mut wire = fastcgi::FcgiWire::new(&mut d.w, inc.id, head_only);
+                    answer(shared, inc.request, &mut wire, db, slot)
+                };
+                if d.w.flush().is_err() || !whole || !keep {
+                    return;
+                }
+                shared.served.fetch_add(1, Ordering::Relaxed);
+            }
+            Err(Refused::Gone(_)) => return,
+            Err(Refused::TooLarge(id, _)) => {
+                // the rest of the body is still on the way: answer, then end the connection
+                let mut wire = fastcgi::FcgiWire::new(&mut d.w, id, false);
+                let _ = send_reply(&mut wire, text_reply(413, "ส่งมาใหญ่เกินไป (too large)"), &cfg.root);
+                let _ = d.w.flush();
+                return;
+            }
+            Err(Refused::Role(id, status)) => {
+                let _ = fastcgi::end_request(&mut d.w, id, 0, status);
+                return;
+            }
+        }
+    }
+}
+
+fn text_reply(status: u16, th: &str) -> Reply {
+    let mut r = Reply::text(format!("{status} {th}\n"));
+    r.status = status;
+    r
+}
+
+/// Answers one request on any wire. `false` when the answer was cut short (the connection must
+/// end, so the other side does not take a half page for a whole one).
+fn answer<D: 'static>(shared: &Shared<D>, http: phai_http::Request, wire: &mut dyn Wire, db: Option<&D>, slot: &Slot) -> bool {
+    let cfg = &shared.cfg;
+    let plain = |wire: &mut dyn Wire, status: u16, th: &str| send_reply(wire, text_reply(status, th), &cfg.root).is_ok();
     if !matches!(http.method.as_str(), "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS") {
-        return plain(501, "ไม่รู้จักคำสั่งนี้ (method not implemented)");
+        return plain(wire, 501, "ไม่รู้จักคำสั่งนี้ (method not implemented)");
     }
     if cfg.dev && http.path == "/__phs/id" {
-        let _ = send_reply(&mut wire, Reply::text(shared.build_id.clone()).with("Cache-Control", "no-store"), &cfg.root);
-        return;
+        return send_reply(wire, Reply::text(shared.build_id.clone()).with("Cache-Control", "no-store"), &cfg.root).is_ok();
     }
     if cfg.dev && http.path == "/__phs/dev.js" {
-        let _ = send_reply(&mut wire, Reply::text(DEV_JS).with("Content-Type", "text/javascript; charset=utf-8").with("Cache-Control", "no-store"), &cfg.root);
-        return;
+        return send_reply(wire, Reply::text(DEV_JS).with("Content-Type", "text/javascript; charset=utf-8").with("Cache-Control", "no-store"), &cfg.root).is_ok();
     }
     let Some(path) = route::decode_path(&http.path) else {
-        return plain(400, "ที่อยู่นี้ใช้ไม่ได้ (bad path)");
+        return plain(wire, 400, "ที่อยู่นี้ใช้ไม่ได้ (bad path)");
     };
     // one URL for each page: `/shop/` and `//shop` go to `/shop`
     let as_sent = String::from_utf8_lossy(&phai_http::url::percent_decode(http.path.as_bytes())).into_owned();
@@ -479,8 +616,7 @@ fn handle<D: 'static>(shared: &Shared<D>, conn: &TcpStream, db: Option<&D>, slot
             to.push('?');
             to.push_str(&http.query);
         }
-        let _ = send_reply(&mut wire, Reply::status(308).with("Location", &to), &cfg.root);
-        return;
+        return send_reply(wire, Reply::status(308).with("Location", &to), &cfg.root).is_ok();
     }
     if matches!(http.method.as_str(), "GET" | "HEAD") {
         if let Some(file) = crate::files::public_file(&cfg.root.join("public"), &path) {
@@ -488,36 +624,50 @@ fn handle<D: 'static>(shared: &Shared<D>, conn: &TcpStream, db: Option<&D>, slot
             if cfg.dev {
                 r = r.with("Cache-Control", "no-cache");
             }
-            let _ = send_reply(&mut wire, r, &cfg.root);
-            return;
+            return send_reply(wire, r, &cfg.root).is_ok();
         }
     }
-    let Some((i, params)) = route::find(shared.site.routes, &path) else {
-        let _ = send_reply(&mut wire, not_found_page(), &cfg.root);
-        return;
+    let Some((i, params)) = shared.router.find(&path) else {
+        return send_reply(wire, not_found_page(), &cfg.root).is_ok();
     };
     let file = shared.site.routes[i].file;
     *slot.page.lock().unwrap() = file;
     let Some(db) = db else {
-        return plain(503, "ฐานข้อมูลยังเปิดไม่ได้ (the database cannot be opened)");
+        return plain(wire, 503, "ฐานข้อมูลยังเปิดไม่ได้ (the database cannot be opened)");
     };
+    let changes = matches!(http.method.as_str(), "POST" | "PUT" | "PATCH" | "DELETE");
     let mut req = Request::new(http, path, cfg.dev);
     req.params = params;
+    req.sessions = Some(shared.sessions.clone());
+    if changes && !shared.site.routes[i].open {
+        if let Err(why) = crate::secure::check_csrf(&req.http, &req.form) {
+            eprintln!("phs: {file} {}: 403 {}", req.path(), why.en());
+            let body = format!(
+                "<!DOCTYPE html><meta charset=\"utf-8\"><title>403</title><h1>403 {}</h1><p>{}</p>",
+                crate::esc::text(why.th()),
+                crate::esc::text(why.en())
+            );
+            let mut r = Reply::html(body);
+            r.status = 403;
+            r.fields.extend(req.set.borrow().clone());
+            return send_reply(wire, r, &cfg.root).is_ok();
+        }
+    }
     let result = catch_unwind(AssertUnwindSafe(|| {
-        let mut ans = Answer::new(&mut wire, cfg.dev, &cfg.root);
+        let mut ans = Answer::for_request(&mut *wire, cfg.dev, &cfg.root, &req);
         (shared.site.call)(i, &mut req, db, &mut ans)
     }));
     let failure = match result {
-        Ok(Ok(())) => return,
+        Ok(Ok(())) => return true,
         Ok(Err(e)) => {
             if e.is::<NotFound>() {
-                if !wire.started {
-                    let _ = send_reply(&mut wire, not_found_page(), &cfg.root);
+                if !wire.started() {
+                    return send_reply(wire, not_found_page(), &cfg.root).is_ok();
                 }
-                return;
+                return false;
             }
-            if e.downcast_ref::<io::Error>().is_some() && wire.started {
-                return; // the other side went away while the page was sent
+            if e.downcast_ref::<io::Error>().is_some() && wire.started() {
+                return false; // the other side went away while the page was sent
             }
             format!("{e}")
         }
@@ -527,17 +677,19 @@ fn handle<D: 'static>(shared: &Shared<D>, conn: &TcpStream, db: Option<&D>, slot
         }
     };
     eprintln!("phs: {file} {}: {failure}", req.path());
-    if !wire.started {
-        let body = if cfg.dev {
-            format!("<!DOCTYPE html><meta charset=\"utf-8\"><title>500</title><h1>500 หน้านี้ผิดพลาด</h1><p>{}</p><pre>{}</pre>", crate::esc::text(file), crate::esc::text(&failure))
-        } else {
-            "<!DOCTYPE html><meta charset=\"utf-8\"><title>500</title><h1>500 ขออภัย หน้านี้ผิดพลาด</h1><p>Sorry, this page failed.</p>".to_string()
-        };
-        let mut r = Reply::html(body);
-        r.status = 500;
-        let _ = send_reply(&mut wire, r, &cfg.root);
+    if wire.started() {
+        // the head went out: the connection ends with the page cut short, which the browser
+        // (or the web server in front) shows as an error, never as a whole page
+        return false;
     }
-    // started: the connection closes with the page cut short, which the browser shows as an error
+    let body = if cfg.dev {
+        format!("<!DOCTYPE html><meta charset=\"utf-8\"><title>500</title><h1>500 หน้านี้ผิดพลาด</h1><p>{}</p><pre>{}</pre>", crate::esc::text(file), crate::esc::text(&failure))
+    } else {
+        "<!DOCTYPE html><meta charset=\"utf-8\"><title>500</title><h1>500 ขออภัย หน้านี้ผิดพลาด</h1><p>Sorry, this page failed.</p>".to_string()
+    };
+    let mut r = Reply::html(body);
+    r.status = 500;
+    send_reply(wire, r, &cfg.root).is_ok()
 }
 
 fn not_found_page() -> Reply {

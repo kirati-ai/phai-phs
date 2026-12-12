@@ -6,14 +6,18 @@ use std::time::{Duration, Instant};
 use phs::{Answer, Config, Reply, Request, Result, Route, Seg, Site};
 
 static ROUTES: &[Route] = &[
-    Route { segs: &[], file: "pages/index.phs" },
-    Route { segs: &[Seg::Lit("big")], file: "pages/big.phs" },
-    Route { segs: &[Seg::Lit("panic")], file: "pages/panic.phs" },
-    Route { segs: &[Seg::Lit("slow")], file: "pages/slow.phs" },
-    Route { segs: &[Seg::Lit("missing")], file: "pages/missing.phs" },
-    Route { segs: &[Seg::Lit("p"), Seg::Param("id")], file: "pages/p/[id].phs" },
-    Route { segs: &[Seg::Lit("buy")], file: "pages/buy.phs" },
-    Route { segs: &[Seg::Lit("panic-late")], file: "pages/panic-late.phs" },
+    Route { segs: &[], file: "pages/index.phs", open: false },
+    Route { segs: &[Seg::Lit("big")], file: "pages/big.phs", open: false },
+    Route { segs: &[Seg::Lit("panic")], file: "pages/panic.phs", open: false },
+    Route { segs: &[Seg::Lit("slow")], file: "pages/slow.phs", open: false },
+    Route { segs: &[Seg::Lit("missing")], file: "pages/missing.phs", open: false },
+    Route { segs: &[Seg::Lit("p"), Seg::Param("id")], file: "pages/p/[id].phs", open: false },
+    Route { segs: &[Seg::Lit("buy")], file: "pages/buy.phs", open: false },
+    Route { segs: &[Seg::Lit("panic-late")], file: "pages/panic-late.phs", open: false },
+    Route { segs: &[Seg::Lit("login")], file: "pages/login.phs", open: false },
+    Route { segs: &[Seg::Lit("me")], file: "pages/me.phs", open: false },
+    Route { segs: &[Seg::Lit("logout")], file: "pages/logout.phs", open: false },
+    Route { segs: &[Seg::Lit("hook")], file: "pages/api/hook.rs", open: true },
 ];
 
 phs::form! {
@@ -62,6 +66,23 @@ fn call(i: usize, req: &mut Request, _db: &(), ans: &mut Answer) -> Result<()> {
             }
             panic!("after the head went out")
         }),
+        8 => match req.method() {
+            "POST" => {
+                req.set_session("user", req.form("name").unwrap_or(""));
+                req.renew_session();
+                ans.reply(Reply::redirect("/me"))
+            }
+            _ => ans.page(200, |out| out.text(&format!("<form method=post>{}</form>", req.csrf_field()))),
+        },
+        9 => {
+            let who = req.session("user").unwrap_or_else(|| "-".into());
+            ans.page(200, |out| out.value(&who))
+        }
+        10 => {
+            req.end_session();
+            ans.reply(Reply::redirect("/me"))
+        }
+        11 => ans.reply(Reply::text("hook ok")),
         _ => Err(phs::not_found()),
     }
 }
@@ -159,9 +180,16 @@ fn a_full_queue_answers_503_at_once() {
     let a1 = a.clone();
     let a2 = a.clone();
     let busy = std::thread::spawn(move || phai_http::get(&a1, "/slow?ms=1500").map(|r| r.status));
-    std::thread::sleep(Duration::from_millis(200));
+    let until = |what: &dyn Fn() -> bool| {
+        let t = Instant::now();
+        while !what() {
+            assert!(t.elapsed() < Duration::from_secs(20), "the server never got there");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    until(&|| s.busy.load(std::sync::atomic::Ordering::SeqCst) == 1);
     let queued = std::thread::spawn(move || phai_http::get(&a2, "/slow?ms=10").map(|r| r.status));
-    std::thread::sleep(Duration::from_millis(200));
+    until(&|| s.waiting.load(std::sync::atomic::Ordering::SeqCst) == 1);
     let t = Instant::now();
     let r = phai_http::get(&a, "/").unwrap();
     assert_eq!(r.status, 503);
@@ -174,10 +202,12 @@ fn a_full_queue_answers_503_at_once() {
 #[test]
 fn forms_come_back_with_their_errors() {
     let (s, a) = start(Config::default());
-    let form = [("Content-Type", "application/x-www-form-urlencoded")];
-    let r = phai_http::send(&a, "POST", "/buy", &form, b"qty=%E0%B9%95").unwrap();
+    let t = phs::secure::token();
+    let ck = format!("phs_csrf={t}");
+    let form = [("Content-Type", "application/x-www-form-urlencoded"), ("Cookie", ck.as_str())];
+    let r = phai_http::send(&a, "POST", "/buy", &form, format!("qty=%E0%B9%95&_csrf={t}").as_bytes()).unwrap();
     assert_eq!((r.status, r.header("location")), (303, Some("/p/5")));
-    let r = phai_http::send(&a, "POST", "/buy", &form, b"qty=abc").unwrap();
+    let r = phai_http::send(&a, "POST", "/buy", &form, format!("_csrf={t}&qty=abc").as_bytes()).unwrap();
     assert_eq!(r.status, 422);
     assert_eq!(String::from_utf8(r.body).unwrap(), "ต้องเป็นจำนวนเต็มไม่ติดลบ");
     s.stop();
@@ -203,5 +233,134 @@ fn many_requests_one_after_another_keep_nothing() {
     let n = s.served.load(std::sync::atomic::Ordering::SeqCst);
     assert!(n >= 2000, "{n}");
     eprintln!("2000 requests from 8 askers in {:?} ({:.0}/s)", t.elapsed(), 2000.0 / t.elapsed().as_secs_f64());
+    s.stop();
+}
+
+/// FastCGI as nginx speaks it (`fastcgi_keep_conn on`): several requests on one connection,
+/// a form, a page past 64 KiB in many records, a 404, a failing page, and a body over the limit.
+#[test]
+fn fastcgi_behind_a_web_server() {
+    use phs::fastcgi::{read_response, request_bytes};
+    use std::io::{BufReader, Write};
+    let (server, addr) = start(Config { fastcgi: true, ..Config::default() });
+    let conn = std::net::TcpStream::connect(&addr).unwrap();
+    conn.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let mut r = BufReader::new(conn.try_clone().unwrap());
+    let mut w = conn;
+    let params = |method: &'static str, uri: &'static str| -> Vec<(&'static str, &'static str)> {
+        vec![("REQUEST_METHOD", method), ("REQUEST_URI", uri), ("SERVER_PROTOCOL", "HTTP/1.1"), ("HTTP_HOST", "shop.example")]
+    };
+
+    w.write_all(&request_bytes(1, true, &params("GET", "/"), b"")).unwrap();
+    let (status, fields, body) = read_response(&mut r, 1).unwrap();
+    assert_eq!(status, 200);
+    assert!(fields.iter().any(|(n, v)| n == "Content-Type" && v.starts_with("text/html")));
+    assert_eq!(String::from_utf8(body).unwrap(), "<p>ไผ่ &amp; &lt;b&gt;</p>");
+
+    w.write_all(&request_bytes(2, true, &params("GET", "/big"), b"")).unwrap();
+    let (status, _, body) = read_response(&mut r, 2).unwrap();
+    assert_eq!(status, 200);
+    assert!(body.len() > 200_000 && body.ends_with(b"<tr><td>9999</td></tr>\n"));
+
+    let t = phs::secure::token();
+    let cookie: &'static str = Box::leak(format!("phs_csrf={t}").into_boxed_str());
+    let body = format!("qty=7&_csrf={t}");
+    let mut p = params("POST", "/buy");
+    p.push(("CONTENT_TYPE", "application/x-www-form-urlencoded"));
+    p.push(("HTTP_COOKIE", cookie));
+    w.write_all(&request_bytes(3, true, &p, body.as_bytes())).unwrap();
+    let (status, fields, _) = read_response(&mut r, 3).unwrap();
+    assert_eq!(status, 303);
+    assert!(fields.iter().any(|(n, v)| n == "Location" && v == "/p/7"));
+
+    w.write_all(&request_bytes(4, true, &params("GET", "/missing"), b"")).unwrap();
+    assert_eq!(read_response(&mut r, 4).unwrap().0, 404);
+    w.write_all(&request_bytes(5, true, &params("GET", "/panic"), b"")).unwrap();
+    assert_eq!(read_response(&mut r, 5).unwrap().0, 500);
+    // HEAD: the head, no body
+    w.write_all(&request_bytes(6, true, &params("HEAD", "/"), b"")).unwrap();
+    let (status, _, body) = read_response(&mut r, 6).unwrap();
+    assert_eq!((status, body.len()), (200, 0));
+
+    // a body past the limit: 413, then the connection ends
+    let big = vec![b'a'; phai_http::Limits::default().body + 1];
+    let mut p = params("POST", "/buy");
+    p.push(("CONTENT_TYPE", "application/x-www-form-urlencoded"));
+    let _ = w.write_all(&request_bytes(7, true, &p, &big));
+    assert_eq!(read_response(&mut r, 7).unwrap().0, 413);
+
+    // without keep_conn the server ends the connection after the answer
+    let conn = std::net::TcpStream::connect(&addr).unwrap();
+    conn.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    (&conn).write_all(&request_bytes(1, false, &params("GET", "/p/ไผ่"), b"")).unwrap();
+    let mut r = BufReader::new(&conn);
+    let (status, _, body) = read_response(&mut r, 1).unwrap();
+    assert_eq!((status, body.as_slice()), (200, "ไผ่".as_bytes()));
+    let mut rest = Vec::new();
+    assert_eq!(std::io::Read::read_to_end(&mut r, &mut rest).unwrap(), 0);
+    server.stop();
+}
+
+/// CSRF as a browser meets it: the token comes with the form's page, a post without it or
+/// from another site is refused, a route open to others takes posts without it.
+#[test]
+fn csrf_and_sessions() {
+    let (s, a) = start(Config::default());
+    let page = phai_http::get(&a, "/login").unwrap();
+    assert_eq!(page.status, 200);
+    let set = page.header("set-cookie").unwrap().to_string();
+    assert!(set.starts_with("phs_csrf=") && set.contains("HttpOnly") && set.contains("SameSite=Lax"), "{set}");
+    let token = set["phs_csrf=".len()..set.find(';').unwrap()].to_string();
+    let html = String::from_utf8(page.body).unwrap();
+    assert!(html.contains(&format!("name=\"_csrf\" value=\"{token}\"")), "{html}");
+
+    let ck = format!("phs_csrf={token}");
+    let form = |extra: &[(&'static str, &'static str)], ck: &str| -> Vec<(String, String)> {
+        let mut h = vec![("Content-Type".to_string(), "application/x-www-form-urlencoded".to_string()), ("Cookie".to_string(), ck.to_string())];
+        h.extend(extra.iter().map(|(a, b)| (a.to_string(), b.to_string())));
+        h
+    };
+    let send = |path: &str, headers: &[(String, String)], body: &str| {
+        let h: Vec<(&str, &str)> = headers.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        phai_http::send(&a, "POST", path, &h, body.as_bytes()).unwrap()
+    };
+    // refused: no token, a wrong token, another site, another origin; the page did not run
+    for (headers, body) in [
+        (form(&[], &ck), "name=x".to_string()),
+        (form(&[], &ck), format!("name=x&_csrf={}", phs::secure::token())),
+        (form(&[], "phs_csrf=nope"), "name=x&_csrf=nope".to_string()),
+        (form(&[("Sec-Fetch-Site", "cross-site")], &ck), format!("name=x&_csrf={token}")),
+        (form(&[("Origin", "https://evil.example")], &ck), format!("name=x&_csrf={token}")),
+    ] {
+        let r = send("/login", &headers, &body);
+        assert_eq!(r.status, 403, "{headers:?} {body}");
+        assert!(String::from_utf8(r.body).unwrap().contains("403"));
+    }
+    // a route open to others
+    assert_eq!(send("/hook", &form(&[], ""), "x=1").status, 200);
+
+    // log in: a session starts, its id is new after login, the page sees who
+    let r = send("/login", &form(&[("Origin", "http://phs.test")], &ck), &format!("name=%E0%B8%A3%E0%B8%B8%E0%B9%88%E0%B8%87&_csrf={token}"));
+    assert_eq!(r.status, 403, "Origin is checked against Host");
+    let host = format!("http://{a}");
+    let origin: &'static str = Box::leak(host.into_boxed_str());
+    let r = send("/login", &form(&[("Origin", origin)], &ck), &format!("name=%E0%B8%A3%E0%B8%B8%E0%B9%88%E0%B8%87&_csrf={token}"));
+    assert_eq!(r.status, 303);
+    let sess: Vec<&str> = r.headers.iter().filter(|(n, v)| n.eq_ignore_ascii_case("set-cookie") && v.starts_with("phs_session=")).map(|(_, v)| v.as_str()).collect();
+    assert_eq!(sess.len(), 1, "one session cookie, the renewed one: {:?}", r.headers);
+    assert!(sess[0].contains("HttpOnly"));
+    let sid = &sess[0]["phs_session=".len()..sess[0].find(';').unwrap()];
+    let both = format!("{ck}; phs_session={sid}");
+    let me = phai_http::send(&a, "GET", "/me", &[("Cookie", both.as_str())], b"").unwrap();
+    assert_eq!(String::from_utf8(me.body).unwrap(), "รุ่ง");
+    // someone else's guess, or no session: nobody
+    let me = phai_http::send(&a, "GET", "/me", &[("Cookie", &format!("phs_session={}", phs::secure::token()))], b"").unwrap();
+    assert_eq!(String::from_utf8(me.body).unwrap(), "-");
+    // log out: the session is gone on the server, not only in the browser
+    let r = send("/logout", &form(&[], &both), &format!("_csrf={token}"));
+    assert_eq!(r.status, 303);
+    assert!(r.headers.iter().any(|(n, v)| n.eq_ignore_ascii_case("set-cookie") && v.starts_with("phs_session=;") && v.contains("Max-Age=0")));
+    let me = phai_http::send(&a, "GET", "/me", &[("Cookie", both.as_str())], b"").unwrap();
+    assert_eq!(String::from_utf8(me.body).unwrap(), "-");
     s.stop();
 }
