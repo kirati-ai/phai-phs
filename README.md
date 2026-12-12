@@ -129,7 +129,9 @@ phs serve               รันหลายเว็บบนเซิร์�
 phs bench URL           วัดความเร็วด้วยตัวเอง
 ```
 
-คู่มือเริ่มต้น: [docs/start.md](docs/start.md) · สเปกของภาษา: [docs/phs.md](docs/phs.md) · ตัวอย่าง: [examples/raan-phai](examples/raan-phai)
+**คู่มือภาษาไผ่** (หน้าตาแบบคู่มือของสตูดิโอไผ่ และเป็นเว็บภาษาไผ่เอง): `cd manual && phs dev` แล้วเปิด http://127.0.0.1:8080 · ต้นฉบับใน [manual/](manual)
+
+คู่มือเริ่มต้นแบบสั้น: [docs/start.md](docs/start.md) · สเปกของภาษา: [docs/phs.md](docs/phs.md) · ตัวอย่าง: [examples/raan-phai](examples/raan-phai)
 
 ## สถานะ (2026-12-12)
 

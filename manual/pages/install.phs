@@ -1,0 +1,63 @@
+<?phs layout "main" ?>
+<?phs let title = "ติดตั้ง"; ?>
+<h1>ติดตั้ง</h1>
+<p class="lead">เครื่องที่เขียนเว็บต้องมี Rust ส่วนเซิร์ฟเวอร์ไม่ต้องมีอะไรนอกจาก <code>phs</code> กับไฟล์ของเว็บ</p>
+
+<table>
+  <tr><th>เครื่อง</th><th>ต้องมี</th><th>เพราะอะไร</th></tr>
+  <tr><td><b>เครื่องที่เขียน</b> (Windows, Linux, macOS)</td><td>Rust และ <code>phs</code></td><td><code>phs dev</code> และ <code>phs build</code> แปลงหน้าเป็น Rust แล้วเรียก compiler ของ Rust</td></tr>
+  <tr><td><b>เซิร์ฟเวอร์</b> (Linux)</td><td><code>phs</code> ไฟล์เดียว</td><td>ขึ้นไปแค่เว็บที่ build แล้ว (<code>.phsa</code>) ไม่มี Rust ไม่มีตัวแปลภาษา</td></tr>
+</table>
+<p>ตรงนี้กลับกับ PHP: PHP ต้องติดตั้งบนเซิร์ฟเวอร์ ภาษาไผ่ติดตั้งครั้งเดียวบนเครื่องที่เขียน แล้วเซิร์ฟเวอร์สะอาด</p>
+
+<h2>1. ติดตั้ง Rust บนเครื่องที่เขียน</h2>
+<p>ดาวน์โหลดตัวติดตั้งจาก <a href="https://rustup.rs">rustup.rs</a> (เว็บทางการของ Rust) แล้วทำตามที่มันบอก</p>
+<table>
+  <tr><th>OS</th><th>ที่ต้องรู้</th></tr>
+  <tr><td>Windows</td><td>รัน <code>rustup-init.exe</code> ถ้ามันบอกว่ายังไม่มี Visual Studio Build Tools (C++) ให้ยอมติดตั้งตามที่เสนอ</td></tr>
+  <tr><td>Linux</td><td>ต้องมีตัว link ของ C ก่อน เช่น Debian/Ubuntu <code>sudo apt install build-essential</code>, Alpine <code>apk add build-base</code></td></tr>
+  <tr><td>macOS</td><td><code>xcode-select --install</code> ก่อน แล้วจึงติดตั้ง Rust</td></tr>
+</table>
+<p>เสร็จแล้วเปิดหน้าต่างคำสั่งใหม่ พิมพ์ <code>cargo --version</code> ต้องเห็นเลขรุ่น</p>
+
+<h2>2. ติดตั้ง <code>phs</code></h2>
+<div class="warn">รุ่นทดลองนี้ยังไม่มีตัวติดตั้งสำเร็จรูป ต้อง build <code>phs</code> จากต้นฉบับ ตัวติดตั้งไฟล์เดียวสำหรับเครื่องที่เขียนอยู่ในแผนถัดไป</div>
+<p>วางต้นฉบับสามชุดนี้ไว้ข้างกันในโฟลเดอร์เดียว (เพราะ <code>phs</code> ใช้ชิ้นส่วนของ phai-os และร้านที่ใช้ฐานข้อมูลใช้ phai-sql):</p>
+<pre><code>งานของฉัน/
+├── phai-phs/     ← ภาษาไผ่
+├── phai-os/      ← ชิ้นส่วนที่ phs ใช้ (HTTP, การเข้ารหัส, กำแพง)
+└── phai-sql/     ← ฐานข้อมูลไผ่ (เมื่อเว็บใช้ฐานข้อมูล)</code></pre>
+<p>แล้ว build:</p>
+<pre><code>cd phai-phs
+cargo build --release -p phs-cli</code></pre>
+<p>ได้ <code>target/release/phs</code> (บน Windows คือ <code>phs.exe</code>) ใส่โฟลเดอร์นี้ไว้ใน PATH หรือคัดลอกไฟล์ไปไว้ในที่ที่อยู่ใน PATH แล้วลอง <code>phs --version</code></p>
+<div class="note">เว็บที่ <code>phs new</code> สร้าง ชี้กลับมาที่ต้นฉบับ <code>phai-phs</code> ที่ใช้ build <code>phs</code> อย่าย้ายโฟลเดอร์ต้นฉบับหลัง build ถ้าย้าย ให้ build <code>phs</code> ใหม่</div>
+
+<h2>3. ทำให้เครื่องที่เขียน build ให้ Linux ได้</h2>
+<p>เซิร์ฟเวอร์ส่วนใหญ่เป็น Linux ถ้าคุณเขียนบน Windows หรือ macOS ให้เพิ่มเป้าหมายนี้ครั้งเดียว:</p>
+<pre><code>rustup target add x86_64-unknown-linux-musl</code></pre>
+<p>แบบ musl ได้โปรแกรมที่ไม่พึ่งไลบรารีของเครื่อง จึงรันได้บน Linux ทุกค่าย (Debian, Ubuntu, RHEL, Alpine, Phai Server)</p>
+
+<h2>4. ติดตั้งบนเซิร์ฟเวอร์ Linux</h2>
+<p>build <code>phs</code> ให้ Linux บนเครื่องที่เขียน แล้วคัดลอกไปพร้อมโฟลเดอร์ <code>packaging/</code>:</p>
+<pre><code>cargo build --release -p phs-cli --target x86_64-unknown-linux-musl
+# คัดลอก target/x86_64-unknown-linux-musl/release/phs ไปไว้ใน packaging/ บนเซิร์ฟเวอร์</code></pre>
+<p>บนเซิร์ฟเวอร์ (ด้วย root):</p>
+<pre><code>sh install.sh</code></pre>
+<p><code>install.sh</code> ใส่ <code>phs</code> ใน <code>/usr/bin</code> สร้างผู้ใช้ <code>phs</code> สร้างโฟลเดอร์ <code>/etc/phs</code>, <code>/var/lib/phs</code>, <code>/var/log/phs</code>
+และตั้งบริการให้ (systemd หรือ OpenRC แล้วแต่เครื่องมี) รันซ้ำเมื่อไรก็ได้: มันอัปเดต <code>phs</code> และเก็บค่าที่ตั้งไว้</p>
+
+<h2>5. เอาเว็บขึ้น</h2>
+<p>บนเครื่องที่เขียน สร้างกุญแจลงนามครั้งเดียว แล้วห่อเว็บ:</p>
+<pre><code>phs key new ร้าน                 # ได้ ร้าน.key (เก็บไว้เอง ห้ามหลุด) และ ร้าน.pub
+phs pack --target x86_64-unknown-linux-musl --sign ร้าน.key</code></pre>
+<p>ได้ไฟล์ <code>target/ชื่อเว็บ.phsa</code> ไฟล์เดียว (ชื่อตาม <code>name</code> ใน <code>Cargo.toml</code> ตัวอย่างนี้คือ <code>shop.phsa</code>) ข้างในมีโปรแกรมของเว็บและ <code>public/</code></p>
+<p>บนเซิร์ฟเวอร์:</p>
+<pre><code><?= SERVER ?></code></pre>
+<p><code>phs serve</code> เห็นไฟล์แล้วตรวจลายเซ็นและเริ่มเว็บให้เอง เมื่อมีรุ่นใหม่ คัดลอก <code>.phsa</code> ทับได้เลย
+รุ่นใหม่ถูกลองก่อน ใช้ได้จึงสลับ คนที่เปิดเว็บอยู่ไม่หลุด</p>
+<div class="note">ใน <code>/etc/phs/keys/</code> มีกุญแจเมื่อไร เซิร์ฟเวอร์รับเฉพาะ <code>.phsa</code> ที่กุญแจเหล่านั้นลงนาม ไฟล์ที่ถูกแก้แม้ไบต์เดียวไม่ขึ้น</div>
+<p>หน้า nginx หรือ Apache: ใช้ตัวอย่าง <code>packaging/nginx-phs.conf</code> และ <code>packaging/apache-phs.conf</code> (ภาษาไผ่ตอบแบบ FastCGI เหมือน php-fpm)
+หรือให้ภาษาไผ่ตอบเองโดยตั้ง <code>listen = "0.0.0.0:80"</code> และ <code>fastcgi = false</code></p>
+
+<div class="try">ยังไม่มีเซิร์ฟเวอร์ก็ลองได้: บนเครื่องที่เขียน <code>phs build --release</code> แล้วรัน <code>target/release/ชื่อเว็บ --listen 127.0.0.1:9000</code> นี่คือโปรแกรมตัวเดียวกับที่ขึ้นเซิร์ฟเวอร์</div>

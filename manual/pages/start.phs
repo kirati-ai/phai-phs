@@ -1,0 +1,59 @@
+<?phs layout "main" ?>
+<?phs let title = "ภาษาไผ่คืออะไร"; ?>
+<h1>ภาษาไผ่คืออะไร</h1>
+<p class="lead">ภาษาสำหรับทำเว็บฝั่งเซิร์ฟเวอร์ เขียนง่ายแบบหน้าเว็บ แต่ทำงานเป็นโปรแกรม Rust</p>
+
+<h2>หนึ่งไฟล์คือหนึ่งหน้า</h2>
+<p>ถ้าคุณเคยทำเว็บด้วย PHP จะคุ้นทันที: ไฟล์ <code>pages/shop.phs</code> คือหน้า <code>/shop</code> ข้างในเป็น HTML ธรรมดา
+ตรงไหนอยากแสดงค่าก็ใส่ <code>&lt;?= ค่า ?&gt;</code> แก้ไฟล์แล้วบันทึก เบราว์เซอร์รีเฟรชให้เอง</p>
+<p>ต่างจาก PHP ตรงที่ก่อนขึ้นเว็บ ทุกหน้าถูกแปลงเป็นโค้ด Rust แล้ว <b>compile</b> เป็นโปรแกรมเดียว จึงได้สามอย่าง:</p>
+<table>
+  <tr><th>ได้อะไร</th><th>เพราะอะไร</th></tr>
+  <tr><td><b>ผิดตรงไหน รู้ตั้งแต่ build</b></td><td>พิมพ์ชื่อตัวแปรผิด ลืมกรณีไม่มีข้อมูล ส่งชนิดผิด compiler ไม่ยอมสร้างโปรแกรม และบอกไฟล์กับบรรทัดใน <code>.phs</code> ที่คุณเขียน คนใช้เว็บจึงไม่เจอหน้าขาวกลางคัน</td></tr>
+  <tr><td><b>เร็ว</b></td><td>ไม่มีการแปลภาษาตอนมีคนเปิดหน้า ร้านตัวอย่างตอบได้ 1.5 ถึง 2.2 เท่าของหน้าเดียวกันบน Apache + PHP 8.4 (วิธีวัดอยู่ใน <code>docs/bench.md</code>)</td></tr>
+  <tr><td><b>ปลอดภัยโดยไม่ต้องจำ</b></td><td>ทุกค่าถูก escape ตามที่ที่มันอยู่ ทุกฟอร์มมีตัวกัน CSRF และบน Linux แต่ละเว็บอยู่ในกำแพงของตัวเอง</td></tr>
+</table>
+
+<h2>ไฟล์ของเว็บหนึ่งเว็บ</h2>
+<pre><code>ร้านของฉัน/
+├── Cargo.toml            ← ชื่อเว็บ และไลบรารีที่ใช้
+├── pages/                ← ที่อยู่ของไฟล์ คือที่อยู่ของหน้า
+│   ├── index.phs         ← /
+│   ├── index.rs          ← งานคิดของหน้า / (ดึงข้อมูล รับฟอร์ม)
+│   └── product/
+│       ├── [id].phs      ← /product/42  (req.param("id") ได้ "42")
+│       └── [id].rs
+├── layouts/main.phs      ← โครงที่ทุกหน้าใช้ร่วมกัน
+├── parts/                ← ชิ้นส่วนที่ใช้ซ้ำ (การ์ดสินค้า ฯลฯ)
+├── public/               ← css รูป ไฟล์ที่ส่งตรง
+└── src/site.rs           ← ฟังก์ชันและข้อมูลที่ทุกหน้าเห็น</code></pre>
+<p>ไฟล์ที่ลงท้าย <code>_page.rs</code> และ <code>src/phs_site.rs</code> phs เขียนให้ตอน build อย่าแก้เอง (เหมือน <code>_ui.rs</code> ของฟอร์มในสตูดิโอไผ่)</p>
+
+<h2>แท็กทั้งหมด</h2>
+<table>
+  <tr><th>แท็ก</th><th>ทำอะไร</th></tr>
+  <tr><td><code>&lt;?= ค่า ?&gt;</code></td><td>แสดงค่า escape ให้เสมอตามที่ที่มันอยู่ (ข้อความ, attribute, URL, ใน <code>&lt;script&gt;</code>)</td></tr>
+  <tr><td><code>&lt;?phs ... ?&gt;</code></td><td><code>if</code>, <code>for</code>, <code>match</code>, <code>let</code> เขียนแบบ Rust มีปีกกาเปิดปิด</td></tr>
+  <tr><td><code>&lt;?part "card" p ?&gt;</code></td><td>ใส่ชิ้นส่วน <code>parts/card.phs</code></td></tr>
+  <tr><td><code>&lt;?raw html ?&gt;</code></td><td>HTML ที่เชื่อได้ (ค่าชนิด <code>Html</code> เท่านั้น)</td></tr>
+  <tr><td><code>&lt;?# ... ?&gt;</code></td><td>หมายเหตุ ไม่ส่งไปถึงเบราว์เซอร์</td></tr>
+  <tr><td><code>&lt;?debug ค่า ?&gt;</code></td><td>แสดงค่าเฉพาะตอน <code>phs dev</code></td></tr>
+  <tr><td><code>&lt;?slot ?&gt;</code></td><td>ใน layout เท่านั้น: ที่ที่เนื้อหาของหน้าลง</td></tr>
+</table>
+<div class="note">ในหน้า <code>.phs</code> เขียน <code>fn</code>, <code>mut</code>, <code>loop</code> หรือเรียกฐานข้อมูลไม่ได้ ตั้งใจให้เป็นแบบนี้: หน้าแค่แสดงค่า งานคิดอยู่ใน <code>.rs</code>
+หน้าจึงอ่านง่าย และไม่มีทางเผลอยิง SQL ทีละแถวในลูป</div>
+
+<h2>เครื่องมือ <code>phs</code></h2>
+<table>
+  <tr><th>คำสั่ง</th><th>ทำอะไร</th></tr>
+  <tr><td><code>phs new ชื่อ</code></td><td>สร้างเว็บใหม่</td></tr>
+  <tr><td><code>phs dev</code></td><td>รันที่ http://127.0.0.1:8080 แก้ไฟล์แล้ว build และรีเฟรชให้เอง</td></tr>
+  <tr><td><code>phs check</code></td><td>ตรวจหน้าอย่างเดียว ไม่ build</td></tr>
+  <tr><td><code>phs audit</code></td><td>ตรวจโค้ดของเว็บหาสิ่งที่ไม่ปลอดภัย (เช่น SQL ที่ต่อสตริงเอง)</td></tr>
+  <tr><td><code>phs build --release</code></td><td>build เป็นโปรแกรมสำหรับขึ้นเซิร์ฟเวอร์</td></tr>
+  <tr><td><code>phs pack --sign กุญแจ.key</code></td><td>ห่อทั้งเว็บเป็นไฟล์ <code>.phsa</code> ไฟล์เดียว พร้อมลายเซ็น</td></tr>
+  <tr><td><code>phs serve</code></td><td>บนเซิร์ฟเวอร์: รันทุกเว็บของเครื่อง สลับรุ่นใหม่โดยคนใช้ไม่หลุด</td></tr>
+  <tr><td><code>phs bench URL</code></td><td>วัดความเร็วด้วยตัวเอง</td></tr>
+</table>
+
+<div class="try">อ่านหน้า <a href="/install">ติดตั้ง</a> แล้วพิมพ์ <code>phs new ลองดู</code>, <code>cd ลองดู</code>, <code>phs dev</code> เปิด http://127.0.0.1:8080 แก้ข้อความใน <code>pages/index.phs</code> แล้วดูเบราว์เซอร์เปลี่ยนเอง</div>
