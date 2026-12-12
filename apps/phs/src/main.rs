@@ -447,7 +447,7 @@ fn new_site(dir: &Path, name: Option<&str>) -> Result<(), String> {
             "use crate::phs_site::prelude::*;\n\npub struct Page {\n    pub name: String,\n    pub now: i64,\n    pub items: Vec<String>,\n}\n\npub fn load(req: &Request, _db: &Db) -> Result<Page> {\n    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;\n    Ok(Page {\n        name: req.query(\"name\").unwrap_or(\"ชาวไผ่\").to_string(),\n        now,\n        items: vec![\"หนึ่งไฟล์หนึ่งหน้า\".into(), \"แก้แล้วรีเฟรชก็เห็นผล\".into(), \"ค่าที่แสดง escape ให้เสมอ\".into()],\n    })\n}\n".into(),
         ),
         ("public/site.css", "body { font-family: system-ui, \"Noto Sans Thai\", sans-serif; max-width: 48rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.7; }\n".into()),
-        (".gitignore", "/target\n".into()),
+        (".gitignore", "/target\n/data\n".into()),
     ];
     for (f, content) in &files {
         let p = dir.join(f);

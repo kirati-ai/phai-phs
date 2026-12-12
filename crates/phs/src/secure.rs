@@ -151,70 +151,221 @@ struct Entry {
     last: Instant,
 }
 
-/// The sessions of a running site, in memory.
+/// Where sessions are kept.
+enum Store {
+    /// In this process only (tests, or no folder could be made).
+    Memory(Mutex<HashMap<String, Entry>>),
+    /// One file a session in a folder (`$PHS_DATA/.sessions`): a restart, or the new version of a
+    /// site started beside the old by `phs serve`, keeps everyone logged in. The file's time is
+    /// its last use; its name is the id (64 hex digits, checked, so never a path).
+    Dir(std::path::PathBuf),
+}
+
+/// The sessions of a running site.
 pub struct Sessions {
-    map: Mutex<HashMap<String, Entry>>,
+    store: Store,
     /// A session not used for this long is gone.
     pub idle: Duration,
     /// The most sessions kept at once; past it the one unused the longest goes.
     pub max: usize,
+    /// Files in the folder, as last counted (a new session past `max` sweeps first).
+    count: Mutex<usize>,
+}
+
+fn encode(values: &[(String, String)]) -> String {
+    let esc = |s: &str| s.replace('\\', "\\\\").replace('\n', "\\n").replace('=', "\\e");
+    values.iter().map(|(k, v)| format!("{}={}\n", esc(k), esc(v))).collect()
+}
+
+fn decode(text: &str) -> Vec<(String, String)> {
+    let un = |s: &str| {
+        let mut out = String::new();
+        let mut it = s.chars();
+        while let Some(c) = it.next() {
+            if c == '\\' {
+                match it.next() {
+                    Some('n') => out.push('\n'),
+                    Some('e') => out.push('='),
+                    Some(o) => out.push(o),
+                    None => {}
+                }
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    };
+    text.lines().filter_map(|l| l.split_once('=').map(|(k, v)| (un(k), un(v)))).collect()
 }
 
 impl Sessions {
+    /// Sessions in this process's memory.
     pub fn new(idle: Duration, max: usize) -> Sessions {
-        Sessions { map: Mutex::new(HashMap::new()), idle, max: max.max(1) }
+        Sessions { store: Store::Memory(Mutex::new(HashMap::new())), idle, max: max.max(1), count: Mutex::new(0) }
     }
 
-    fn map(&self) -> std::sync::MutexGuard<'_, HashMap<String, Entry>> {
-        self.map.lock().unwrap_or_else(|e| e.into_inner())
+    /// Sessions as files in `dir`, made if needed; in memory if it cannot be.
+    pub fn in_dir(dir: impl Into<std::path::PathBuf>, idle: Duration, max: usize) -> Sessions {
+        let dir = dir.into();
+        if std::fs::create_dir_all(&dir).is_err() {
+            eprintln!("phs: {}: ทำโฟลเดอร์ของ session ไม่ได้ เก็บในหน่วยความจำแทน / sessions kept in memory", dir.display());
+            return Sessions::new(idle, max);
+        }
+        let s = Sessions { store: Store::Dir(dir), idle, max: max.max(1), count: Mutex::new(0) };
+        s.sweep();
+        s
+    }
+
+    fn map(m: &Mutex<HashMap<String, Entry>>) -> std::sync::MutexGuard<'_, HashMap<String, Entry>> {
+        m.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// The session's values, if it is still there; using it keeps it alive.
     pub fn get(&self, id: &str) -> Option<Vec<(String, String)>> {
-        let mut m = self.map();
-        let idle = self.idle;
-        let e = m.get_mut(id)?;
-        if e.last.elapsed() > idle {
-            m.remove(id);
+        if !is_token(id) {
             return None;
         }
-        e.last = Instant::now();
-        Some(e.values.clone())
+        match &self.store {
+            Store::Memory(m) => {
+                let mut m = Self::map(m);
+                let e = m.get_mut(id)?;
+                if e.last.elapsed() > self.idle {
+                    m.remove(id);
+                    return None;
+                }
+                e.last = Instant::now();
+                Some(e.values.clone())
+            }
+            Store::Dir(d) => {
+                let path = d.join(id);
+                let f = std::fs::File::options().read(true).write(true).open(&path).ok()?;
+                let age = f.metadata().ok()?.modified().ok()?.elapsed().unwrap_or_default();
+                if age > self.idle {
+                    drop(f);
+                    let _ = std::fs::remove_file(&path);
+                    return None;
+                }
+                // used now: its time moves on, only when it has been a while (fewer writes)
+                if age > Duration::from_secs(60) {
+                    let _ = f.set_modified(std::time::SystemTime::now());
+                }
+                let mut text = String::new();
+                std::io::Read::read_to_string(&mut &f, &mut text).ok()?;
+                Some(decode(&text))
+            }
+        }
     }
 
     /// Keeps `values` under `id`, making the session if it is not there.
     pub fn put(&self, id: &str, values: Vec<(String, String)>) {
-        let mut m = self.map();
-        if !m.contains_key(id) && m.len() >= self.max {
-            Self::sweep_in(&mut m, self.idle);
-            if m.len() >= self.max {
-                if let Some(oldest) = m.iter().min_by_key(|(_, e)| e.last).map(|(k, _)| k.clone()) {
-                    m.remove(&oldest);
+        if !is_token(id) {
+            return;
+        }
+        match &self.store {
+            Store::Memory(m) => {
+                let mut m = Self::map(m);
+                if !m.contains_key(id) && m.len() >= self.max {
+                    m.retain(|_, e| e.last.elapsed() <= self.idle);
+                    if m.len() >= self.max {
+                        if let Some(oldest) = m.iter().min_by_key(|(_, e)| e.last).map(|(k, _)| k.clone()) {
+                            m.remove(&oldest);
+                        }
+                    }
+                }
+                m.insert(id.to_string(), Entry { values, last: Instant::now() });
+            }
+            Store::Dir(d) => {
+                let path = d.join(id);
+                if !path.exists() {
+                    let mut count = self.count.lock().unwrap_or_else(|e| e.into_inner());
+                    *count += 1;
+                    if *count > self.max {
+                        drop(count);
+                        self.sweep();
+                        self.drop_oldest_past_max();
+                    }
+                }
+                let tmp = d.join(format!("{id}.{}.tmp", token()));
+                if std::fs::write(&tmp, encode(&values)).is_ok() && std::fs::rename(&tmp, &path).is_err() {
+                    let _ = std::fs::remove_file(&tmp);
                 }
             }
         }
-        m.insert(id.to_string(), Entry { values, last: Instant::now() });
+    }
+
+    fn files(d: &std::path::Path) -> Vec<(std::path::PathBuf, std::time::SystemTime)> {
+        std::fs::read_dir(d)
+            .map(|r| {
+                r.flatten()
+                    .filter(|e| is_token(&e.file_name().to_string_lossy()))
+                    .filter_map(|e| Some((e.path(), e.metadata().ok()?.modified().ok()?)))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn drop_oldest_past_max(&self) {
+        if let Store::Dir(d) = &self.store {
+            let mut files = Self::files(d);
+            if files.len() >= self.max {
+                files.sort_by_key(|(_, t)| *t);
+                let extra = files.len() + 1 - self.max;
+                for (p, _) in files.iter().take(extra) {
+                    let _ = std::fs::remove_file(p);
+                }
+                *self.count.lock().unwrap_or_else(|e| e.into_inner()) = files.len() - extra + 1;
+            }
+        }
     }
 
     pub fn remove(&self, id: &str) {
-        self.map().remove(id);
+        if !is_token(id) {
+            return;
+        }
+        match &self.store {
+            Store::Memory(m) => {
+                Self::map(m).remove(id);
+            }
+            Store::Dir(d) => {
+                let _ = std::fs::remove_file(d.join(id));
+            }
+        }
     }
 
     pub fn len(&self) -> usize {
-        self.map().len()
+        match &self.store {
+            Store::Memory(m) => Self::map(m).len(),
+            Store::Dir(d) => Self::files(d).len(),
+        }
     }
 
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
-    /// Drops every session idle too long; the server calls it every minute.
+    /// Drops every session idle too long (and leftovers of writes cut off); the server calls it
+    /// every minute.
     pub fn sweep(&self) {
-        Self::sweep_in(&mut self.map(), self.idle);
-    }
-
-    fn sweep_in(m: &mut HashMap<String, Entry>, idle: Duration) {
-        m.retain(|_, e| e.last.elapsed() <= idle);
+        match &self.store {
+            Store::Memory(m) => Self::map(m).retain(|_, e| e.last.elapsed() <= self.idle),
+            Store::Dir(d) => {
+                let mut left = 0;
+                for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+                    let name = e.file_name().to_string_lossy().into_owned();
+                    let age = e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok()).unwrap_or_default();
+                    if is_token(&name) {
+                        if age > self.idle {
+                            let _ = std::fs::remove_file(e.path());
+                        } else {
+                            left += 1;
+                        }
+                    } else if name.ends_with(".tmp") && age > Duration::from_secs(60) {
+                        let _ = std::fs::remove_file(e.path());
+                    }
+                }
+                *self.count.lock().unwrap_or_else(|e| e.into_inner()) = left;
+            }
+        }
     }
 }
 
@@ -285,22 +436,64 @@ mod tests {
     #[test]
     fn sessions_end_and_never_pile_up() {
         let s = Sessions::new(Duration::from_millis(80), 1000);
-        s.put("a", vec![("user".into(), "รุ่ง".into())]);
-        assert_eq!(s.get("a").unwrap()[0].1, "รุ่ง");
+        let (a, b) = (token(), token());
+        s.put(&a, vec![("user".into(), "รุ่ง".into())]);
+        assert_eq!(s.get(&a).unwrap()[0].1, "รุ่ง");
         std::thread::sleep(Duration::from_millis(120));
-        assert!(s.get("a").is_none(), "idle past its time");
-        s.put("b", Vec::new());
+        assert!(s.get(&a).is_none(), "idle past its time");
+        s.put(&b, Vec::new());
         std::thread::sleep(Duration::from_millis(120));
         s.sweep();
         assert!(s.is_empty(), "swept");
         // many more than max: the oldest go, never more than max
         let s = Sessions::new(Duration::from_secs(3600), 1000);
-        s.put("first", Vec::new());
-        for i in 0..5000 {
-            s.put(&format!("k{i}"), Vec::new());
+        let first = token();
+        s.put(&first, Vec::new());
+        let mut last = String::new();
+        for _ in 0..5000 {
+            last = token();
+            s.put(&last, Vec::new());
         }
         assert_eq!(s.len(), 1000);
-        assert!(s.get("first").is_none() && s.get("k4999").is_some());
+        assert!(s.get(&first).is_none() && s.get(&last).is_some());
+        assert!(s.get("not-a-token").is_none());
+    }
+
+    #[test]
+    fn sessions_in_a_folder_outlive_the_process() {
+        let d = std::env::temp_dir().join(format!("phs-sess-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (a, b) = (token(), token());
+        {
+            let s = Sessions::in_dir(&d, Duration::from_secs(3600), 3);
+            s.put(&a, vec![("user".into(), "รุ่ง".into()), ("note".into(), "a=b\\c\nd".into())]);
+            s.put(&b, Vec::new());
+        }
+        // another process (a restart, the new version beside the old) sees the same
+        let s = Sessions::in_dir(&d, Duration::from_secs(3600), 3);
+        assert_eq!(s.get(&a).unwrap(), vec![("user".into(), "รุ่ง".into()), ("note".into(), "a=b\\c\nd".into())]);
+        assert_eq!(s.len(), 2);
+        // never a path
+        assert!(s.get("../secret").is_none());
+        s.put("../../evil", Vec::new());
+        assert!(!d.parent().unwrap().join("evil").exists());
+        // past max: the oldest goes
+        for _ in 0..5 {
+            std::thread::sleep(Duration::from_millis(20));
+            s.put(&token(), Vec::new());
+        }
+        assert!(s.len() <= 3, "{}", s.len());
+        s.remove(&b);
+        assert!(s.get(&b).is_none());
+        // idle: gone
+        let short = Sessions::in_dir(&d, Duration::from_millis(50), 100);
+        let c = token();
+        short.put(&c, Vec::new());
+        std::thread::sleep(Duration::from_millis(1100));
+        assert!(short.get(&c).is_none());
+        short.sweep();
+        assert!(short.is_empty());
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

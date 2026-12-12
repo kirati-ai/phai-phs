@@ -57,6 +57,9 @@ pub struct Config {
     pub session_idle: Duration,
     /// The most sessions kept at once (100,000); past it the one unused the longest goes.
     pub session_max: usize,
+    /// Where sessions are kept as files (`$PHS_DATA/.sessions`, else `data/.sessions`); `None`:
+    /// in memory (tests).
+    pub session_dir: Option<PathBuf>,
     /// When this file appears, stop taking connections, finish those taken and end
     /// (`phs serve` starts the new version of a site, then stops the old one this way).
     pub stop_file: Option<PathBuf>,
@@ -80,6 +83,7 @@ impl Default for Config {
             fastcgi: false,
             session_idle: Duration::from_secs(2 * 3600),
             session_max: 100_000,
+            session_dir: None,
             stop_file: None,
             bind_wait: Duration::ZERO,
         }
@@ -104,6 +108,7 @@ impl Config {
         if std::env::var("PHS_FASTCGI").is_ok_and(|v| v == "1") {
             c.fastcgi = true;
         }
+        c.session_dir = Some(std::env::var_os("PHS_DATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("data")).join(".sessions"));
         if let Ok(v) = std::env::var("PHS_STOP_FILE") {
             c.stop_file = Some(v.into());
         }
@@ -348,7 +353,10 @@ pub fn serve<D: 'static>(site: Site<D>, cfg: Config) -> io::Result<Server> {
         rx: Mutex::new(rx),
         waiting: waiting.clone(),
         busy: busy.clone(),
-        sessions: Arc::new(crate::secure::Sessions::new(cfg.session_idle, cfg.session_max)),
+        sessions: Arc::new(match &cfg.session_dir {
+            Some(d) => crate::secure::Sessions::in_dir(d, cfg.session_idle, cfg.session_max),
+            None => crate::secure::Sessions::new(cfg.session_idle, cfg.session_max),
+        }),
         router,
     });
     for _ in 0..cfg.threads {
