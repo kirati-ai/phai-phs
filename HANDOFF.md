@@ -127,3 +127,9 @@ PHS อ่าน phai-sql ทุกคำขอ ขณะที่ PHP อ่า
 ส่วนที่ผูกกับ OS ย้ายไปอยู่ใน crate `phs-os` ที่เดียว (มี unsafe ได้ที่นี่ที่เดียว และนับให้เห็น) ตารางของ Linux, Windows, macOS, FreeBSD และ Phai OS
 บอก build, ติดตั้ง, บริการ, ที่อยู่ไฟล์, ผู้ใช้, กำแพง (ป3), การเปิดไฟล์ใต้โฟลเดอร์, ค่าสุ่ม, เว็บเซิร์ฟเวอร์ข้างหน้า และ firewall ของแต่ละ OS
 มี "ถ้า..." ของแต่ละ OS และ `.phsa` หลาย OS วางระยะ อ1-อ5 (เสนอให้ทำ อ1 กับ อ2 Windows ก่อน) ข้อ 1 เพิ่มคำตัดสินที่ 10 (ความปลอดภัย) และ 11 (ทุก OS)
+
+**blueprint ข้อ 3.3 (ใหม่ 2026-12-12): ทุกอย่างที่ PHP มี** เจ้านาย: "ตรวจดู ใน folder php ... เราต้องทำได้ เหมือนๆ เขา และมากกว่าคือ security และความเร็วมาเป็นอันดับ 1"
+ตรวจ D:\DesktopServer\php84 (92 MB: โปรแกรม 5, DLL 20, ext 37 เปิดอยู่ 11, โมดูล 40) เทียบทีละตัวกับของไผ่ที่มีแล้ว
+(phai-data มีตัวต่อ MySQL และ PostgreSQL, phai-zip ใน phai-office, phai-image, phai-xml, phai-json, phai-crypto, phai-mail, phai-directory)
+ตัดสินไม่ทำ: mod_php, ffi, com_dotnet, eval, unserialize, include ตอนรัน, FTP พร้อมแผนความเร็ว (keep-alive ก่อน) และระยะ ล1-ล10 (ล1 MySQL/PostgreSQL ก่อน เพราะบัญชีไผ่ใช้)
+ข้อ 1 เพิ่มคำตัดสินที่ 12
