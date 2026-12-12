@@ -177,6 +177,18 @@ pub fn parse(src: &str, kind: FileKind) -> Result<Page> {
     if let Some(p) = html.problems.first() {
         return Err(Error::new(p.pos, p.th.clone(), p.en.clone()));
     }
+    // a part file's last line break is the file's, not the part's: `<?part ?>` on its own line
+    // already ends with one
+    if kind == FileKind::Part {
+        if let Some(Node::Text(t)) = nodes.last_mut() {
+            if t.ends_with('\n') {
+                t.pop();
+                if t.ends_with('\r') {
+                    t.pop();
+                }
+            }
+        }
+    }
     if kind == FileKind::Layout && slots == 0 {
         return Err(Error::new(Pos::new(1, 1), "layout ต้องมี <?slot ?> บอกที่ที่หน้าลง", "a layout needs a <?slot ?> where the page goes"));
     }

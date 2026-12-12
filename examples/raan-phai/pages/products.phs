@@ -1,0 +1,17 @@
+<?phs layout "main" ?>
+<?phs let title = "สินค้าทั้งหมด"; ?>
+<h1>สินค้าทั้งหมด <?= thai_digits(products.len()) ?> รายการ</h1>
+<table>
+<thead><tr><th>#</th><th>สินค้า</th><th class="num">ราคา</th><th class="num">คงเหลือ</th></tr></thead>
+<tbody>
+<?phs for p in products { ?>
+<tr class="<?phs if !p.in_stock() { ?>out<?phs } ?>">
+  <td><?= p.id ?></td>
+  <td><a href="<?= p.url() ?>"><?= p.name ?></a></td>
+  <td class="num"><?= baht(p.price) ?></td>
+  <td class="num"><?phs if p.in_stock() { ?><?= p.stock ?><?phs } else { ?>หมด<?phs } ?></td>
+</tr>
+<?phs } ?>
+</tbody>
+</table>
+<script>const products = <?= products.len() ?>;</script>

@@ -1,0 +1,21 @@
+<?phs layout "main" ?>
+<?phs let title = &p.name; ?>
+<article class="product">
+<h1><?= p.name ?></h1>
+<p class="price"><?= baht(p.price) ?></p>
+<p><?= p.about ?></p>
+<?phs match p.stock { ?>
+  <?phs 0 => { ?><p class="out">สินค้าหมด</p><?phs } ?>
+  <?phs n => { ?><p>คงเหลือ <?= thai_digits(n) ?> ชิ้น</p><?phs } ?>
+<?phs } ?>
+<?phs if let Some(msg) = &done { ?>
+<p class="done"><?= msg ?></p>
+<?phs } ?>
+<form method="post" action="?buy">
+  <label>จำนวน <input name="qty" type="number" min="1" value="1"></label>
+  <?phs if let Some(e) = req.form_error("qty") { ?><span class="error"><?= e ?></span><?phs } ?>
+  <label>หมายเหตุ <input name="note" value=""></label>
+  <button>สั่งซื้อ</button>
+</form>
+</article>
+<script>const product = <?= p ?>;</script>

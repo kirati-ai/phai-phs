@@ -1,0 +1,4 @@
+<a class="card" href="<?= part.url() ?>">
+  <strong><?= part.name ?></strong>
+  <span><?= baht(part.price) ?></span>
+</a>

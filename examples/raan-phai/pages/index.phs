@@ -1,0 +1,10 @@
+<?phs layout "main" ?>
+<?phs let title = "หน้าแรก"; ?>
+<h1>ยินดีต้อนรับสู่<?= shop_name() ?></h1>
+<p>งานไผ่ทำมือ <?= thai_digits(count) ?> แบบ ส่งทั่วไทย</p>
+<h2>แนะนำ</h2>
+<div class="cards">
+<?phs for p in picks { ?>
+  <?part "card" p ?>
+<?phs } ?>
+</div>

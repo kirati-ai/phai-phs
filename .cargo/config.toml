@@ -1,0 +1,7 @@
+# PHS runs on any Linux as one static program (docs/blueprint.md 3.1): Rust's own linker builds it on
+# Windows with no C toolchain, as phai-os does: cargo build --release --target x86_64-unknown-linux-musl
+[target.x86_64-unknown-linux-musl]
+linker = "rust-lld"
+
+[target.aarch64-unknown-linux-musl]
+linker = "rust-lld"

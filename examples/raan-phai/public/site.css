@@ -1,0 +1,16 @@
+:root { --accent: #2e7d32; --line: #dde5dd; }
+body { font-family: system-ui, "Noto Sans Thai", "Leelawadee UI", sans-serif; margin: 0; line-height: 1.7; color: #1b1f1b; }
+header, main, footer { max-width: 60rem; margin: 0 auto; padding: 1rem; }
+header { display: flex; gap: 1rem; align-items: baseline; border-bottom: 1px solid var(--line); }
+.brand { font-weight: 700; font-size: 1.3rem; color: var(--accent); text-decoration: none; }
+a { color: var(--accent); }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: 1rem; }
+.card { display: flex; flex-direction: column; padding: 1rem; border: 1px solid var(--line); border-radius: .6rem; text-decoration: none; color: inherit; }
+table { border-collapse: collapse; width: 100%; }
+th, td { padding: .3rem .5rem; border-bottom: 1px solid var(--line); text-align: left; }
+.num { text-align: right; }
+tr.out { color: #888; }
+.price { font-size: 1.4rem; color: var(--accent); }
+.error, .out { color: #b00020; }
+.done { color: var(--accent); font-weight: 700; }
+footer { color: #777; font-size: .9rem; border-top: 1px solid var(--line); }

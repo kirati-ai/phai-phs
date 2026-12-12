@@ -21,6 +21,7 @@ const USAGE: &str = "ภาษาไผ่ · PHS (Phai Hypertext Server)
   phs build [DIR] [--release]     ตรวจหน้าและ build / check the pages and build
   phs check [DIR]                 ตรวจหน้าอย่างเดียว / only check the pages
   phs dev [DIR] [--listen ADDR]   รัน แก้แล้วเห็นผล / run, rebuilt on every change
+  phs bench URL [--conns N] [--seconds S]   วัดคำขอต่อวินาที / requests per second
 ";
 
 fn main() -> ExitCode {
@@ -54,6 +55,10 @@ fn main() -> ExitCode {
         "build" => build(&dir(&[]), flag("--release")).map(|_| ()),
         "check" => check(&dir(&[])),
         "dev" => dev(&dir(&["--listen"]), &value("--listen").unwrap_or_else(|| "127.0.0.1:8080".into())),
+        "bench" => match rest.first() {
+            Some(url) => bench(url, value("--conns").and_then(|v| v.parse().ok()).unwrap_or(16), value("--seconds").and_then(|v| v.parse().ok()).unwrap_or(10)),
+            None => Err("phs bench http://HOST:PORT/PATH [--conns N] [--seconds S]".into()),
+        },
         "--help" | "-h" | "help" => {
             print!("{USAGE}");
             Ok(())
@@ -271,6 +276,74 @@ fn dev(root: &Path, listen: &str) -> Result<(), String> {
         }
         std::thread::sleep(Duration::from_millis(100));
     }
+}
+
+/// Asks `url` again and again from `conns` connections at once for `seconds`, each request on its
+/// own connection (as phai-http answers today), and says how many were answered and how fast.
+fn bench(url: &str, conns: usize, seconds: u64) -> Result<(), String> {
+    use std::io::{Read, Write};
+    let rest = url.strip_prefix("http://").ok_or("phs bench: http:// only")?;
+    let (host, path) = match rest.find('/') {
+        Some(i) => (&rest[..i], &rest[i..]),
+        None => (rest, "/"),
+    };
+    let request = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+    let end = Instant::now() + Duration::from_secs(seconds);
+    let workers: Vec<_> = (0..conns.max(1))
+        .map(|_| {
+            let host = host.to_string();
+            let request = request.clone();
+            std::thread::spawn(move || {
+                let mut times = Vec::new();
+                let (mut errors, mut bytes) = (0u64, 0u64);
+                let mut buf = Vec::with_capacity(64 * 1024);
+                while Instant::now() < end {
+                    let t = Instant::now();
+                    let ok = (|| -> std::io::Result<bool> {
+                        let mut s = std::net::TcpStream::connect(&host)?;
+                        s.set_read_timeout(Some(Duration::from_secs(10)))?;
+                        s.write_all(request.as_bytes())?;
+                        buf.clear();
+                        s.read_to_end(&mut buf)?;
+                        Ok(buf.starts_with(b"HTTP/1.1 200"))
+                    })();
+                    match ok {
+                        Ok(true) => {
+                            times.push(t.elapsed());
+                            bytes += buf.len() as u64;
+                        }
+                        _ => errors += 1,
+                    }
+                }
+                (times, errors, bytes)
+            })
+        })
+        .collect();
+    let started = Instant::now();
+    let mut times = Vec::new();
+    let (mut errors, mut bytes) = (0, 0);
+    for w in workers {
+        let (t, e, b) = w.join().map_err(|_| "phs bench: a worker failed")?;
+        times.extend(t);
+        errors += e;
+        bytes += b;
+    }
+    let secs = started.elapsed().as_secs_f64().max(0.001);
+    times.sort();
+    let pct = |p: f64| times.get(((times.len() as f64 * p) as usize).min(times.len().saturating_sub(1))).map(|d| d.as_secs_f64() * 1000.0).unwrap_or(0.0);
+    println!(
+        "{url}: {} คำขอใน {secs:.1} วินาที = {:.0} ต่อวินาที, {conns} การเชื่อมต่อพร้อมกัน, ผิด {errors}, เฉลี่ย {:.1} KB/คำขอ, p50 {:.2} ms, p99 {:.2} ms\n  ({} requests, {:.0}/s, p50 {:.2} ms, p99 {:.2} ms, {errors} failed)",
+        times.len(),
+        times.len() as f64 / secs,
+        bytes as f64 / times.len().max(1) as f64 / 1024.0,
+        pct(0.5),
+        pct(0.99),
+        times.len(),
+        times.len() as f64 / secs,
+        pct(0.5),
+        pct(0.99),
+    );
+    Ok(())
 }
 
 /// Where this program's own `phs` crate is, for a new site's Cargo.toml (until phs is on crates.io).

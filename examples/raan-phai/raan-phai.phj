@@ -1,0 +1,5 @@
+# Phai Studio project: a website of ภาษาไผ่ · PHS (docs/phaiproject.md in phai-studio).
+name = "ร้านไผ่ · Raan Phai"
+about = "เว็บตัวอย่างของภาษาไผ่: หน้าแรก รายการสินค้า หน้าสินค้า สั่งซื้อ จาก phai-sql"
+cargo = "Cargo.toml"
+open = "pages/index.phs"
