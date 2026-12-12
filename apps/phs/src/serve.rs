@@ -289,6 +289,10 @@ impl Site {
         }
         let _ = eng;
         let mut child = cmd.spawn().map_err(|e| format!("{}: {e}", program.display()))?;
+        if !probe {
+            // which process runs this version: for people looking, and for tests
+            let _ = fs::write(dir.join("pid"), format!("{}\n", child.id()));
+        }
         let tag = if probe { format!("{} {version} ลอง", c.name) } else { format!("{} {version}", c.name) };
         let (tx, rx) = std::sync::mpsc::channel();
         pipe_to_log(child.stderr.take().unwrap(), self.log.clone(), tag.clone(), Some(tx));

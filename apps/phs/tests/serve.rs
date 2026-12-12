@@ -40,11 +40,17 @@ fn pack(site: &Path, version: &str, out: &Path) {
     std::fs::rename(&tmp, out).unwrap();
 }
 
-struct Kill(Child);
+/// The engine, ended with the test, and every site it started told to stop: a site left
+/// running would keep the test's output open and cargo test would never end.
+struct Kill(Child, PathBuf);
 impl Drop for Kill {
     fn drop(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
+        for v in std::fs::read_dir(self.1.join("run/t")).into_iter().flatten().flatten() {
+            let _ = std::fs::write(v.path().join("stop"), "stop");
+        }
+        std::thread::sleep(Duration::from_millis(300));
     }
 }
 
@@ -81,18 +87,21 @@ fn serve_keeps_a_site_running_through_crashes_and_new_versions() {
             .stderr(Stdio::null())
             .spawn()
             .unwrap(),
+        state.clone(),
     );
     until("version 1 served", 30, || get(&addr, "/version.txt").as_deref() == Some("1"));
 
     // the site dies: it is started again
     let run = std::fs::read_dir(state.join("run/t")).unwrap().flatten().find(|e| e.path().is_dir() && !e.path().to_string_lossy().ends_with(".part")).unwrap().path();
-    let exe = run.join(if cfg!(windows) { "site.exe" } else { "site" });
-    if cfg!(windows) {
-        Command::new("taskkill").args(["/F", "/IM", "site.exe"]).stdout(Stdio::null()).status().unwrap();
+    let pid = std::fs::read_to_string(run.join("pid")).unwrap().trim().to_string();
+    let killed = if cfg!(windows) {
+        Command::new("taskkill").args(["/F", "/PID", &pid]).stdout(Stdio::null()).stderr(Stdio::null()).status().unwrap()
     } else {
-        Command::new("pkill").arg("-f").arg(exe.to_str().unwrap()).status().unwrap();
-    }
-    until("down", 10, || get(&addr, "/version.txt").is_none());
+        Command::new("kill").args(["-9", &pid]).status().unwrap()
+    };
+    assert!(killed.success(), "could not kill {pid}");
+    // started again: another process for the same version, answering
+    until("a new process", 30, || std::fs::read_to_string(run.join("pid")).is_ok_and(|p| p.trim() != pid));
     until("back after a crash", 30, || get(&addr, "/version.txt").as_deref() == Some("1"));
 
     // a new version while being asked all the time
