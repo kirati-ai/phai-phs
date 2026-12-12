@@ -142,16 +142,19 @@ pub struct Answer<'a> {
     root: &'a std::path::Path,
     /// Fields the request asked for (cookies), added to whatever is answered.
     set: Option<std::rc::Rc<std::cell::RefCell<Vec<(String, String)>>>>,
+    /// The request's CSP nonce, and whether it came over HTTPS (for HSTS).
+    nonce: Option<String>,
+    https: bool,
 }
 
 impl<'a> Answer<'a> {
     pub fn new(wire: &'a mut dyn Wire, dev: bool, root: &'a std::path::Path) -> Answer<'a> {
-        Answer { wire, dev, root, set: None }
+        Answer { wire, dev, root, set: None, nonce: None, https: false }
     }
 
     /// The answer to `req`: it carries the cookies `req` set.
     pub fn for_request(wire: &'a mut dyn Wire, dev: bool, root: &'a std::path::Path, req: &Request) -> Answer<'a> {
-        Answer { wire, dev, root, set: Some(req.set.clone()) }
+        Answer { wire, dev, root, set: Some(req.set.clone()), nonce: Some(req.nonce.clone()), https: crate::secure::is_https(&req.http) }
     }
 
     fn extra(&self) -> Vec<(String, String)> {
@@ -160,8 +163,12 @@ impl<'a> Answer<'a> {
 
     /// A page made by `render`, sent as it is made.
     pub fn page(&mut self, status: u16, render: impl FnOnce(&mut Out<'_>) -> io::Result<()>) -> Result<()> {
-        let mut fields = page_fields(self.dev);
-        fields.extend(self.extra());
+        let extra = self.extra();
+        let mut fields: Vec<(String, String)> = page_fields(self.dev, self.nonce.as_deref(), self.https)
+            .into_iter()
+            .filter(|(n, _)| !extra.iter().any(|(m, _)| m.eq_ignore_ascii_case(n)))
+            .collect();
+        fields.extend(extra);
         let mut out = Out::new(&mut *self.wire, status, fields, self.dev);
         render(&mut out)?;
         out.finish()?;
@@ -189,13 +196,29 @@ fn refusal(why: crate::secure::Refusal, set: Vec<(String, String)>) -> Reply {
 }
 
 /// Fields every page carries: safe by default (docs/blueprint.md 6).
-fn page_fields(dev: bool) -> Vec<(String, String)> {
+fn page_fields(dev: bool, nonce: Option<&str>, https: bool) -> Vec<(String, String)> {
     let mut f = vec![
         ("Content-Type".to_string(), "text/html; charset=utf-8".to_string()),
         ("X-Content-Type-Options".to_string(), "nosniff".to_string()),
         ("Referrer-Policy".to_string(), "strict-origin-when-cross-origin".to_string()),
         ("X-Frame-Options".to_string(), "SAMEORIGIN".to_string()),
+        // what a page may use of the device: nothing until it says so (req.set_header)
+        ("Permissions-Policy".to_string(), "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()".to_string()),
     ];
+    // scripts only from this site or written in the page (which carry the nonce): a value that
+    // escaped its place still cannot run (docs/blueprint.md 6.1, p1)
+    if let Some(n) = nonce {
+        f.push((
+            "Content-Security-Policy".to_string(),
+            format!(
+                "default-src 'self'; script-src 'self' 'nonce-{n}'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; \
+                 font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self' https:; frame-ancestors 'self'"
+            ),
+        ));
+    }
+    if https {
+        f.push(("Strict-Transport-Security".to_string(), "max-age=31536000".to_string()));
+    }
     if dev {
         f.push(("Cache-Control".to_string(), "no-store".to_string()));
     }

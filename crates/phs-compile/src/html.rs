@@ -122,6 +122,9 @@ pub struct Tokenizer {
     /// Where, in the text last fed, each `<form method="post">` start tag ended: the CSRF field
     /// goes there (docs/phs.md 5). Cleared by each [`Tokenizer::feed`].
     pub post_forms: Vec<usize>,
+    /// Where, in the text last fed, each `<script>` start tag is about to close (just before its
+    /// `>`): the page's nonce goes there, so its own scripts run under a strict CSP.
+    pub scripts: Vec<usize>,
 }
 
 /// An action that sends the form to another site: it must not carry this site's token.
@@ -158,6 +161,7 @@ impl Tokenizer {
             problems: Vec::new(),
             fed: 0,
             post_forms: Vec::new(),
+            scripts: Vec::new(),
         }
     }
 
@@ -165,6 +169,7 @@ impl Tokenizer {
     pub fn feed(&mut self, text: &str, pos: Pos) {
         self.pos = pos;
         self.post_forms.clear();
+        self.scripts.clear();
         self.fed = 0;
         for c in text.chars() {
             self.fed += c.len_utf8();
@@ -526,6 +531,9 @@ impl Tokenizer {
             && !self.attrs.iter().any(|(n, v)| n == "action" && goes_elsewhere(v))
         {
             self.post_forms.push(self.fed);
+        }
+        if name == "script" && !self.attrs.iter().any(|(n, _)| n == "nonce") {
+            self.scripts.push(self.fed - if self_closing { 2 } else { 1 });
         }
         match name.as_str() {
             "script" => self.enter_raw(St::Script, &name),

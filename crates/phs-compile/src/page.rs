@@ -27,6 +27,8 @@ pub enum Node {
     Slot(Pos),
     /// The CSRF field, right after a `<form method="post">` start tag.
     Csrf,
+    /// ` nonce="..."` inside a `<script>` start tag.
+    Nonce,
 }
 
 /// What kind of file a page is: a layout holds one `<?slot ?>`, a page or part none.
@@ -87,10 +89,13 @@ pub fn parse(src: &str, kind: FileKind) -> Result<Page> {
                     only_lets_so_far = false;
                 }
                 html.feed(&t, item.pos);
+                let mut marks: Vec<(usize, Node)> = html.post_forms.iter().map(|&a| (a, Node::Csrf)).collect();
+                marks.extend(html.scripts.iter().map(|&a| (a, Node::Nonce)));
+                marks.sort_by_key(|(a, _)| *a);
                 let mut from = 0;
-                for &at in &html.post_forms {
+                for (at, node) in marks {
                     nodes.push(Node::Text(t[from..at].to_string()));
-                    nodes.push(Node::Csrf);
+                    nodes.push(node);
                     from = at;
                 }
                 nodes.push(Node::Text(t[from..].to_string()));
@@ -318,6 +323,7 @@ mod tests {
                 Node::Part { name, .. } => format!("Part:{name}"),
                 Node::Slot(_) => "Slot".into(),
                 Node::Csrf => "Csrf".into(),
+                Node::Nonce => "Nonce".into(),
             })
             .collect()
     }
@@ -329,7 +335,7 @@ mod tests {
     #[test]
     fn each_value_knows_its_place() {
         let n = nodes("<a href=\"<?= u ?>\" title=\"<?= t ?>\"><?= x ?></a><script>var a = <?= j ?>;</script><img src=\"/i/<?= id ?>.png\">");
-        assert_eq!(n, vec!["T<a href=\"", "Url:u", "T\" title=\"", "Attr:t", "T\">", "Text:x", "T</a><script>var a = ", "Script:j", "T;</script><img src=\"/i/", "Attr:id", "T.png\">"]);
+        assert_eq!(n, vec!["T<a href=\"", "Url:u", "T\" title=\"", "Attr:t", "T\">", "Text:x", "T</a><script", "Nonce", "T>var a = ", "Script:j", "T;</script><img src=\"/i/", "Attr:id", "T.png\">"]);
         assert_eq!(nodes("<p><?debug a ?></p>")[1], "DebugText:a");
     }
 
@@ -406,6 +412,18 @@ mod tests {
         assert!(err("<a title=\"<?raw x ?>\">").en.contains("brings HTML"));
         assert!(err("<title><?part \"x\" ?></title>").en.contains("brings HTML"));
         assert!(err("<script><?raw x ?></script>").en.contains("brings HTML"));
+    }
+
+    #[test]
+    fn scripts_get_the_nonce() {
+        assert_eq!(nodes("<script>let a = 1;</script>"), ["T<script", "Nonce", "T>let a = 1;</script>"]);
+        assert_eq!(nodes("<SCRIPT src=\"/a.js\"></SCRIPT>"), ["T<SCRIPT src=\"/a.js\"", "Nonce", "T></SCRIPT>"]);
+        // a page that wrote its own nonce keeps it; an end tag gets none
+        assert!(!nodes("<script nonce=\"x\"></script>").iter().any(|n| n == "Nonce"));
+        // with a value in the tag, the nonce still goes before its >
+        let n = nodes("<form method=post><script src=\"<?= u ?>\"></script></form>");
+        assert_eq!(n.iter().filter(|x| *x == "Nonce").count(), 1, "{n:?}");
+        assert_eq!(n.iter().filter(|x| *x == "Csrf").count(), 1, "{n:?}");
     }
 
     #[test]

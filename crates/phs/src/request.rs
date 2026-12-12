@@ -50,6 +50,8 @@ pub struct Request {
     pub(crate) set: std::rc::Rc<std::cell::RefCell<Vec<(String, String)>>>,
     /// Files sent with a `multipart/form-data` form, on disk until the request ends.
     uploads: std::cell::RefCell<Vec<crate::upload::Upload>>,
+    /// This answer's CSP nonce: every `<script>` of the page carries it, nothing injected does.
+    pub(crate) nonce: String,
 }
 
 impl Request {
@@ -80,13 +82,31 @@ impl Request {
                 t
             }
         };
-        Request { http, path, params: Vec::new(), query, form, errors: Vec::new(), dev, csrf, session: Default::default(), sessions: None, set, uploads: std::cell::RefCell::new(uploads) }
+        Request { http, path, params: Vec::new(), query, form, errors: Vec::new(), dev, csrf, session: Default::default(), sessions: None, set, uploads: std::cell::RefCell::new(uploads), nonce: crate::secure::token()[..32].to_string() }
     }
 
     /// The files sent with the form (`<form method="post" enctype="multipart/form-data">`); each
     /// one not kept with [`crate::upload::Upload::save_to`] is deleted when the request ends.
     pub fn uploads(&self) -> std::cell::RefMut<'_, Vec<crate::upload::Upload>> {
         self.uploads.borrow_mut()
+    }
+
+    /// This answer's CSP nonce (`'nonce-...'`), for a script the page adds by other means.
+    pub fn nonce(&self) -> &str {
+        &self.nonce
+    }
+
+    /// ` nonce="..."`, what the compiler puts in every `<script>` start tag of a page.
+    pub fn nonce_attr(&self) -> String {
+        format!(" nonce=\"{}\"", self.nonce)
+    }
+
+    /// Sets a field of the answer, one of PHS's own safe ones too (`Content-Security-Policy`,
+    /// `Permissions-Policy`): the page's value takes its place. A page that loosens one says so
+    /// in its own code, where `phs audit` sees it.
+    pub fn set_header(&self, name: &str, value: &str) {
+        let clean = |s: &str| s.chars().filter(|c| !c.is_control()).collect::<String>();
+        self.set.borrow_mut().push((clean(name), clean(value)));
     }
 
     /// This visitor's CSRF token, for a `fetch` from the page (`X-CSRF-Token`); forms get it

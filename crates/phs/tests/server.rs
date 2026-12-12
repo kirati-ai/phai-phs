@@ -444,3 +444,21 @@ fn uploads_reach_the_page_and_do_not_pile_up() {
     let _ = std::fs::remove_dir_all(kept.parent().unwrap());
     s.stop();
 }
+
+/// Pages carry a CSP whose nonce is the request's own, the device left closed, and HSTS only
+/// when the request came over HTTPS.
+#[test]
+fn pages_carry_a_strict_policy() {
+    let (s, a) = start(Config::default());
+    let r = phai_http::send(&a, "GET", "/", &[], b"").unwrap();
+    let csp = r.header("content-security-policy").expect("a CSP").to_string();
+    assert!(csp.contains("script-src 'self' 'nonce-") && csp.contains("object-src 'none'"), "{csp}");
+    assert!(r.header("permissions-policy").is_some_and(|p| p.contains("camera=()")));
+    assert!(r.header("strict-transport-security").is_none(), "no HSTS over plain HTTP");
+    // a nonce for each answer
+    let r2 = phai_http::send(&a, "GET", "/", &[], b"").unwrap();
+    assert_ne!(r2.header("content-security-policy").unwrap(), csp);
+    let r3 = phai_http::send(&a, "GET", "/", &[("X-Forwarded-Proto", "https")], b"").unwrap();
+    assert!(r3.header("strict-transport-security").is_some());
+    s.stop();
+}

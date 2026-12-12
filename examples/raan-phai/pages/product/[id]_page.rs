@@ -43,7 +43,9 @@ pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
     out.value(&( e ))?;
     out.text("</span>")?;
      } 
-    out.text("\n  <label>หมายเหตุ <input name=\"note\" value=\"\"></label>\n  <button>สั่งซื้อ</button>\n</form>\n</article>\n<script>const product = ")?;
+    out.text("\n  <label>หมายเหตุ <input name=\"note\" value=\"\"></label>\n  <button>สั่งซื้อ</button>\n</form>\n</article>\n<script")?;
+    out.text(&req.nonce_attr())?;
+    out.text(">const product = ")?;
     out.script(&( p ))?;
     out.text(";</script>\n")?;
     out.text("</main>\n<footer>ภาษาไผ่ โดย รัสต์ · หน้านี้สร้างจาก <code>.phs</code></footer>\n</body>\n</html>\n")?;

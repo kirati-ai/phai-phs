@@ -230,6 +230,7 @@ fn node(w: &mut W, job: &Job, file: &str, n: &Node) -> Result<()> {
         }
         Node::Slot(_) => {}
         Node::Csrf => w.push("    out.text(&req.csrf_field())?;\n"),
+        Node::Nonce => w.push("    out.text(&req.nonce_attr())?;\n"),
     }
     Ok(())
 }

@@ -37,7 +37,9 @@ pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
      } 
     out.text("</td>\n</tr>\n")?;
      } 
-    out.text("</tbody>\n</table>\n<script>const products = ")?;
+    out.text("</tbody>\n</table>\n<script")?;
+    out.text(&req.nonce_attr())?;
+    out.text(">const products = ")?;
     out.script(&( products.len() ))?;
     out.text(";</script>\n")?;
     out.text("</main>\n<footer>ภาษาไผ่ โดย รัสต์ · หน้านี้สร้างจาก <code>.phs</code></footer>\n</body>\n</html>\n")?;
