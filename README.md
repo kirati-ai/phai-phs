@@ -24,6 +24,7 @@ Rust บนเว็บแบบที่ PHP ทำ: หนึ่งไฟล�
 
 ภาษาไผ่ โดย รัสต์
 
-สถานะ (2026-12-12): ร1 ใช้ได้แล้ว คือ `.phs` แปลงเป็น Rust พร้อม escape ตามที่, เซิร์ฟเวอร์ (HTTP และ FastCGI หลัง nginx),
-`phs new / build / check / dev / bench`, session และ CSRF ทุกฟอร์ม; ตัวอย่าง [ร้านไผ่](examples/raan-phai) ใช้ phai-sql
-ยังไม่มี: keep-alive, อัปโหลดลงดิสก์, ชุดติดตั้ง · ใบอนุญาต MIT
+สถานะ (2026-12-12): ร1 ใช้ได้ และ ร3 ไปมาก: `.phs` แปลงเป็น Rust พร้อม escape ตามที่, เซิร์ฟเวอร์ (HTTP และ FastCGI หลัง nginx/Apache),
+`phs new / build / check / dev / bench / pack / serve`, session (เป็นไฟล์ รีสตาร์ตไม่หลุด), CSRF ทุกฟอร์ม, อัปโหลด, ติดตั้งบน Linux (`packaging/install.sh`)
+ตัวอย่าง [ร้านไผ่](examples/raan-phai) ใช้ phai-sql · เริ่มต้น: [docs/start.md](docs/start.md) · วัดเทียบ PHP: [docs/bench.md](docs/bench.md)
+ยังไม่มี: keep-alive และอัปโหลดลงดิสก์ทีละส่วน (phai-http), แพ็กเกจ .deb/.apk/.rpm · ใบอนุญาต MIT

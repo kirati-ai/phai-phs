@@ -51,10 +51,10 @@
 | ชิ้น | ที่อยู่ | หน้าที่ | สถานะ |
 |---|---|---|---|
 | `phai-http` | phai-os `crates/phai-http` | HTTP/1.1 จาก RFC 9110/9112 มี chunked, ขีดจำกัด, ฝั่งขอ | มีแล้ว (ปิดการเชื่อมต่อทุกคำขอ) |
-| `phs` | crates/phs | ตัวรับคำขอ: กระจายงานให้ thread, หาหน้าจาก URL, ไฟล์ใน `public/`, session, CSRF, `Reply` | มีแล้ว (2026-12-12): HTTP และ FastCGI, session ในหน่วยความจำ, CSRF ทุกฟอร์ม, รหัสผ่าน SHA-512-crypt; ยังไม่มีอัปโหลดลงดิสก์ |
+| `phs` | crates/phs | ตัวรับคำขอ: กระจายงานให้ thread, หาหน้าจาก URL, ไฟล์ใน `public/`, session, CSRF, `Reply` | มีแล้ว (2026-12-12): HTTP และ FastCGI, session เป็นไฟล์ในโฟลเดอร์ข้อมูลของเว็บ, CSRF ทุกฟอร์ม, รหัสผ่าน SHA-512-crypt, อัปโหลด (ทั้ง body อยู่ในหน่วยความจำก่อน: ส่งลงดิสก์ทีละส่วนรอ phai-http, ร-ค) |
 | `phs-compile` | crates/phs-compile | ตัวแปลง `.phs` เป็น Rust: อ่านแท็ก, ตรวจ HTML, escape ตามที่, ชี้บรรทัดกลับ | มีแล้ว (2026-12-11) |
 | `phs-dev` | apps/phs (`phs dev`) | ตัวดูไฟล์: แก้แล้ว build ใหม่ รีสตาร์ต สั่งเบราว์เซอร์รีเฟรช | มีแล้ว ในโปรแกรม `phs` (ไม่แยก crate) |
-| `phs` (โปรแกรม) | apps/phs | engine และ CLI: `serve` `new` `dev` `build` `check`, FastCGI, คุม process ของแต่ละเว็บ (ข้อ 3.1) | มีแล้ว: `new` `build` `check` `dev` `bench`; ยังไม่มี `serve` คุมหลายเว็บ |
+| `phs` (โปรแกรม) | apps/phs | engine และ CLI: `serve` `new` `dev` `build` `check`, FastCGI, คุม process ของแต่ละเว็บ (ข้อ 3.1) | มีแล้ว: `new` `build` `check` `dev` `bench` `pack` (`site.phsa`) `serve` (บริการ: เว็บละ process, สลับรุ่นโดยลองก่อน, log หมุนเอง); `packaging/` มี systemd, OpenRC, install.sh |
 | โปรเจกต์ "เว็บไซต์ไผ่" | phai-studio (`apps/studio`) | สร้างเว็บใหม่, Run, Publish, ตัวแก้ `.phs` | ยังไม่มี (ทำใน Studio ตามกฎแม่ลูก) |
 | phai-sql | phai-sql | ฐานข้อมูลในโปรแกรมเดียวกับเว็บ | มีแล้ว |
 
@@ -173,7 +173,8 @@ keep-alive และส่งทีละส่วนใน phai-http, **Publish
 | 13 | เอกสาร | ไทยก่อนแล้วอังกฤษ: เริ่มต้นใน 1 นาที, สเปกภาษา, วิธีติดตั้ง, ข้อความ error ทั้งสองภาษา |
 | 14 | พร้อมเปิดตัว | เว็บของ PHS (ทำด้วย PHS เอง), ตัวเลขพร้อมวิธีวัดที่ใครก็ทำซ้ำได้; เปิด GitHub เมื่อเจ้านายสั่ง (ร-จ) |
 
-**ทำแล้ว (2026-12-11 ถึง 12):** สัปดาห์ 1-5, 7, 9 และ 12 บางส่วน (session, login, CSRF; ยังไม่มีอัปโหลดลงดิสก์ และยังไม่ได้รัน 24 ชั่วโมง)
+**ทำแล้ว (2026-12-11 ถึง 12):** สัปดาห์ 1-5, 7, 9, 10, 11 ส่วนที่ทำบนเครื่องนี้ได้ (install.sh, บริการ; ยังไม่ได้ลองบน Debian/Alpine จริง, ยังไม่มี .deb/.apk/.rpm), 12 (ยังไม่ได้รัน 24 ชั่วโมง), 13 ส่วนแรก (docs/start.md)
+วัดเทียบ PHP: docs/bench.md (DesktopServer: PHS 1.5-2.2 เท่าของ Apache + PHP 8.4)
 สัปดาห์ 6 เหลือ: โปรเจกต์ "เว็บไซต์ไผ่" ใน Studio และ `.pht` (ร-ข) · สัปดาห์ 8 เป็นงานใน phai-http ของ phai-os (ร-ค) ยังไม่ได้แตะ
 ตัวเลขที่วัด: HANDOFF.md หัวข้อ 2026-12-12
 
