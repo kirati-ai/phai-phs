@@ -16,6 +16,7 @@ fn data_dir() -> PathBuf {
 
 /// Opens the shop's database; the first thread to come makes it, with its products.
 pub fn open_db() -> Result<Db> {
+    // phs-audit: ok one thread at a time makes the database file at start; it holds no request's data
     static MAKING: Mutex<()> = Mutex::new(());
     let path = data_dir().join("shop.phdb");
     let _one_at_a_time = MAKING.lock().unwrap_or_else(|e| e.into_inner());

@@ -1,0 +1,319 @@
+//! `phs audit`: the rules of docs/blueprint.md 6.1 (p1) checked on a site's own code.
+//!
+//! What it looks for, in the `.rs` files a person writes (never what phs writes, never target/):
+//! - **error** `unsafe`, `static mut`: memory a page could break (lesson 2);
+//! - **warning** `thread_local!`, a `static` holding a lock, cell or atomic: something one
+//!   request leaves for the next (lesson 3); SQL made with `format!` instead of parameters;
+//!   `Command`: a program started from a page (the "shell" of PHP2Shell); a site's `main.rs`
+//!   without `#![forbid(unsafe_code)]`;
+//! - **note** each place a safe default is opened on purpose: `CSRF: bool = false`,
+//!   `Html::trusted`, `<?raw` in a page, `set_header` of a policy.
+//!
+//! A finding is accepted by writing `phs-audit: ok` and the reason in a comment on its line or
+//! the line above: it is still listed, so the reason stays in sight, but no longer fails.
+//! Errors and warnings not accepted end `phs audit` with 1; `phs check` fails on errors only.
+
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Level {
+    Note,
+    Warning,
+    Error,
+}
+
+#[derive(Debug)]
+pub struct Finding {
+    pub file: PathBuf,
+    pub line: usize,
+    pub level: Level,
+    pub th: &'static str,
+    pub en: &'static str,
+    pub accepted: bool,
+}
+
+impl std::fmt::Display for Finding {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let level = match self.level {
+            Level::Error => "error",
+            Level::Warning => "warning",
+            Level::Note => "note",
+        };
+        let ok = if self.accepted { " (phs-audit: ok)" } else { "" };
+        write!(f, "{}:{}: {level}{ok}: {} / {}", self.file.display(), self.line, self.th, self.en)
+    }
+}
+
+/// The text of Rust code with every comment, string and char literal turned to spaces, lines kept
+/// where they were: so a word inside a string or a comment is never taken for code.
+pub fn code_only(src: &str) -> String {
+    let b: Vec<char> = src.chars().collect();
+    let mut out = String::with_capacity(src.len());
+    let blank = |c: char| if c == '\n' { '\n' } else { ' ' };
+    let mut i = 0;
+    while i < b.len() {
+        let c = b[i];
+        let next = b.get(i + 1).copied();
+        if c == '/' && next == Some('/') {
+            while i < b.len() && b[i] != '\n' {
+                out.push(' ');
+                i += 1;
+            }
+        } else if c == '/' && next == Some('*') {
+            let mut depth = 0;
+            while i < b.len() {
+                if b[i] == '/' && b.get(i + 1) == Some(&'*') {
+                    depth += 1;
+                    out.push_str("  ");
+                    i += 2;
+                } else if b[i] == '*' && b.get(i + 1) == Some(&'/') {
+                    depth -= 1;
+                    out.push_str("  ");
+                    i += 2;
+                    if depth == 0 {
+                        break;
+                    }
+                } else {
+                    out.push(blank(b[i]));
+                    i += 1;
+                }
+            }
+        } else if c == 'r' && (next == Some('"') || next == Some('#')) && !b.get(i.wrapping_sub(1)).is_some_and(|p| p.is_alphanumeric() || *p == '_') {
+            // a raw string r"..." or r#"..."#
+            let mut j = i + 1;
+            let mut hashes = 0;
+            while b.get(j) == Some(&'#') {
+                hashes += 1;
+                j += 1;
+            }
+            if b.get(j) != Some(&'"') {
+                out.push(c);
+                i += 1;
+                continue;
+            }
+            out.push_str(&" ".repeat(j + 1 - i));
+            i = j + 1;
+            while i < b.len() {
+                if b[i] == '"' && (0..hashes).all(|k| b.get(i + 1 + k) == Some(&'#')) {
+                    out.push_str(&" ".repeat(1 + hashes));
+                    i += 1 + hashes;
+                    break;
+                }
+                out.push(blank(b[i]));
+                i += 1;
+            }
+        } else if c == '"' {
+            out.push(' ');
+            i += 1;
+            while i < b.len() {
+                if b[i] == '\\' {
+                    out.push(' ');
+                    if let Some(&n) = b.get(i + 1) {
+                        out.push(blank(n));
+                    }
+                    i += 2;
+                    continue;
+                }
+                if b[i] == '"' {
+                    out.push(' ');
+                    i += 1;
+                    break;
+                }
+                out.push(blank(b[i]));
+                i += 1;
+            }
+        } else if c == '\'' {
+            // a char literal ('x', '\n', '\u{..}') or a lifetime ('a): a literal closes soon
+            let close = if next == Some('\\') { (i + 2..(i + 12).min(b.len())).find(|&k| b[k] == '\'') } else if b.get(i + 2) == Some(&'\'') { Some(i + 2) } else { None };
+            match close {
+                Some(k) => {
+                    out.push_str(&" ".repeat(k + 1 - i));
+                    i = k + 1;
+                }
+                None => {
+                    out.push(c);
+                    i += 1;
+                }
+            }
+        } else {
+            out.push(c);
+            i += 1;
+        }
+    }
+    out
+}
+
+fn word_at(line: &str, word: &str) -> bool {
+    let bytes = line.as_bytes();
+    let mut from = 0;
+    while let Some(k) = line[from..].find(word) {
+        let at = from + k;
+        let before = at.checked_sub(1).map(|p| bytes[p]);
+        let after = bytes.get(at + word.len()).copied();
+        let edge = |c: Option<u8>| !c.is_some_and(|c| c.is_ascii_alphanumeric() || c == b'_');
+        if edge(before) && edge(after) {
+            return true;
+        }
+        from = at + word.len();
+    }
+    false
+}
+
+const SQL_WORDS: [&str; 6] = ["select ", "insert ", "update ", "delete ", " where ", " values"];
+
+/// The findings in one `.rs` file of a site.
+pub fn audit_rs(file: &Path, src: &str) -> Vec<Finding> {
+    let code = code_only(src);
+    let raw: Vec<&str> = src.lines().collect();
+    let mut found = Vec::new();
+    let accepted = |n: usize| raw.get(n).is_some_and(|l| l.contains("phs-audit: ok")) || (n > 0 && raw.get(n - 1).is_some_and(|l| l.contains("phs-audit: ok")));
+    let mut add = |n: usize, level, th, en| found.push(Finding { file: file.to_path_buf(), line: n + 1, level, th, en, accepted: accepted(n) });
+    for (n, line) in code.lines().enumerate() {
+        let t = line.trim();
+        if word_at(line, "unsafe") {
+            add(n, Level::Error, "unsafe ในโค้ดของเว็บ", "unsafe in a site's code");
+        }
+        if t.contains("static mut ") {
+            add(n, Level::Error, "static mut: ค่าที่ทุกคำขอเขียนพร้อมกันได้", "static mut: a value every request may write at once");
+        }
+        if word_at(line, "thread_local") {
+            add(n, Level::Warning, "thread_local!: ค่าที่คำขอหนึ่งทิ้งไว้ให้คำขอถัดไปบน thread เดียวกัน", "thread_local!: what one request leaves for the next on its thread");
+        }
+        if (t.starts_with("static ") || t.starts_with("pub static ") || t.starts_with("pub(crate) static "))
+            && ["Mutex", "RwLock", "RefCell", "Cell<", "OnceLock", "LazyLock", "OnceCell", "Atomic"].iter().any(|k| line.contains(k))
+        {
+            add(n, Level::Warning, "static ที่เปลี่ยนค่าได้: ของที่ทุกคำขอใช้ร่วมกัน", "a static that changes: shared by every request");
+        }
+        if word_at(line, "Command") && (line.contains("Command::new") || line.contains("process::Command")) {
+            add(n, Level::Warning, "เริ่มโปรแกรมอื่นจากเว็บ (Command)", "a program started from the site (Command)");
+        }
+        if line.contains("Html::trusted") {
+            add(n, Level::Note, "Html::trusted: HTML ที่ไม่ถูก escape", "Html::trusted: HTML not escaped");
+        }
+        if t.contains("CSRF") && t.contains("bool") && t.contains("false") {
+            add(n, Level::Note, "หน้านี้รับคำขอจากเว็บอื่น (CSRF = false)", "this route takes changes from other sites (CSRF = false)");
+        }
+        if line.contains("set_header") && raw.get(n).is_some_and(|r| r.contains("Content-Security-Policy") || r.contains("Permissions-Policy")) {
+            add(n, Level::Note, "เปลี่ยนนโยบายความปลอดภัยของหน้า", "a page's security policy changed");
+        }
+        // SQL put together with format!: the text of the literal is in the raw line
+        if line.contains("format!") {
+            let r = raw.get(n).map(|l| l.to_lowercase()).unwrap_or_default();
+            if let Some(q) = r.find("format!") {
+                let lit = &r[q..];
+                if SQL_WORDS.iter().any(|w| lit.contains(w)) && lit.contains('{') {
+                    add(n, Level::Warning, "SQL สร้างด้วย format!: ส่งค่าเป็น parameter แทน", "SQL made with format!: send the values as parameters");
+                }
+            }
+        }
+    }
+    found
+}
+
+/// The findings in one `.phs` page.
+pub fn audit_phs(file: &Path, src: &str) -> Vec<Finding> {
+    let raw: Vec<&str> = src.lines().collect();
+    raw.iter()
+        .enumerate()
+        .filter(|(_, l)| l.contains("<?raw"))
+        .map(|(n, l)| Finding {
+            file: file.to_path_buf(),
+            line: n + 1,
+            level: Level::Note,
+            th: "<?raw: HTML ที่ไม่ถูก escape (ค่าต้องเป็น Html)",
+            en: "<?raw: HTML not escaped (the value must be Html)",
+            accepted: l.contains("phs-audit: ok") || (n > 0 && raw[n - 1].contains("phs-audit: ok")),
+        })
+        .collect()
+}
+
+/// Every finding in the site at `root`, by file and line.
+pub fn audit(root: &Path) -> Vec<Finding> {
+    fn walk(dir: &Path, files: &mut Vec<PathBuf>) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') || name == "target" || name == "public" || name == "data" {
+                continue;
+            }
+            if p.is_dir() {
+                walk(&p, files);
+            } else if (name.ends_with(".rs") && !name.ends_with("_page.rs") && !name.ends_with("_part.rs") && name != "phs_site.rs") || name.ends_with(".phs") {
+                files.push(p);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    walk(root, &mut files);
+    files.sort();
+    let mut found = Vec::new();
+    for f in &files {
+        let Ok(src) = std::fs::read_to_string(f) else { continue };
+        let rel = f.strip_prefix(root).unwrap_or(f);
+        if f.extension().is_some_and(|e| e == "phs") {
+            found.extend(audit_phs(rel, &src));
+        } else {
+            found.extend(audit_rs(rel, &src));
+        }
+    }
+    let main = root.join("src").join("main.rs");
+    if let Ok(src) = std::fs::read_to_string(&main) {
+        if !src.contains("#![forbid(unsafe_code)]") {
+            found.push(Finding {
+                file: PathBuf::from("src").join("main.rs"),
+                line: 1,
+                level: Level::Warning,
+                th: "ไม่มี #![forbid(unsafe_code)] บนสุดของ main.rs",
+                en: "no #![forbid(unsafe_code)] at the top of main.rs",
+                accepted: src.contains("phs-audit: ok"),
+            });
+        }
+    }
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kinds(src: &str) -> Vec<(usize, Level, bool)> {
+        audit_rs(Path::new("x.rs"), src).iter().map(|f| (f.line, f.level, f.accepted)).collect()
+    }
+
+    #[test]
+    fn strings_and_comments_are_not_code() {
+        let c = code_only("let a = \"unsafe\"; // unsafe\n/* static mut */ let b = r#\"unsafe\"#; let c = 'u'; fn f<'a>() {}");
+        assert!(!c.contains("unsafe") && !c.contains("static mut"), "{c}");
+        assert!(c.contains("fn f<'a>()"), "a lifetime stays: {c}");
+        assert_eq!(c.lines().count(), 2, "lines kept");
+    }
+
+    #[test]
+    fn what_it_finds() {
+        assert_eq!(kinds("fn f() { unsafe { x() } }"), [(1, Level::Error, false)]);
+        assert_eq!(kinds("static mut N: u32 = 0;"), [(1, Level::Error, false)]);
+        assert_eq!(kinds("thread_local! { static A: u8 = 0; }"), [(1, Level::Warning, false)]);
+        assert_eq!(kinds("static HITS: AtomicU64 = AtomicU64::new(0);"), [(1, Level::Warning, false)]);
+        assert_eq!(kinds("static NAME: &str = \"ไผ่\";"), [], "a constant is fine");
+        assert_eq!(kinds("let q = format!(\"SELECT * FROM t WHERE id = {id}\");"), [(1, Level::Warning, false)]);
+        assert_eq!(kinds("let m = format!(\"{n} items selected\");"), [], "not SQL");
+        assert_eq!(kinds("std::process::Command::new(\"sh\")"), [(1, Level::Warning, false)]);
+        assert_eq!(kinds("pub const CSRF: bool = false;"), [(1, Level::Note, false)]);
+        assert_eq!(kinds("let h = Html::trusted(x);"), [(1, Level::Note, false)]);
+        assert_eq!(kinds("let s = \"unsafe static mut thread_local\"; // unsafe"), [], "only words in strings and comments");
+        assert_eq!(kinds("fn unsafe_name() {}"), [], "part of a name");
+    }
+
+    #[test]
+    fn accepted_with_a_reason() {
+        assert_eq!(kinds("// phs-audit: ok counter of visits, read only for the footer\nstatic HITS: AtomicU64 = AtomicU64::new(0);"), [(2, Level::Warning, true)]);
+        assert_eq!(kinds("static HITS: AtomicU64 = AtomicU64::new(0); // phs-audit: ok visits"), [(1, Level::Warning, true)]);
+    }
+
+    #[test]
+    fn pages_with_raw() {
+        let f = audit_phs(Path::new("p.phs"), "<p>\n<?raw body ?>\n</p>");
+        assert_eq!((f.len(), f[0].line, f[0].level), (1, 2, Level::Note));
+    }
+}

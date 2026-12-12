@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode, Stdio};
 use std::time::{Duration, Instant, SystemTime};
 
+mod audit;
 mod conf;
 mod phsa;
 mod serve;
@@ -24,6 +25,7 @@ const USAGE: &str = "ภาษาไผ่ · PHS (Phai Hypertext Server)
   phs new DIR [NAME]              สร้างเว็บใหม่ / a new site
   phs build [DIR] [--release]     ตรวจหน้าและ build / check the pages and build
   phs check [DIR]                 ตรวจหน้าอย่างเดียว / only check the pages
+  phs audit [DIR]                 ตรวจความปลอดภัยของโค้ดเว็บ / check the site's code for what is unsafe
   phs dev [DIR] [--listen ADDR]   รัน แก้แล้วเห็นผล / run, rebuilt on every change
   phs bench URL [--conns N] [--seconds S]   วัดคำขอต่อวินาที / requests per second
   phs pack [DIR] [--target T] [--program FILE] [--out FILE]   เว็บทั้งเว็บเป็นไฟล์ .phsa / the site as one .phsa
@@ -68,6 +70,7 @@ fn main() -> ExitCode {
         },
         "build" => build(&dir(&[]), flag("--release")).map(|_| ()),
         "check" => check(&dir(&[])),
+        "audit" => audit_cmd(&dir(&[])),
         "dev" => dev(&dir(&["--listen"]), &value("--listen").unwrap_or_else(|| "127.0.0.1:8080".into())),
         "bench" => match rest.first() {
             Some(url) => bench(url, value("--conns").and_then(|v| v.parse().ok()).unwrap_or(16), value("--seconds").and_then(|v| v.parse().ok()).unwrap_or(10)),
@@ -231,6 +234,31 @@ fn check(root: &Path) -> Result<(), String> {
         return Err(format!("phs: ไฟล์ที่ phs เขียนไม่ตรงกับหน้า (run phs build) / out of date: {}", stale.join(", ")));
     }
     eprintln!("phs: หน้าถูกทั้งหมด {} หน้า / all {} pages check", s.pages.len(), s.pages.len());
+    // the audit's errors fail the check; its warnings and notes are for phs audit
+    let found = audit::audit(root);
+    let errors: Vec<_> = found.iter().filter(|f| f.level == audit::Level::Error && !f.accepted).collect();
+    if !errors.is_empty() {
+        return Err(errors.iter().map(|f| format!("{f}\n")).collect::<String>() + "phs: แก้ก่อน หรือดู phs audit / fix these first, or see phs audit");
+    }
+    let rest = found.iter().filter(|f| f.level != audit::Level::Note && !f.accepted).count();
+    if rest > 0 {
+        eprintln!("phs: มีคำเตือน {rest} ข้อ ดูด้วย phs audit / {rest} warning(s): see phs audit");
+    }
+    Ok(())
+}
+
+/// `phs audit`: every finding, and 1 when an error or a warning is not accepted.
+fn audit_cmd(root: &Path) -> Result<(), String> {
+    let found = audit::audit(root);
+    for f in &found {
+        println!("{f}");
+    }
+    let open = found.iter().filter(|f| f.level != audit::Level::Note && !f.accepted).count();
+    let notes = found.iter().filter(|f| f.level == audit::Level::Note).count();
+    if open > 0 {
+        return Err(format!("phs audit: ต้องแก้ {open} ข้อ (หรือเขียน phs-audit: ok พร้อมเหตุผล) / {open} to fix (or accept with phs-audit: ok and why)"));
+    }
+    eprintln!("phs audit: ผ่าน, จุดที่เปิดค่าปลอดภัยเอง {notes} ที่ / passed, {notes} place(s) a safe default is opened on purpose");
     Ok(())
 }
 
@@ -432,7 +460,7 @@ fn new_site(dir: &Path, name: Option<&str>) -> Result<(), String> {
             &*Box::leak(format!("{pkg}.phj").into_boxed_str()),
             format!("# Phai Studio project: a website of ภาษาไผ่ · PHS (docs/phaiproject.md in phai-studio).\nname = {}\nabout = \"เว็บไซต์ไผ่\"\ncargo = \"Cargo.toml\"\nopen = \"pages/index.phs\"\n", phs_compile::gen::literal(title)),
         ),
-        ("src/main.rs", "// A site of ภาษาไผ่ · PHS: its pages are in pages/, phs writes src/phs_site.rs from them.\nmod phs_site;\n\nfn main() {\n    phs::run(phs_site::SITE);\n}\n".into()),
+        ("src/main.rs", "// A site of ภาษาไผ่ · PHS: its pages are in pages/, phs writes src/phs_site.rs from them.\n#![forbid(unsafe_code)]\nmod phs_site;\n\nfn main() {\n    phs::run(phs_site::SITE);\n}\n".into()),
         ("src/site.rs", "//! What every page of this site sees: functions written here can be called from any .phs.\n\nuse phs::prelude::*;\n\n/// The site's name, in the layout's <title>.\npub fn site_name() -> &'static str {\n    t(\"เว็บไซต์ไผ่\")\n}\n".into()),
         (
             "layouts/main.phs",
