@@ -36,27 +36,46 @@ pub fn content_type(path: &Path) -> &'static str {
     }
 }
 
-/// The file of `public/` a decoded path names, if there is one and it may be sent. Refused: a
-/// part beginning with `.` (`.env`, `.git`), one Windows reads otherwise (`a:b` streams, `con`,
-/// a trailing dot or space), and anything whose real place (after links) is outside `public/`.
-pub fn public_file(public: &Path, path: &str) -> Option<PathBuf> {
-    let mut full = public.to_path_buf();
+/// The file of `public/` a decoded path names, opened, if there is one and it may be sent, with
+/// its path (for its type). Refused: a part beginning with `.` (`.env`, `.git`), one Windows reads
+/// otherwise (`a:b` streams, `con`, a trailing dot or space), and anything outside `public/`.
+///
+/// What is sent is the very file opened here: nothing is checked first and opened again later,
+/// so a link or a folder put in its place in between leads nowhere (blueprint 6.1, p1). On Linux
+/// it is opened with openat2 beneath `public/` (phai-beneath): the kernel refuses `..` and every
+/// link on the way and at the end, at the moment of the open. Elsewhere its real place is checked
+/// and the handle then checked again against it.
+pub fn public_file(public: &Path, path: &str) -> Option<(std::fs::File, PathBuf)> {
+    let mut rel = PathBuf::new();
     for part in path.split('/').filter(|p| !p.is_empty()) {
         if !part_ok(part) {
             return None;
         }
-        full.push(part);
+        rel.push(part);
     }
-    if full == public {
+    if rel.as_os_str().is_empty() {
         return None;
     }
-    let meta = std::fs::metadata(&full).ok()?;
-    if !meta.is_file() {
-        return None;
-    }
+    let f = open_beneath(public, &rel)?;
+    f.metadata().ok()?.is_file().then(|| (f, public.join(rel)))
+}
+
+#[cfg(target_os = "linux")]
+fn open_beneath(public: &Path, rel: &Path) -> Option<std::fs::File> {
+    phai_beneath::open(public, rel, phai_beneath::How::READ).ok()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn open_beneath(public: &Path, rel: &Path) -> Option<std::fs::File> {
+    let full = public.join(rel);
     let real = full.canonicalize().ok()?;
-    let root = public.canonicalize().ok()?;
-    real.starts_with(&root).then_some(full)
+    if !real.starts_with(public.canonicalize().ok()?) {
+        return None;
+    }
+    let f = std::fs::File::open(&real).ok()?;
+    // the one opened is the one checked: same size and time as the place checked
+    let (a, b) = (f.metadata().ok()?, std::fs::metadata(&real).ok()?);
+    (a.len() == b.len() && a.modified().ok() == b.modified().ok()).then_some(f)
 }
 
 fn part_ok(part: &str) -> bool {
@@ -86,6 +105,28 @@ mod tests {
             assert!(public_file(&public, bad).is_none(), "{bad}");
         }
         assert_eq!(content_type(Path::new("a/B.CSS")), "text/css; charset=utf-8");
+        // what comes back is the file itself, opened
+        let (mut f, p) = public_file(&public, "/css/site.css").unwrap();
+        let mut got = String::new();
+        std::io::Read::read_to_string(&mut f, &mut got).unwrap();
+        assert_eq!((got.as_str(), p.ends_with("site.css")), ("p{}", true));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A link in public/ that leads out is never followed; on Linux no link is followed at all.
+    #[cfg(unix)]
+    #[test]
+    fn links_lead_nowhere() {
+        let dir = std::env::temp_dir().join(format!("phs-links-{}", std::process::id()));
+        let public = dir.join("public");
+        std::fs::create_dir_all(public.join("in")).unwrap();
+        std::fs::write(dir.join("secret.txt"), "no").unwrap();
+        std::fs::write(public.join("in/ok.txt"), "ok").unwrap();
+        std::os::unix::fs::symlink(dir.join("secret.txt"), public.join("out.txt")).unwrap();
+        std::os::unix::fs::symlink(&dir, public.join("up")).unwrap();
+        assert!(public_file(&public, "/out.txt").is_none());
+        assert!(public_file(&public, "/up/secret.txt").is_none());
+        assert!(public_file(&public, "/in/ok.txt").is_some());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

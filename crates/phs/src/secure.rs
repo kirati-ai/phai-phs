@@ -173,30 +173,34 @@ pub fn private_file(path: &std::path::Path) -> std::io::Result<std::fs::File> {
 /// Whether `inner` is `outer` or inside it, by where each really is (links followed); a folder
 /// not made yet is judged by its nearest parent that is there.
 pub fn is_within(inner: &std::path::Path, outer: &std::path::Path) -> bool {
+    // part by part from the start: each step's real place while it is there (links followed, `..`
+    // taken where it really leads), then the parts not made yet as they read
     let real = |p: &std::path::Path| {
-        let mut p = p.to_path_buf();
-        let mut rest: Vec<std::ffi::OsString> = Vec::new();
-        loop {
-            if let Ok(c) = p.canonicalize() {
-                // the parts not made yet, `..` and `.` taken as they read (Linux will not
-                // canonicalize a path through a folder that is not there)
-                let mut out = c;
-                for part in rest.into_iter().rev() {
-                    match part.to_str() {
-                        Some("..") => {
-                            out.pop();
-                        }
-                        Some(".") => {}
-                        _ => out.push(part),
-                    }
+        use std::path::Component;
+        let mut out = std::path::PathBuf::new();
+        let mut there = true;
+        for c in p.components() {
+            match c {
+                Component::CurDir => continue,
+                Component::ParentDir if !there => {
+                    out.pop();
                 }
-                return Some(out);
+                Component::Prefix(_) | Component::RootDir => {
+                    out.push(c);
+                    continue;
+                }
+                _ => out.push(c),
             }
-            rest.push(p.file_name()?.to_os_string());
-            if !p.pop() {
-                return None;
+            // tried again at every step: a `..` back to a place that is there is followed for real
+            match out.canonicalize() {
+                Ok(r) => {
+                    out = r;
+                    there = true;
+                }
+                Err(_) => there = false,
             }
         }
+        Some(out)
     };
     match (real(inner), real(outer)) {
         (Some(i), Some(o)) => i.starts_with(o),
@@ -568,6 +572,7 @@ mod tests {
         assert!(is_within(&d.join("public/x"), &d.join("public")));
         assert!(is_within(&d.join("public/not-made/yet"), &d.join("public")), "a folder not made yet");
         assert!(is_within(&d.join("other/../public/x"), &d.join("public")), "a way round");
+        assert!(!is_within(&d.join("public/not-made/../../data"), &d.join("public")), "out again through a folder not made");
         assert!(!is_within(&d.join("data"), &d.join("public")));
         assert!(!is_within(&d.join("public-2"), &d.join("public")), "a name that only starts the same");
         let _ = std::fs::remove_dir_all(&d);

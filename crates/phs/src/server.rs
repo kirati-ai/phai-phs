@@ -238,23 +238,27 @@ fn send_reply(wire: &mut dyn Wire, r: Reply, root: &std::path::Path) -> io::Resu
         }
         Body::File(path) => {
             let path = if path.is_relative() { root.join(path) } else { path };
-            let mut f = std::fs::File::open(&path)?;
-            let len = f.metadata()?.len();
-            wire.head(r.status, &fields, Some(len))?;
-            let mut buf = vec![0u8; 64 * 1024];
-            let mut left = len;
-            while left > 0 {
-                let n = f.read(&mut buf)?;
-                if n == 0 {
-                    break; // the file got shorter while sent: the connection ends short
-                }
-                let n = n.min(left as usize);
-                wire.body(&buf[..n])?;
-                left -= n as u64;
-            }
-            wire.end()
+            send_file(wire, r.status, &fields, std::fs::File::open(&path)?)
         }
     }
+}
+
+/// An opened file, sent a piece at a time.
+fn send_file(wire: &mut dyn Wire, status: u16, fields: &[(String, String)], mut f: std::fs::File) -> io::Result<()> {
+    let len = f.metadata()?.len();
+    wire.head(status, fields, Some(len))?;
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut left = len;
+    while left > 0 {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break; // the file got shorter while sent: the connection ends short
+        }
+        let n = n.min(left as usize);
+        wire.body(&buf[..n])?;
+        left -= n as u64;
+    }
+    wire.end()
 }
 
 /// HTTP/1.1 through phai-http: the length when known, chunks otherwise (`Close` for HTTP/1.0).
@@ -724,12 +728,15 @@ fn answer<D: 'static>(shared: &Shared<D>, http: phai_http::Request, wire: &mut d
         return send_reply(wire, Reply::status(308).with("Location", &to), &cfg.root).is_ok();
     }
     if matches!(http.method.as_str(), "GET" | "HEAD") {
-        if let Some(file) = crate::files::public_file(&cfg.root.join("public"), &path) {
-            let mut r = Reply::file(file);
+        if let Some((f, file)) = crate::files::public_file(&cfg.root.join("public"), &path) {
+            let mut fields = vec![
+                ("Content-Type".to_string(), crate::files::content_type(&file).to_string()),
+                ("X-Content-Type-Options".to_string(), "nosniff".to_string()),
+            ];
             if cfg.dev {
-                r = r.with("Cache-Control", "no-cache");
+                fields.push(("Cache-Control".to_string(), "no-cache".to_string()));
             }
-            return send_reply(wire, r, &cfg.root).is_ok();
+            return send_file(wire, 200, &fields, f).is_ok();
         }
     }
     let Some((i, params)) = shared.router.find(&path) else {
