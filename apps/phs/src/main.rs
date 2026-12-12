@@ -1,0 +1,322 @@
+//! `phs`: the program people use (docs/blueprint.md 3.1). Works with any editor, without Studio;
+//! Phai Studio calls the same.
+//!
+//! - `phs new DIR [NAME]`  a new site: pages/index.phs, a layout, public/, src/
+//! - `phs build [DIR] [--release]`  pages checked and written as Rust, then cargo build
+//! - `phs check [DIR]`  pages checked; the files phs writes must be up to date
+//! - `phs dev [DIR] [--listen ADDR]`  build, run, and build again when a file changes; the page in
+//!   the browser reloads itself
+
+#![forbid(unsafe_code)]
+
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitCode, Stdio};
+use std::time::{Duration, Instant, SystemTime};
+
+use phs_compile::site::{self, Built};
+use phs_compile::Pos;
+
+const USAGE: &str = "ภาษาไผ่ · PHS (Phai Hypertext Server)
+  phs new DIR [NAME]              สร้างเว็บใหม่ / a new site
+  phs build [DIR] [--release]     ตรวจหน้าและ build / check the pages and build
+  phs check [DIR]                 ตรวจหน้าอย่างเดียว / only check the pages
+  phs dev [DIR] [--listen ADDR]   รัน แก้แล้วเห็นผล / run, rebuilt on every change
+";
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let Some(cmd) = args.first() else {
+        eprint!("{USAGE}");
+        return ExitCode::from(2);
+    };
+    let rest = &args[1..];
+    let flag = |f: &str| rest.iter().any(|a| a == f);
+    let value = |f: &str| rest.iter().position(|a| a == f).and_then(|i| rest.get(i + 1)).cloned();
+    let dir = |skip_values: &[&str]| -> PathBuf {
+        let mut i = 0;
+        while i < rest.len() {
+            if skip_values.contains(&rest[i].as_str()) {
+                i += 2;
+                continue;
+            }
+            if !rest[i].starts_with("--") {
+                return PathBuf::from(&rest[i]);
+            }
+            i += 1;
+        }
+        PathBuf::from(".")
+    };
+    let result = match cmd.as_str() {
+        "new" => match rest.first() {
+            Some(d) => new_site(Path::new(d), rest.get(1).map(String::as_str)),
+            None => Err("phs new DIR [NAME]".into()),
+        },
+        "build" => build(&dir(&[]), flag("--release")).map(|_| ()),
+        "check" => check(&dir(&[])),
+        "dev" => dev(&dir(&["--listen"]), &value("--listen").unwrap_or_else(|| "127.0.0.1:8080".into())),
+        "--help" | "-h" | "help" => {
+            print!("{USAGE}");
+            Ok(())
+        }
+        "--version" | "-V" => {
+            println!("phs {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
+        other => Err(format!("ไม่รู้จักคำสั่ง {other} / unknown command {other}\n{USAGE}")),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            if !e.is_empty() {
+                eprintln!("{e}");
+            }
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The site's name, from its Cargo.toml.
+fn package_name(root: &Path) -> Result<String, String> {
+    let toml = std::fs::read_to_string(root.join("Cargo.toml")).map_err(|e| format!("ไม่มี Cargo.toml ใน {} / no Cargo.toml: {e}", root.display()))?;
+    let mut in_package = false;
+    for line in toml.lines() {
+        let l = line.trim();
+        if l.starts_with('[') {
+            in_package = l == "[package]";
+        } else if in_package {
+            if let Some(v) = l.strip_prefix("name").map(str::trim).and_then(|v| v.strip_prefix('=')) {
+                return Ok(v.trim().trim_matches('"').to_string());
+            }
+        }
+    }
+    Err("Cargo.toml ไม่มี [package] name / no [package] name".into())
+}
+
+/// Checks and writes the pages: the errors, Thai then English, if any.
+fn generate(root: &Path, release: bool) -> Result<Built, String> {
+    let name = package_name(root)?;
+    let s = site::scan(root).map_err(|e| e.to_string())?;
+    for w in &s.warnings {
+        eprintln!("phs: เตือน / warning: {w}");
+    }
+    let built = site::build(&s, &name, release).map_err(|errs| {
+        let mut out = String::new();
+        for e in &errs {
+            out.push_str(&format!("{e}\n"));
+        }
+        out.push_str(&format!("phs: ผิด {} ที่ / {} error(s)", errs.len(), errs.len()));
+        out
+    })?;
+    site::write(root, &built).map_err(|e| format!("phs: {e}"))?;
+    Ok(built)
+}
+
+/// `cargo build`, its errors shown at the `.phs` line they came from.
+fn cargo_build(root: &Path, built: &Built, release: bool) -> Result<(), String> {
+    let mut cmd = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
+    cmd.arg("build").arg("--offline").arg("--color=never").current_dir(root).stdout(Stdio::null()).stderr(Stdio::piped());
+    if release {
+        cmd.arg("--release");
+    }
+    let out = cmd.output().map_err(|e| format!("phs: เรียก cargo ไม่ได้ / cannot run cargo: {e}"))?;
+    let text = String::from_utf8_lossy(&out.stderr);
+    if out.status.success() {
+        return Ok(());
+    }
+    Err(map_errors(&text, built))
+}
+
+/// `--> pages/shop_page.rs:12:30` becomes `--> pages/shop.phs:3:9`, the place the writer wrote.
+pub fn map_errors(text: &str, built: &Built) -> String {
+    let mut out = String::new();
+    for line in text.lines() {
+        if line.trim_start().starts_with("Compiling") || line.trim_start().starts_with("Blocking") {
+            continue;
+        }
+        let mapped = line.find("--> ").and_then(|i| {
+            let place = &line[i + 4..];
+            let mut parts = place.rsplitn(3, ':');
+            let col: u32 = parts.next()?.trim().parse().ok()?;
+            let ln: u32 = parts.next()?.parse().ok()?;
+            let file = parts.next()?;
+            let (src, pos) = built.source_of(file, Pos::new(ln, col))?;
+            Some(format!("{}--> {src}:{}:{}   (phs: {file}:{ln}:{col})", &line[..i], pos.line, pos.col))
+        });
+        out.push_str(mapped.as_deref().unwrap_or(line));
+        out.push('\n');
+    }
+    out
+}
+
+fn build(root: &Path, release: bool) -> Result<Built, String> {
+    let t = Instant::now();
+    let built = generate(root, release)?;
+    cargo_build(root, &built, release)?;
+    eprintln!("phs: build เสร็จใน {:.2} วินาที / built in {:.2} s", t.elapsed().as_secs_f64(), t.elapsed().as_secs_f64());
+    Ok(built)
+}
+
+fn check(root: &Path) -> Result<(), String> {
+    let name = package_name(root)?;
+    let s = site::scan(root).map_err(|e| e.to_string())?;
+    let built = site::build(&s, &name, false).map_err(|errs| errs.iter().map(|e| format!("{e}\n")).collect::<String>() + &format!("phs: ผิด {} ที่ / {} error(s)", errs.len(), errs.len()))?;
+    let mut stale = Vec::new();
+    for (f, code) in &built.files {
+        if std::fs::read_to_string(root.join(f)).ok().as_deref() != Some(code.as_str()) {
+            stale.push(f.clone());
+        }
+    }
+    if !stale.is_empty() {
+        return Err(format!("phs: ไฟล์ที่ phs เขียนไม่ตรงกับหน้า (run phs build) / out of date: {}", stale.join(", ")));
+    }
+    eprintln!("phs: หน้าถูกทั้งหมด {} หน้า / all {} pages check", s.pages.len(), s.pages.len());
+    Ok(())
+}
+
+/// The newest change under the folders a site is made of (not the files phs writes, not target/).
+fn newest(root: &Path) -> SystemTime {
+    fn walk(dir: &Path, newest: &mut SystemTime) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with('.') || name.ends_with("_page.rs") || name.ends_with("_part.rs") || name == "phs_site.rs" || name.ends_with(".phs-tmp") {
+                continue;
+            }
+            if p.is_dir() {
+                walk(&p, newest);
+            } else if let Ok(m) = e.metadata().and_then(|m| m.modified()) {
+                *newest = (*newest).max(m);
+            }
+        }
+    }
+    let mut t = SystemTime::UNIX_EPOCH;
+    for d in ["pages", "parts", "layouts", "src", "public"] {
+        walk(&root.join(d), &mut t);
+    }
+    if let Ok(m) = std::fs::metadata(root.join("Cargo.toml")).and_then(|m| m.modified()) {
+        t = t.max(m);
+    }
+    t
+}
+
+fn start(root: &Path, name: &str, listen: &str) -> Result<Child, String> {
+    let exe = root.join("target").join("debug").join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+    Command::new(&exe)
+        .args(["--dev", "--listen", listen, "--root"])
+        .arg(root)
+        .spawn()
+        .map_err(|e| format!("phs: เริ่ม {} ไม่ได้ / cannot start: {e}", exe.display()))
+}
+
+/// Waits until the site answers on `listen` (at most 10 seconds).
+fn wait_listening(listen: &str) -> bool {
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_secs(10) {
+        if std::net::TcpStream::connect(listen).is_ok() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    false
+}
+
+fn dev(root: &Path, listen: &str) -> Result<(), String> {
+    let name = package_name(root)?;
+    let mut child: Option<Child> = None;
+    let mut seen = SystemTime::UNIX_EPOCH;
+    loop {
+        let now = newest(root);
+        if now != seen {
+            seen = now;
+            let t = Instant::now();
+            match generate(root, false).and_then(|b| cargo_build(root, &b, false)) {
+                Ok(()) => {
+                    let built_in = t.elapsed();
+                    if let Some(mut c) = child.take() {
+                        let _ = c.kill();
+                        let _ = c.wait();
+                    }
+                    let c = start(root, &name, listen)?;
+                    child = Some(c);
+                    let up = wait_listening(listen);
+                    eprintln!(
+                        "phs dev: พร้อมใน {:.2} วินาที (build {:.2}) ที่ http://{listen}/ / ready in {:.2} s{}",
+                        t.elapsed().as_secs_f64(),
+                        built_in.as_secs_f64(),
+                        t.elapsed().as_secs_f64(),
+                        if up { "" } else { " (not answering yet)" }
+                    );
+                }
+                Err(e) => {
+                    eprintln!("{e}\nphs dev: แก้แล้วบันทึก จะ build ใหม่เอง (the last good build keeps running)");
+                }
+            }
+        }
+        if let Some(c) = child.as_mut() {
+            if let Ok(Some(status)) = c.try_wait() {
+                eprintln!("phs dev: เว็บหยุด ({status}) จะเริ่มใหม่เมื่อมีการแก้ไฟล์ / the site stopped; it starts again on the next change");
+                child = None;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Where this program's own `phs` crate is, for a new site's Cargo.toml (until phs is on crates.io).
+fn phs_crate() -> String {
+    let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/phs");
+    let p = here.canonicalize().unwrap_or(here);
+    let s = p.to_string_lossy().replace('\\', "/");
+    s.strip_prefix("//?/").unwrap_or(&s).to_string()
+}
+
+fn new_site(dir: &Path, name: Option<&str>) -> Result<(), String> {
+    if dir.join("Cargo.toml").exists() || dir.join("pages").exists() {
+        return Err(format!("phs: {} มีเว็บอยู่แล้ว / already holds a site", dir.display()));
+    }
+    let folder = dir.file_name().and_then(|n| n.to_str()).unwrap_or("site").to_string();
+    let pkg: String = folder.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect::<String>().trim_matches('-').to_string();
+    // a Thai folder name gives no ASCII: the package is then `phai-site`
+    let pkg = if pkg.is_empty() { "phai-site".to_string() } else if pkg.starts_with(|c: char| c.is_ascii_digit()) { format!("site-{pkg}") } else { pkg };
+    let title = name.unwrap_or(&folder);
+    let files: Vec<(&str, String)> = vec![
+        (
+            "Cargo.toml",
+            format!(
+                "# A site of ภาษาไผ่ · PHS (docs/phs.md). `phs dev` runs it; `phs build --release` builds it to put on a server.\n[package]\nname = \"{pkg}\"\nversion = \"0.1.0\"\nedition = \"2021\"\npublish = false\n\n[package.metadata.phs]\ntitle = {}\n\n[dependencies]\nphs = {{ path = \"{}\" }}\n\n# a site is a workspace of its own\n[workspace]\n",
+                phs_compile::gen::literal(title),
+                phs_crate()
+            ),
+        ),
+        (
+            &*Box::leak(format!("{pkg}.phj").into_boxed_str()),
+            format!("# Phai Studio project: a website of ภาษาไผ่ · PHS (docs/phaiproject.md in phai-studio).\nname = {}\nabout = \"เว็บไซต์ไผ่\"\ncargo = \"Cargo.toml\"\nopen = \"pages/index.phs\"\n", phs_compile::gen::literal(title)),
+        ),
+        ("src/main.rs", "// A site of ภาษาไผ่ · PHS: its pages are in pages/, phs writes src/phs_site.rs from them.\nmod phs_site;\n\nfn main() {\n    phs::run(phs_site::SITE);\n}\n".into()),
+        ("src/site.rs", "//! What every page of this site sees: functions written here can be called from any .phs.\n\nuse phs::prelude::*;\n\n/// The site's name, in the layout's <title>.\npub fn site_name() -> &'static str {\n    t(\"เว็บไซต์ไผ่\")\n}\n".into()),
+        (
+            "layouts/main.phs",
+            "<!DOCTYPE html>\n<html lang=\"th\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title><?= title ?> · <?= site_name() ?></title>\n<link rel=\"stylesheet\" href=\"/site.css\">\n</head>\n<body>\n<main>\n<?slot ?>\n</main>\n</body>\n</html>\n".into(),
+        ),
+        (
+            "pages/index.phs",
+            "<?phs layout \"main\" ?>\n<?phs let title = \"หน้าแรก\"; ?>\n<h1>สวัสดี <?= name ?></h1>\n<p>วันนี้ <?= thai_date_of(now) ?></p>\n<ul>\n<?phs for (i, item) in items.iter().enumerate() { ?>\n  <li><?= thai_digits(i + 1) ?>. <?= item ?></li>\n<?phs } ?>\n</ul>\n".into(),
+        ),
+        (
+            "pages/index.rs",
+            "use crate::phs_site::prelude::*;\n\npub struct Page {\n    pub name: String,\n    pub now: i64,\n    pub items: Vec<String>,\n}\n\npub fn load(req: &Request, _db: &Db) -> Result<Page> {\n    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;\n    Ok(Page {\n        name: req.query(\"name\").unwrap_or(\"ชาวไผ่\").to_string(),\n        now,\n        items: vec![\"หนึ่งไฟล์หนึ่งหน้า\".into(), \"แก้แล้วรีเฟรชก็เห็นผล\".into(), \"ค่าที่แสดง escape ให้เสมอ\".into()],\n    })\n}\n".into(),
+        ),
+        ("public/site.css", "body { font-family: system-ui, \"Noto Sans Thai\", sans-serif; max-width: 48rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.7; }\n".into()),
+        (".gitignore", "/target\n".into()),
+    ];
+    for (f, content) in &files {
+        let p = dir.join(f);
+        std::fs::create_dir_all(p.parent().unwrap()).map_err(|e| e.to_string())?;
+        std::fs::write(&p, content).map_err(|e| format!("{}: {e}", p.display()))?;
+    }
+    std::fs::create_dir_all(dir.join("parts")).map_err(|e| e.to_string())?;
+    eprintln!("phs: สร้าง {} แล้ว: cd {} แล้ว phs dev / created; run phs dev in it", dir.display(), dir.display());
+    Ok(())
+}

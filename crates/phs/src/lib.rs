@@ -1,4 +1,30 @@
 //! ภาษาไผ่ · PHS: Rust on the web the way PHP is - one `.phs` file a page, HTML with
 //! `<?= ?>` and `<?phs ?>`, compiled to Rust and served by Phai's own HTTP server.
 //!
-//! Nothing is here yet: the spec is `docs/phs.md`, the plan its section 9 (ร1 first).
+//! This crate is what a site runs on: escaping by place ([`esc`]), pages sent as they are made
+//! ([`Out`]), requests and replies ([`Request`], [`Reply`]), the routes ([`route`]), the files of
+//! `public/` ([`files`]) and the server ([`server`]). The compiler is `phs-compile`; the spec is
+//! `docs/phs.md`.
+
+#![forbid(unsafe_code)]
+
+pub mod esc;
+pub mod files;
+pub mod out;
+pub mod request;
+pub mod route;
+pub mod server;
+pub mod thai;
+
+pub use esc::ToJson;
+pub use out::{render_html, Html, IsHtml, MemoryWire, Out, Wire};
+pub use request::{not_found, Body, Error, FieldError, FromField, FromForm, NotFound, Reply, Request, Result};
+pub use route::{Route, Seg};
+pub use server::{run, serve, Answer, Config, Server, Site};
+pub use thai::{baht, money, t, thai_date, thai_date_of, thai_date_short, thai_digits};
+
+/// What every page and its `.rs` see (docs/phs.md 4).
+pub mod prelude {
+    pub use crate::{baht, money, not_found, t, thai_date, thai_date_of, thai_date_short, thai_digits};
+    pub use crate::{form, impl_json, FromForm, Html, Out, Reply, Request, Result, ToJson};
+}

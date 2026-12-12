@@ -1,0 +1,547 @@
+//! The server of a site: phai-http reads each request, a fixed number of threads answer
+//! (docs/blueprint.md 4 and 6). What it bears: a queue with an end (full: 503 at once), time
+//! limits on reading and writing, a page that panics (500, that request only), a page that never
+//! ends (its connection gets 503 and is closed, a new thread takes its place), long runs (nothing
+//! kept per request).
+
+use std::io::{self, BufReader, BufWriter, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use crate::out::{Out, Wire};
+use crate::request::{Body, NotFound, Reply, Request, Result};
+use crate::route::{self, Route};
+
+/// A site, as `phs build` writes it into `src/phs_site.rs`.
+pub struct Site<D: 'static> {
+    pub name: &'static str,
+    pub routes: &'static [Route],
+    /// Answers route `i`.
+    pub call: fn(usize, &mut Request, &D, &mut Answer) -> Result<()>,
+    /// Opens the site's database, once for each thread.
+    pub open_db: fn() -> Result<D>,
+}
+
+impl<D> Clone for Site<D> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<D> Copy for Site<D> {}
+
+/// How the server runs.
+#[derive(Debug, Clone)]
+pub struct Config {
+    pub listen: String,
+    /// Threads that answer; each holds its own database connection.
+    pub threads: usize,
+    /// Connections waiting for a thread; more get 503 at once.
+    pub queue: usize,
+    /// The site's folder (`public/` is in it).
+    pub root: PathBuf,
+    /// `phs dev`: pages reload themselves, `<?debug ?>` shows, errors are shown in full.
+    pub dev: bool,
+    /// How long a page may take before its connection is answered 503 and the thread replaced.
+    pub page_limit: Duration,
+    pub read_timeout: Duration,
+    pub write_timeout: Duration,
+    pub limits: phai_http::Limits,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        let threads = std::thread::available_parallelism().map(|n| n.get() * 2).unwrap_or(4).clamp(2, 64);
+        Config {
+            listen: "127.0.0.1:8080".into(),
+            threads,
+            queue: threads * 64,
+            root: PathBuf::from("."),
+            dev: false,
+            page_limit: Duration::from_secs(30),
+            read_timeout: Duration::from_secs(10),
+            write_timeout: Duration::from_secs(30),
+            limits: phai_http::Limits::default(),
+        }
+    }
+}
+
+impl Config {
+    /// From the command line and the environment: `--listen 0.0.0.0:80`, `--threads 8`,
+    /// `--root DIR`, `--dev`, `--page-limit 30`; `PHS_LISTEN`, `PHS_ROOT`, `PHS_DEV=1`.
+    pub fn from_args() -> std::result::Result<Config, String> {
+        let mut c = Config::default();
+        if let Ok(v) = std::env::var("PHS_LISTEN") {
+            c.listen = v;
+        }
+        if let Ok(v) = std::env::var("PHS_ROOT") {
+            c.root = v.into();
+        }
+        if std::env::var("PHS_DEV").is_ok_and(|v| v == "1") {
+            c.dev = true;
+        }
+        let mut args = std::env::args().skip(1);
+        while let Some(a) = args.next() {
+            let mut value = |name: &str| args.next().ok_or(format!("{name} needs a value"));
+            match a.as_str() {
+                "--listen" => c.listen = value("--listen")?,
+                "--root" => c.root = value("--root")?.into(),
+                "--threads" => c.threads = value("--threads")?.parse().map_err(|_| "--threads takes a number")?,
+                "--page-limit" => c.page_limit = Duration::from_secs(value("--page-limit")?.parse().map_err(|_| "--page-limit takes seconds")?),
+                "--dev" => c.dev = true,
+                other => return Err(format!("unknown argument {other} (--listen ADDR --root DIR --threads N --page-limit SECONDS --dev)")),
+            }
+        }
+        c.threads = c.threads.max(1);
+        c.queue = c.queue.max(c.threads);
+        Ok(c)
+    }
+}
+
+/// What a route's code answers through: a page, or a [`Reply`].
+pub struct Answer<'a> {
+    wire: &'a mut dyn Wire,
+    dev: bool,
+    root: &'a std::path::Path,
+}
+
+impl<'a> Answer<'a> {
+    pub fn new(wire: &'a mut dyn Wire, dev: bool, root: &'a std::path::Path) -> Answer<'a> {
+        Answer { wire, dev, root }
+    }
+
+    /// A page made by `render`, sent as it is made.
+    pub fn page(&mut self, status: u16, render: impl FnOnce(&mut Out<'_>) -> io::Result<()>) -> Result<()> {
+        let mut out = Out::new(&mut *self.wire, status, page_fields(self.dev), self.dev);
+        render(&mut out)?;
+        out.finish()?;
+        Ok(())
+    }
+
+    pub fn reply(&mut self, r: Reply) -> Result<()> {
+        send_reply(self.wire, r, self.root)?;
+        Ok(())
+    }
+}
+
+/// Fields every page carries: safe by default (docs/blueprint.md 6).
+fn page_fields(dev: bool) -> Vec<(String, String)> {
+    let mut f = vec![
+        ("Content-Type".to_string(), "text/html; charset=utf-8".to_string()),
+        ("X-Content-Type-Options".to_string(), "nosniff".to_string()),
+        ("Referrer-Policy".to_string(), "strict-origin-when-cross-origin".to_string()),
+        ("X-Frame-Options".to_string(), "SAMEORIGIN".to_string()),
+    ];
+    if dev {
+        f.push(("Cache-Control".to_string(), "no-store".to_string()));
+    }
+    f
+}
+
+fn send_reply(wire: &mut dyn Wire, r: Reply, root: &std::path::Path) -> io::Result<()> {
+    let mut fields = r.fields;
+    if !fields.iter().any(|(n, _)| n.eq_ignore_ascii_case("x-content-type-options")) {
+        fields.push(("X-Content-Type-Options".into(), "nosniff".into()));
+    }
+    match r.body {
+        Body::Bytes(b) => {
+            wire.head(r.status, &fields, Some(b.len() as u64))?;
+            wire.body(&b)?;
+            wire.end()
+        }
+        Body::File(path) => {
+            let path = if path.is_relative() { root.join(path) } else { path };
+            let mut f = std::fs::File::open(&path)?;
+            let len = f.metadata()?.len();
+            wire.head(r.status, &fields, Some(len))?;
+            let mut buf = vec![0u8; 64 * 1024];
+            let mut left = len;
+            while left > 0 {
+                let n = f.read(&mut buf)?;
+                if n == 0 {
+                    break; // the file got shorter while sent: the connection ends short
+                }
+                let n = n.min(left as usize);
+                wire.body(&buf[..n])?;
+                left -= n as u64;
+            }
+            wire.end()
+        }
+    }
+}
+
+/// HTTP/1.1 through phai-http: the length when known, chunks otherwise (`Close` for HTTP/1.0).
+struct HttpWire<'a> {
+    w: BufWriter<&'a TcpStream>,
+    head_only: bool,
+    minor: u8,
+    chunked: bool,
+    started: bool,
+    slot: Option<&'a Slot>,
+}
+
+fn now_unix() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+impl Wire for HttpWire<'_> {
+    fn head(&mut self, status: u16, fields: &[(String, String)], len: Option<u64>) -> io::Result<()> {
+        let framing = match len {
+            Some(n) => phai_http::Framing::Length(n),
+            None if self.minor >= 1 => phai_http::Framing::Chunked,
+            None => phai_http::Framing::Close,
+        };
+        self.chunked = matches!(framing, phai_http::Framing::Chunked);
+        let mut r = phai_http::Response::new(status);
+        r.headers = fields.to_vec();
+        if r.header("Server").is_none() {
+            r.headers.push(("Server".into(), "phs".into()));
+        }
+        self.started = true;
+        if let Some(s) = self.slot {
+            s.started.store(true, Ordering::SeqCst);
+        }
+        self.w.write_all(&r.head_framed(now_unix(), framing))
+    }
+
+    fn body(&mut self, bytes: &[u8]) -> io::Result<()> {
+        if self.head_only || bytes.is_empty() {
+            return Ok(());
+        }
+        if self.chunked {
+            write!(self.w, "{:x}\r\n", bytes.len())?;
+            self.w.write_all(bytes)?;
+            self.w.write_all(b"\r\n")
+        } else {
+            self.w.write_all(bytes)
+        }
+    }
+
+    fn end(&mut self) -> io::Result<()> {
+        if self.chunked && !self.head_only {
+            self.w.write_all(b"0\r\n\r\n")?;
+        }
+        self.w.flush()
+    }
+
+    fn started(&self) -> bool {
+        self.started
+    }
+}
+
+/// What a thread is doing, for the watch over pages that never end.
+struct Slot {
+    /// Milliseconds since the server began when the current request began; 0 when idle.
+    busy_since: AtomicU64,
+    started: AtomicBool,
+    abandoned: AtomicBool,
+    conn: Mutex<Option<TcpStream>>,
+    page: Mutex<&'static str>,
+}
+
+impl Slot {
+    fn new() -> Slot {
+        Slot { busy_since: AtomicU64::new(0), started: AtomicBool::new(false), abandoned: AtomicBool::new(false), conn: Mutex::new(None), page: Mutex::new("") }
+    }
+}
+
+/// A running server.
+pub struct Server {
+    pub addr: std::net::SocketAddr,
+    stop: Arc<AtomicBool>,
+    pub served: Arc<AtomicU64>,
+    pub replaced: Arc<AtomicUsize>,
+}
+
+impl Server {
+    /// Stops taking connections (those under way finish).
+    pub fn stop(&self) {
+        self.stop.store(true, Ordering::SeqCst);
+        let _ = TcpStream::connect(self.addr);
+    }
+}
+
+struct Shared<D: 'static> {
+    site: Site<D>,
+    cfg: Config,
+    epoch: Instant,
+    build_id: String,
+    served: Arc<AtomicU64>,
+    replaced: Arc<AtomicUsize>,
+    slots: Mutex<Vec<Arc<Slot>>>,
+    rx: Mutex<Receiver<TcpStream>>,
+}
+
+/// Starts serving `site` and returns at once.
+pub fn serve<D: 'static>(site: Site<D>, cfg: Config) -> io::Result<Server> {
+    let listener = TcpListener::bind(&cfg.listen)?;
+    let addr = listener.local_addr()?;
+    let (tx, rx) = sync_channel::<TcpStream>(cfg.queue);
+    let stop = Arc::new(AtomicBool::new(false));
+    let served = Arc::new(AtomicU64::new(0));
+    let replaced = Arc::new(AtomicUsize::new(0));
+    let shared = Arc::new(Shared {
+        site,
+        cfg: cfg.clone(),
+        epoch: Instant::now(),
+        build_id: format!("{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)),
+        served: served.clone(),
+        replaced: replaced.clone(),
+        slots: Mutex::new(Vec::new()),
+        rx: Mutex::new(rx),
+    });
+    for _ in 0..cfg.threads {
+        start_worker(shared.clone());
+    }
+    {
+        let shared = shared.clone();
+        let stop = stop.clone();
+        std::thread::Builder::new().name("phs-watch".into()).spawn(move || watch(shared, stop))?;
+    }
+    {
+        let stop = stop.clone();
+        std::thread::Builder::new().name("phs-accept".into()).spawn(move || accept(listener, tx, stop))?;
+    }
+    Ok(Server { addr, stop, served, replaced })
+}
+
+/// Serves until the process ends: what a site's `main` calls.
+pub fn run<D: 'static>(site: Site<D>) {
+    let cfg = match Config::from_args() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("phs: {e}");
+            std::process::exit(2);
+        }
+    };
+    let dev = cfg.dev;
+    match serve(site, cfg) {
+        Ok(s) => {
+            eprintln!("phs: {} at http://{}/{}", site.name, s.addr, if dev { " (dev)" } else { "" });
+            loop {
+                std::thread::park();
+            }
+        }
+        Err(e) => {
+            eprintln!("phs: cannot listen: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn accept(listener: TcpListener, tx: SyncSender<TcpStream>, stop: Arc<AtomicBool>) {
+    for conn in listener.incoming() {
+        if stop.load(Ordering::SeqCst) {
+            break;
+        }
+        let Ok(conn) = conn else { continue };
+        match tx.try_send(conn) {
+            Ok(()) => {}
+            Err(TrySendError::Full(conn)) => {
+                // every thread busy and the queue full: say so now rather than keep them waiting
+                let _ = conn.set_write_timeout(Some(Duration::from_secs(2)));
+                let r = phai_http::Response::text(503, "503 ไม่ว่าง ลองใหม่อีกครู่ (busy, try again shortly)\n").with("Retry-After", "2");
+                let _ = (&conn).write_all(&r.to_bytes(now_unix(), false));
+            }
+            Err(TrySendError::Disconnected(_)) => break,
+        }
+    }
+}
+
+fn start_worker<D: 'static>(shared: Arc<Shared<D>>) {
+    let slot = Arc::new(Slot::new());
+    shared.slots.lock().unwrap().push(slot.clone());
+    let _ = std::thread::Builder::new().name("phs-worker".into()).spawn(move || worker(shared, slot));
+}
+
+fn worker<D: 'static>(shared: Arc<Shared<D>>, slot: Arc<Slot>) {
+    let mut db: Option<D> = None;
+    loop {
+        let conn = {
+            let rx = shared.rx.lock().unwrap();
+            match rx.recv() {
+                Ok(c) => c,
+                Err(_) => return,
+            }
+        };
+        if db.is_none() {
+            match (shared.site.open_db)() {
+                Ok(d) => db = Some(d),
+                Err(e) => eprintln!("phs: database: {e}"),
+            }
+        }
+        slot.started.store(false, Ordering::SeqCst);
+        *slot.conn.lock().unwrap() = conn.try_clone().ok();
+        slot.busy_since.store(shared.epoch.elapsed().as_millis() as u64 + 1, Ordering::SeqCst);
+        handle(&shared, &conn, db.as_ref(), &slot);
+        slot.busy_since.store(0, Ordering::SeqCst);
+        *slot.conn.lock().unwrap() = None;
+        shared.served.fetch_add(1, Ordering::Relaxed);
+        if slot.abandoned.load(Ordering::SeqCst) {
+            return; // another thread took this one's place while it was stuck
+        }
+    }
+}
+
+/// Every half second: a page past its time limit gets 503 on its connection, and a new thread
+/// takes its place (a thread cannot be stopped from outside; the stuck one ends when its page does).
+fn watch<D: 'static>(shared: Arc<Shared<D>>, stop: Arc<AtomicBool>) {
+    let limit = shared.cfg.page_limit.as_millis() as u64;
+    while !stop.load(Ordering::SeqCst) {
+        std::thread::sleep(Duration::from_millis(500));
+        let now = shared.epoch.elapsed().as_millis() as u64;
+        let stuck: Vec<Arc<Slot>> = shared
+            .slots
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|s| !s.abandoned.load(Ordering::SeqCst))
+            .filter(|s| {
+                let b = s.busy_since.load(Ordering::SeqCst);
+                b != 0 && now.saturating_sub(b) > limit
+            })
+            .cloned()
+            .collect();
+        for s in stuck {
+            s.abandoned.store(true, Ordering::SeqCst);
+            let page = *s.page.lock().unwrap();
+            eprintln!("phs: {page} ทำงานเกิน {} วินาที: ตอบ 503 และเริ่ม thread ใหม่แทน (a page ran past its limit; replaced)", limit / 1000);
+            if let Some(c) = s.conn.lock().unwrap().take() {
+                if !s.started.load(Ordering::SeqCst) {
+                    let r = phai_http::Response::text(503, "503 หน้านี้ใช้เวลานานเกินไป (the page took too long)\n");
+                    let _ = (&c).write_all(&r.to_bytes(now_unix(), false));
+                }
+                let _ = c.shutdown(std::net::Shutdown::Both);
+            }
+            shared.replaced.fetch_add(1, Ordering::Relaxed);
+            let mut slots = shared.slots.lock().unwrap();
+            slots.retain(|x| !Arc::ptr_eq(x, &s));
+            drop(slots);
+            start_worker(shared.clone());
+        }
+    }
+}
+
+const DEV_JS: &str = "// phs dev: reload when the site is built again\n(function(){var id=null;function tick(){fetch('/__phs/id',{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){if(id===null)id=t;else if(t!==id){location.reload();return}setTimeout(tick,300)}).catch(function(){setTimeout(tick,300)})}tick()})();\n";
+
+fn handle<D: 'static>(shared: &Shared<D>, conn: &TcpStream, db: Option<&D>, slot: &Slot) {
+    let cfg = &shared.cfg;
+    let _ = conn.set_read_timeout(Some(cfg.read_timeout));
+    let _ = conn.set_write_timeout(Some(cfg.write_timeout));
+    let _ = conn.set_nodelay(true);
+    let mut reader = BufReader::new(conn);
+    let plain = |status: u16, th: &str| {
+        let r = phai_http::Response::text(status, &format!("{status} {th}\n"));
+        let _ = r.write_to(&mut &*conn, now_unix(), false);
+    };
+    let mut http = match phai_http::read_request_head(&mut reader, &cfg.limits) {
+        Ok(Some(r)) => r,
+        Ok(None) => return,
+        Err(e) => {
+            if let Some(r) = phai_http::error_response(&e) {
+                let _ = r.write_to(&mut &*conn, now_unix(), false);
+            }
+            return;
+        }
+    };
+    if let Err(e) = phai_http::read_request_body(&mut reader, &mut http, &cfg.limits) {
+        if let Some(r) = phai_http::error_response(&e) {
+            let _ = r.write_to(&mut &*conn, now_unix(), false);
+        }
+        return;
+    }
+    let head_only = http.method == "HEAD";
+    let mut wire = HttpWire { w: BufWriter::new(conn), head_only, minor: http.minor, chunked: false, started: false, slot: Some(slot) };
+
+    if !matches!(http.method.as_str(), "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS") {
+        return plain(501, "ไม่รู้จักคำสั่งนี้ (method not implemented)");
+    }
+    if cfg.dev && http.path == "/__phs/id" {
+        let _ = send_reply(&mut wire, Reply::text(shared.build_id.clone()).with("Cache-Control", "no-store"), &cfg.root);
+        return;
+    }
+    if cfg.dev && http.path == "/__phs/dev.js" {
+        let _ = send_reply(&mut wire, Reply::text(DEV_JS).with("Content-Type", "text/javascript; charset=utf-8").with("Cache-Control", "no-store"), &cfg.root);
+        return;
+    }
+    let Some(path) = route::decode_path(&http.path) else {
+        return plain(400, "ที่อยู่นี้ใช้ไม่ได้ (bad path)");
+    };
+    // one URL for each page: `/shop/` and `//shop` go to `/shop`
+    let as_sent = String::from_utf8_lossy(&phai_http::url::percent_decode(http.path.as_bytes())).into_owned();
+    if as_sent != path {
+        let mut to = route::encode_path(&path);
+        if !http.query.is_empty() {
+            to.push('?');
+            to.push_str(&http.query);
+        }
+        let _ = send_reply(&mut wire, Reply::status(308).with("Location", &to), &cfg.root);
+        return;
+    }
+    if matches!(http.method.as_str(), "GET" | "HEAD") {
+        if let Some(file) = crate::files::public_file(&cfg.root.join("public"), &path) {
+            let mut r = Reply::file(file);
+            if cfg.dev {
+                r = r.with("Cache-Control", "no-cache");
+            }
+            let _ = send_reply(&mut wire, r, &cfg.root);
+            return;
+        }
+    }
+    let Some((i, params)) = route::find(shared.site.routes, &path) else {
+        let _ = send_reply(&mut wire, not_found_page(), &cfg.root);
+        return;
+    };
+    let file = shared.site.routes[i].file;
+    *slot.page.lock().unwrap() = file;
+    let Some(db) = db else {
+        return plain(503, "ฐานข้อมูลยังเปิดไม่ได้ (the database cannot be opened)");
+    };
+    let mut req = Request::new(http, path, cfg.dev);
+    req.params = params;
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let mut ans = Answer::new(&mut wire, cfg.dev, &cfg.root);
+        (shared.site.call)(i, &mut req, db, &mut ans)
+    }));
+    let failure = match result {
+        Ok(Ok(())) => return,
+        Ok(Err(e)) => {
+            if e.is::<NotFound>() {
+                if !wire.started {
+                    let _ = send_reply(&mut wire, not_found_page(), &cfg.root);
+                }
+                return;
+            }
+            if e.downcast_ref::<io::Error>().is_some() && wire.started {
+                return; // the other side went away while the page was sent
+            }
+            format!("{e}")
+        }
+        Err(p) => {
+            let msg = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_default();
+            format!("panic: {msg}")
+        }
+    };
+    eprintln!("phs: {file} {}: {failure}", req.path());
+    if !wire.started {
+        let body = if cfg.dev {
+            format!("<!DOCTYPE html><meta charset=\"utf-8\"><title>500</title><h1>500 หน้านี้ผิดพลาด</h1><p>{}</p><pre>{}</pre>", crate::esc::text(file), crate::esc::text(&failure))
+        } else {
+            "<!DOCTYPE html><meta charset=\"utf-8\"><title>500</title><h1>500 ขออภัย หน้านี้ผิดพลาด</h1><p>Sorry, this page failed.</p>".to_string()
+        };
+        let mut r = Reply::html(body);
+        r.status = 500;
+        let _ = send_reply(&mut wire, r, &cfg.root);
+    }
+    // started: the connection closes with the page cut short, which the browser shows as an error
+}
+
+fn not_found_page() -> Reply {
+    let mut r = Reply::html("<!DOCTYPE html><html lang=\"th\"><meta charset=\"utf-8\"><title>404</title><h1>404 ไม่พบหน้านี้</h1><p>Not found.</p></html>");
+    r.status = 404;
+    r
+}

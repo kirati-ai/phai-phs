@@ -1,1 +1,694 @@
-//! A whole site.
+//! A whole site (docs/phs.md 1): its pages, parts and layouts found, each page checked and written
+//! as Rust beside it (`shop.phs` → `shop_page.rs`, as Studio writes `_ui.rs` beside a form), and
+//! the routes written to `src/phs_site.rs`. Files are written only when what they hold changes,
+//! so a build after no change builds nothing.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use crate::gen::{self, Job, Output, PartRef};
+use crate::page::{self, FileKind, Page};
+use crate::rust::{self, Token};
+use crate::tags::Code;
+use crate::{Error, Pos, Result};
+
+/// The first line of every file phs writes: a file without it is never written over.
+pub const HEADER: &str = "// Written by phs";
+
+/// What a `.rs` beside a page declares, as far as the page needs to know.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RsInfo {
+    /// Named structs and their fields: `Page`, `Part`, `Db`.
+    pub structs: BTreeMap<String, Vec<String>>,
+    /// Types declared by `type X = ...;` or `enum X`.
+    pub types: Vec<String>,
+    /// `pub fn` at the top: name and how many parameters.
+    pub fns: BTreeMap<String, usize>,
+}
+
+impl RsInfo {
+    pub fn has_type(&self, name: &str) -> bool {
+        self.structs.contains_key(name) || self.types.iter().any(|t| t == name)
+    }
+}
+
+/// Reads a `.rs` for its top-level structs, types and public functions.
+pub fn rs_info(src: &str) -> Result<RsInfo> {
+    let tokens = rust::lex(&Code { text: src.to_string(), pos: Pos::new(1, 1) })?;
+    let mut info = RsInfo::default();
+    let mut depth = 0usize;
+    let mut i = 0;
+    while i < tokens.len() {
+        let t = &tokens[i];
+        if t.is("{") {
+            depth += 1;
+        } else if t.is("}") {
+            depth = depth.saturating_sub(1);
+        } else if depth == 0 {
+            match t.ident() {
+                Some("fn") if i > 0 && is_pub(&tokens, i) => {
+                    if let (Some(name), Some(open)) = (tokens.get(i + 1).and_then(Token::ident), tokens[i + 1..].iter().position(|t| t.is("(")).map(|p| p + i + 1)) {
+                        info.fns.insert(name.to_string(), count_params(&tokens, open));
+                    }
+                }
+                Some("struct") => {
+                    if let Some(name) = tokens.get(i + 1).and_then(Token::ident) {
+                        let fields = struct_fields(&tokens, i + 2);
+                        info.structs.insert(name.to_string(), fields.unwrap_or_default());
+                    }
+                }
+                Some("type") | Some("enum") => {
+                    if let Some(name) = tokens.get(i + 1).and_then(Token::ident) {
+                        info.types.push(name.to_string());
+                    }
+                }
+                _ => {}
+            }
+        }
+        i += 1;
+    }
+    Ok(info)
+}
+
+fn is_pub(tokens: &[Token], fn_at: usize) -> bool {
+    // `pub fn`, `pub(crate) fn`
+    let before = &tokens[..fn_at];
+    match before.last() {
+        Some(t) if t.ident() == Some("pub") => true,
+        Some(t) if t.is(")") => before.len() >= 4 && before[before.len() - 4].ident() == Some("pub"),
+        _ => false,
+    }
+}
+
+/// Parameters between `(` at `open` and its `)`: commas at the top, `<...>` counted as nesting.
+fn count_params(tokens: &[Token], open: usize) -> usize {
+    let mut depth = 0i32;
+    let mut angle = 0i32;
+    let mut commas = 0;
+    let mut any = false;
+    let mut last_comma = false;
+    for t in &tokens[open..] {
+        if t.is("(") || t.is("[") || t.is("{") {
+            depth += 1;
+            if depth == 1 {
+                continue;
+            }
+        } else if t.is(")") || t.is("]") || t.is("}") {
+            depth -= 1;
+            if depth == 0 {
+                break;
+            }
+        } else if t.is("<") {
+            angle += 1;
+        } else if t.is(">") {
+            angle -= 1;
+        } else if t.is(">>") {
+            angle -= 2;
+        }
+        if depth == 1 && angle <= 0 && t.is(",") {
+            commas += 1;
+            last_comma = true;
+            continue;
+        }
+        any = true;
+        last_comma = false;
+    }
+    if !any {
+        0
+    } else if last_comma {
+        commas
+    } else {
+        commas + 1
+    }
+}
+
+/// The field names of `struct X { a: T, pub b: U }` (`None` for a tuple or unit struct).
+fn struct_fields(tokens: &[Token], mut i: usize) -> Option<Vec<String>> {
+    // skip generics
+    if tokens.get(i).is_some_and(|t| t.is("<")) {
+        let mut angle = 0;
+        while let Some(t) = tokens.get(i) {
+            if t.is("<") {
+                angle += 1;
+            } else if t.is(">") {
+                angle -= 1;
+                if angle == 0 {
+                    i += 1;
+                    break;
+                }
+            }
+            i += 1;
+        }
+    }
+    // `where` clauses are rare on a page's struct; skip to `{`
+    while let Some(t) = tokens.get(i) {
+        if t.is("{") {
+            break;
+        }
+        if t.is(";") || t.is("(") {
+            return None;
+        }
+        i += 1;
+    }
+    let mut fields = Vec::new();
+    let mut depth = 0;
+    let mut angle = 0;
+    let mut expect_name = true;
+    for (k, t) in tokens[i..].iter().enumerate() {
+        if t.is("{") || t.is("(") || t.is("[") {
+            depth += 1;
+            continue;
+        }
+        if t.is("}") || t.is(")") || t.is("]") {
+            depth -= 1;
+            if depth == 0 {
+                break;
+            }
+            continue;
+        }
+        if depth != 1 {
+            continue;
+        }
+        if t.is("<") {
+            angle += 1;
+        } else if t.is(">") {
+            angle -= 1;
+        } else if t.is(">>") {
+            angle -= 2;
+        } else if t.is(",") && angle == 0 {
+            expect_name = true;
+        } else if expect_name {
+            if let Some(name) = t.ident() {
+                if name != "pub" && tokens.get(i + k + 1).is_some_and(|n| n.is(":")) {
+                    fields.push(name.to_string());
+                    expect_name = false;
+                }
+            }
+        }
+    }
+    Some(fields)
+}
+
+/// One page of the site.
+#[derive(Debug, Clone)]
+pub struct PageFile {
+    /// `pages/shop.phs` (forward slashes, from the site's folder).
+    pub phs: Option<String>,
+    /// `pages/shop.rs`, if there is one.
+    pub rs: Option<String>,
+    /// Path parts: `["product", "[id]"]`; empty for `pages/index.phs`.
+    pub route: Vec<String>,
+}
+
+/// What a site folder holds.
+#[derive(Debug, Clone, Default)]
+pub struct Site {
+    pub root: PathBuf,
+    pub pages: Vec<PageFile>,
+    /// name → (`parts/card.phs`, `parts/card.rs` if any)
+    pub parts: BTreeMap<String, (String, Option<String>)>,
+    pub layouts: BTreeMap<String, String>,
+    /// `src/site.rs`, if there is one.
+    pub site_rs: Option<String>,
+    /// Warnings that do not stop the build (names only case tells apart).
+    pub warnings: Vec<String>,
+}
+
+fn rel(root: &Path, p: &Path) -> String {
+    p.strip_prefix(root).unwrap_or(p).to_string_lossy().replace('\\', "/")
+}
+
+fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let mut entries: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|e| e.path())).collect();
+    entries.sort();
+    for p in entries {
+        let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if name.starts_with('.') {
+            continue;
+        }
+        if p.is_dir() {
+            walk(&p, out);
+        } else {
+            out.push(p);
+        }
+    }
+}
+
+/// Whether a file is one phs wrote.
+pub fn is_written_by_phs(path: &Path) -> bool {
+    std::fs::read_to_string(path).map(|s| s.starts_with(HEADER)).unwrap_or(false)
+}
+
+/// Finds the pages, parts and layouts of the site in `root`.
+pub fn scan(root: &Path) -> Result<Site> {
+    let mut site = Site { root: root.to_path_buf(), ..Site::default() };
+    let mut files = Vec::new();
+    walk(&root.join("pages"), &mut files);
+    let mut by_route: BTreeMap<Vec<String>, PageFile> = BTreeMap::new();
+    for f in &files {
+        let ext = f.extension().and_then(|e| e.to_str()).unwrap_or("");
+        if ext != "phs" && ext != "rs" {
+            continue;
+        }
+        if ext == "rs" && is_written_by_phs(f) {
+            continue;
+        }
+        let r = rel(&root.join("pages"), &f.with_extension(""));
+        let mut route: Vec<String> = r.split('/').map(str::to_string).collect();
+        if route.last().is_some_and(|l| l == "index") {
+            route.pop();
+        }
+        for part in &route {
+            if part.starts_with('[') != part.ends_with(']') || (part.starts_with('[') && !part[1..part.len() - 1].chars().all(|c| c.is_alphanumeric() || c == '_') ) || part == "[]" {
+                return Err(Error::new(Pos::new(1, 1), format!("ชื่อ {part} ใช้ไม่ได้: [ชื่อ] ใช้ตัวอักษร ตัวเลข _"), format!("the name {part} is not allowed: [name] takes letters, digits, _")).in_file(&rel(root, f)));
+            }
+        }
+        let entry = by_route.entry(route.clone()).or_insert(PageFile { phs: None, rs: None, route });
+        let name = rel(root, f);
+        if ext == "phs" {
+            entry.phs = Some(name);
+        } else {
+            entry.rs = Some(name);
+        }
+    }
+    // names only case tells apart: one on Linux, two on Windows (docs/phs.md 8)
+    let mut seen: BTreeMap<String, String> = BTreeMap::new();
+    for p in by_route.values() {
+        let shown = format!("/{}", p.route.join("/"));
+        if let Some(other) = seen.insert(shown.to_lowercase(), shown.clone()) {
+            site.warnings.push(format!("{other} กับ {shown} ต่างกันแค่ตัวพิมพ์ใหญ่เล็ก: Windows เห็นเป็นไฟล์เดียวกัน (differ only in case: one file on Windows)"));
+        }
+    }
+    site.pages = by_route.into_values().collect();
+
+    let mut parts = Vec::new();
+    walk(&root.join("parts"), &mut parts);
+    for f in &parts {
+        let name = f.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
+        match f.extension().and_then(|e| e.to_str()) {
+            Some("phs") => {
+                let e = site.parts.entry(name).or_insert((String::new(), None));
+                e.0 = rel(root, f);
+            }
+            Some("rs") if !is_written_by_phs(f) => {
+                let e = site.parts.entry(name).or_insert((String::new(), None));
+                e.1 = Some(rel(root, f));
+            }
+            _ => {}
+        }
+    }
+    site.parts.retain(|_, (phs, _)| !phs.is_empty());
+    let mut layouts = Vec::new();
+    walk(&root.join("layouts"), &mut layouts);
+    for f in layouts.iter().filter(|f| f.extension().and_then(|e| e.to_str()) == Some("phs")) {
+        site.layouts.insert(f.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string(), rel(root, f));
+    }
+    if root.join("src/site.rs").is_file() {
+        site.site_rs = Some("src/site.rs".into());
+    }
+    Ok(site)
+}
+
+/// A module name for a file: ASCII letters, digits and `_` (Thai names become `_`), made unique
+/// by the number in front.
+fn module_name(prefix: &str, i: usize, name: &str) -> String {
+    let clean: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
+    format!("{prefix}_{i}_{}", clean.trim_matches('_'))
+}
+
+/// The file written beside a page: `pages/shop.phs` → `pages/shop_page.rs`.
+pub fn view_file(phs: &str, suffix: &str) -> String {
+    format!("{}_{suffix}.rs", phs.strip_suffix(".phs").unwrap_or(phs))
+}
+
+/// What a build writes: each file and its content, and the maps back to the `.phs` files.
+#[derive(Debug, Default)]
+pub struct Built {
+    pub files: Vec<(String, String)>,
+    pub maps: BTreeMap<String, Output>,
+}
+
+impl Built {
+    /// The `.phs` place of a place in a file phs wrote: `pages/shop_page.rs:12:30` →
+    /// `pages/shop.phs:3:9`.
+    pub fn source_of(&self, file: &str, at: Pos) -> Option<(String, Pos)> {
+        let file = file.replace('\\', "/");
+        let out = self.maps.iter().find(|(f, _)| file.ends_with(f.as_str()))?.1;
+        out.source_of(at).map(|(f, p)| (f.to_string(), p))
+    }
+}
+
+fn read(root: &Path, file: &str) -> Result<String> {
+    std::fs::read_to_string(root.join(file)).map_err(|e| Error::new(Pos::new(1, 1), format!("อ่านไฟล์ไม่ได้: {e}"), format!("cannot read the file: {e}")).in_file(file))
+}
+
+/// Checks every page and writes their Rust (in memory): every error of the site, not only the first.
+pub fn build(site: &Site, name: &str, release: bool) -> std::result::Result<Built, Vec<Error>> {
+    let root = &site.root;
+    let mut errors = Vec::new();
+    let mut built = Built::default();
+    let mut decls = String::new();
+    let mut routes = String::new();
+    let mut calls = String::new();
+    let mut handlers = String::new();
+
+    // layouts, checked once
+    let mut layouts: BTreeMap<String, Page> = BTreeMap::new();
+    for (lname, file) in &site.layouts {
+        match read(root, file).and_then(|s| page::parse(&s, FileKind::Layout).map_err(|e| e.in_file(file))) {
+            Ok(p) => {
+                layouts.insert(lname.clone(), p);
+            }
+            Err(e) => errors.push(e),
+        }
+    }
+
+    // src/site.rs: the site's own functions, and its Db if it has one
+    let site_info = match &site.site_rs {
+        Some(f) => read(root, f).and_then(|s| rs_info(&s).map_err(|e| e.in_file(f))).unwrap_or_else(|e| {
+            errors.push(e);
+            RsInfo::default()
+        }),
+        None => RsInfo::default(),
+    };
+    let has_db = site_info.has_type("Db");
+    if has_db && !site_info.fns.contains_key("open_db") {
+        errors.push(Error::new(Pos::new(1, 1), "src/site.rs มี Db แต่ไม่มี pub fn open_db() -> Result<Db>", "src/site.rs has a Db but no pub fn open_db() -> Result<Db>").in_file("src/site.rs"));
+    }
+
+    // parts
+    let mut part_refs: BTreeMap<String, PartRef> = BTreeMap::new();
+    let mut part_jobs = Vec::new();
+    for (i, (pname, (phs, rs))) in site.parts.iter().enumerate() {
+        let m = module_name("part", i + 1, pname);
+        let view = format!("{m}_part");
+        let info = match rs {
+            Some(rs) => match read(root, rs).and_then(|s| rs_info(&s).map_err(|e| e.in_file(rs))) {
+                Ok(info) => {
+                    if !info.has_type("Part") {
+                        errors.push(Error::new(Pos::new(1, 1), "parts/*.rs ต้องประกาศ pub struct Part (หรือ pub type Part = ...)", "parts/*.rs must declare pub struct Part (or pub type Part = ...)").in_file(rs));
+                    }
+                    decls.push_str(&format!("#[path = \"../{rs}\"]\npub mod {m};\n"));
+                    Some(info)
+                }
+                Err(e) => {
+                    errors.push(e);
+                    None
+                }
+            },
+            None => None,
+        };
+        let vf = view_file(phs, "part");
+        decls.push_str(&format!("#[path = \"../{vf}\"]\npub mod {view};\n"));
+        part_refs.insert(pname.clone(), PartRef { data_mod: rs.as_ref().map(|_| format!("crate::phs_site::{m}")), view_mod: format!("crate::phs_site::{view}") });
+        part_jobs.push((phs.clone(), vf, rs.is_some().then(|| format!("crate::phs_site::{m}")), info));
+    }
+    let find_part = |n: &str| part_refs.get(n).cloned();
+    for (phs, vf, data_mod, info) in &part_jobs {
+        let result = read(root, phs).and_then(|s| page::parse(&s, FileKind::Part).map_err(|e| e.in_file(phs))).and_then(|p| {
+            let fields = info.as_ref().and_then(|i| i.structs.get("Part").cloned());
+            gen::page(&Job {
+                file: phs,
+                page: &p,
+                layout: None,
+                data_mod: data_mod.as_deref(),
+                data_type: "Part",
+                fields: fields.as_deref(),
+                part: &find_part,
+                release,
+            })
+        });
+        match result {
+            Ok(out) => {
+                built.files.push((vf.clone(), out.code.clone()));
+                built.maps.insert(vf.clone(), out);
+            }
+            Err(e) => errors.push(e.in_file(phs)),
+        }
+    }
+
+    // pages
+    for (i, p) in site.pages.iter().enumerate() {
+        let shown = p.phs.as_deref().or(p.rs.as_deref()).unwrap_or("");
+        let base = p.route.last().map(String::as_str).unwrap_or("index");
+        let m = module_name("page", i + 1, base);
+        let segs: Vec<String> = p
+            .route
+            .iter()
+            .map(|s| match s.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+                Some(param) => format!("phs::Seg::Param({})", gen::literal(param)),
+                None => format!("phs::Seg::Lit({})", gen::literal(s)),
+            })
+            .collect();
+        routes.push_str(&format!("    phs::Route {{ segs: &[{}], file: {} }},\n", segs.join(", "), gen::literal(shown)));
+        let info = match &p.rs {
+            Some(rs) => match read(root, rs).and_then(|s| rs_info(&s).map_err(|e| e.in_file(rs))) {
+                Ok(info) => info,
+                Err(e) => {
+                    errors.push(e);
+                    continue;
+                }
+            },
+            None => RsInfo::default(),
+        };
+        let f = format!("page_{}", i + 1);
+        calls.push_str(&format!("        {} => {f}(req, db, ans),\n", i));
+        match (&p.phs, &p.rs) {
+            (Some(phs), rs) => {
+                if rs.is_some() && (info.has_type("Page") != info.fns.contains_key("load")) {
+                    errors.push(Error::new(Pos::new(1, 1), "หน้าที่มี .rs ต้องมีทั้ง pub struct Page และ pub fn load(req, db) -> Result<Page>", "a page's .rs needs both pub struct Page and pub fn load(req, db) -> Result<Page>").in_file(rs.as_deref().unwrap()));
+                    continue;
+                }
+                let has_data = rs.is_some() && info.has_type("Page");
+                match rs {
+                    Some(rs) => decls.push_str(&format!("#[path = \"../{rs}\"]\npub mod {m};\n")),
+                    None => {}
+                }
+                let vf = view_file(phs, "page");
+                if p.rs.as_deref() == Some(vf.as_str()) {
+                    errors.push(Error::new(Pos::new(1, 1), format!("{vf} เป็นทั้ง .rs ของหน้าหนึ่ง และไฟล์ที่ phs เขียนให้ {phs}: เปลี่ยนชื่อหน้า"), format!("{vf} is both a page's .rs and the file phs writes for {phs}: rename the page")).in_file(phs));
+                    continue;
+                }
+                let view = format!("{m}_page");
+                decls.push_str(&format!("#[path = \"../{vf}\"]\npub mod {view};\n"));
+                let parsed = read(root, phs).and_then(|s| page::parse(&s, FileKind::Page).map_err(|e| e.in_file(phs)));
+                let out = parsed.and_then(|pg| {
+                    let layout = match &pg.layout {
+                        Some((lname, pos)) => match (layouts.get(lname), site.layouts.get(lname)) {
+                            (Some(l), Some(lf)) => Some((lf.as_str(), l)),
+                            _ => return Err(Error::new(*pos, format!("ไม่มี layouts/{lname}.phs"), format!("there is no layouts/{lname}.phs")).in_file(phs)),
+                        },
+                        None => None,
+                    };
+                    let fields = info.structs.get("Page").cloned();
+                    let data_mod = has_data.then(|| format!("crate::phs_site::{m}"));
+                    gen::page(&Job { file: phs, page: &pg, layout, data_mod: data_mod.as_deref(), data_type: "Page", fields: fields.as_deref(), part: &find_part, release })
+                });
+                match out {
+                    Ok(out) => {
+                        built.files.push((vf.clone(), out.code.clone()));
+                        built.maps.insert(vf.clone(), out);
+                    }
+                    Err(e) => {
+                        errors.push(e.in_file(phs));
+                        continue;
+                    }
+                }
+                let (load, render) = if has_data {
+                    (format!("let page = {m}::load(req, db)?;\n"), format!("{view}::render(&page, req, out)"))
+                } else {
+                    (String::new(), format!("{view}::render(req, out)"))
+                };
+                let mut posts = String::new();
+                for (fname, n) in &info.fns {
+                    let Some(action) = fname.strip_prefix("post_") else { continue };
+                    let body = match n {
+                        2 => format!("{{ let r = {m}::{fname}(req, db)?; ans.reply(r) }}"),
+                        3 => format!(
+                            "match phs::FromForm::from_form(req) {{\n                Ok(f) => {{ let r = {m}::{fname}(req, db, f)?; ans.reply(r) }}\n                Err(errors) => {{ req.set_form_errors(errors); {load}ans.page(422, |out| {render}) }}\n            }}"
+                        ),
+                        _ => {
+                            errors.push(Error::new(Pos::new(1, 1), format!("{fname} รับ (req, db) หรือ (req, db, form)"), format!("{fname} takes (req, db) or (req, db, form)")).in_file(p.rs.as_deref().unwrap_or(shown)));
+                            continue;
+                        }
+                    };
+                    posts.push_str(&format!("            Some({}) => {body},\n", gen::literal(action)));
+                }
+                let allow = if posts.is_empty() { "GET, HEAD" } else { "GET, HEAD, POST" };
+                let post_arm = if posts.is_empty() {
+                    String::new()
+                } else {
+                    format!("        \"POST\" => match req.action() {{\n{posts}            _ => ans.reply(phs::Reply::status(404)),\n        }},\n")
+                };
+                handlers.push_str(&format!(
+                    "fn {f}(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {{\n    match req.method() {{\n        \"GET\" | \"HEAD\" => {{ {load}ans.page(200, |out| {render}) }}\n{post_arm}        _ => ans.reply(phs::Reply::status(405).with(\"Allow\", \"{allow}\")),\n    }}\n}}\n"
+                ));
+            }
+            (None, Some(rs)) => {
+                // an API route: pub fn get/post/put/patch/delete(req, db) -> Result<Reply>
+                decls.push_str(&format!("#[path = \"../{rs}\"]\npub mod {m};\n"));
+                let methods: Vec<&str> = ["get", "post", "put", "patch", "delete"].into_iter().filter(|x| info.fns.contains_key(*x)).collect();
+                if methods.is_empty() {
+                    errors.push(Error::new(Pos::new(1, 1), ".rs ที่ไม่มี .phs คือ API: ต้องมี pub fn get, post, put, patch หรือ delete (req, db) -> Result<Reply>", "a .rs without a .phs is an API: it needs pub fn get, post, put, patch or delete (req, db) -> Result<Reply>").in_file(rs));
+                    continue;
+                }
+                let mut arms = String::new();
+                for x in &methods {
+                    let upper = x.to_uppercase();
+                    let pat = if *x == "get" { "\"GET\" | \"HEAD\"".to_string() } else { format!("\"{upper}\"") };
+                    arms.push_str(&format!("        {pat} => {{ let r = {m}::{x}(req, db)?; ans.reply(r) }}\n"));
+                }
+                let allow: Vec<String> = methods.iter().map(|x| x.to_uppercase()).collect();
+                handlers.push_str(&format!(
+                    "fn {f}(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {{\n    match req.method() {{\n{arms}        _ => ans.reply(phs::Reply::status(405).with(\"Allow\", \"{}\")),\n    }}\n}}\n",
+                    allow.join(", ")
+                ));
+            }
+            (None, None) => {}
+        }
+    }
+
+    let (db_decl, open_db) = if has_db { ("pub use site::Db;\n", "site::open_db()") } else { ("pub type Db = ();\n", "Ok(())") };
+    let site_mod = if site.site_rs.is_some() { "#[path = \"site.rs\"]\npub mod site;\n" } else { "pub mod site {}\n" };
+    let code = format!(
+        "{HEADER} from this site's pages/, parts/ and layouts/: do not edit (docs/phs.md 1).\n\
+#![allow(dead_code, unused_imports, unused_variables, non_snake_case, clippy::all)]\n\n\
+{site_mod}{db_decl}\n\
+/// What every page and `.rs` of this site sees.\n\
+pub mod prelude {{\n    pub use phs::prelude::*;\n    pub use super::Db;\n    pub use super::site::*;\n}}\n\n\
+{decls}\n\
+pub static ROUTES: &[phs::Route] = &[\n{routes}];\n\n\
+fn open_db() -> phs::Result<Db> {{\n    {open_db}\n}}\n\n\
+fn call(i: usize, req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {{\n    match i {{\n{calls}        _ => Err(phs::not_found()),\n    }}\n}}\n\n\
+{handlers}\n\
+/// The site, for `phs::run(phs_site::SITE)`.\n\
+pub const SITE: phs::Site<Db> = phs::Site {{ name: {}, routes: ROUTES, call, open_db }};\n",
+        gen::literal(name)
+    );
+    built.files.push(("src/phs_site.rs".into(), code));
+    if errors.is_empty() {
+        Ok(built)
+    } else {
+        Err(errors)
+    }
+}
+
+/// Writes what [`build`] made, each file only if it changed, and never over a file phs did not
+/// write. Returns the files written.
+pub fn write(root: &Path, built: &Built) -> std::io::Result<Vec<String>> {
+    let mut written = Vec::new();
+    for (file, code) in &built.files {
+        let path = root.join(file);
+        match std::fs::read_to_string(&path) {
+            Ok(old) if old == *code => continue,
+            Ok(old) if !old.starts_with(HEADER) => {
+                return Err(std::io::Error::other(format!("{file} มีอยู่แล้วและ phs ไม่ได้เขียน: ไม่เขียนทับ (exists and was not written by phs; not overwritten)")));
+            }
+            _ => {}
+        }
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        // written whole or not at all: a temporary file, then a rename
+        let tmp = path.with_extension("rs.phs-tmp");
+        std::fs::write(&tmp, code)?;
+        std::fs::rename(&tmp, &path)?;
+        written.push(file.clone());
+    }
+    Ok(written)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reading_a_page_rs() {
+        let src = r#"
+use crate::phs_site::prelude::*;
+/// a page
+#[derive(Debug)]
+pub struct Page<'a> { pub user: User, pub(crate) products: Vec<Product>, map: HashMap<String, Vec<u8>>, x: &'a str }
+pub struct Other(u8);
+pub type Db = Conn;
+pub fn load(req: &Request, db: &Db) -> Result<Page> { if a { b } Ok(x) }
+pub fn post_buy(req: &Request, db: &Db, f: BuyForm,) -> Result<Reply> { todo!() }
+pub(crate) fn post_x(req: &Request, db: &Db) -> Result<Reply> { todo!() }
+fn helper(a: HashMap<u8, Vec<u8>>, b: u8) {}
+impl X { pub fn inner(&self) {} }
+"#;
+        let i = rs_info(src).unwrap();
+        assert_eq!(i.structs["Page"], vec!["user", "products", "map", "x"]);
+        assert_eq!(i.structs["Other"], Vec::<String>::new());
+        assert!(i.has_type("Db"));
+        assert_eq!(i.fns.get("load"), Some(&2));
+        assert_eq!(i.fns.get("post_buy"), Some(&3));
+        assert_eq!(i.fns.get("post_x"), Some(&2));
+        assert!(!i.fns.contains_key("helper") && !i.fns.contains_key("inner"));
+    }
+
+    fn site(files: &[(&str, &str)]) -> PathBuf {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!("phs-site-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
+        let _ = std::fs::remove_dir_all(&dir);
+        for (f, s) in files {
+            let p = dir.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, s).unwrap();
+        }
+        dir
+    }
+
+    #[test]
+    fn a_site_scanned_and_built() {
+        let dir = site(&[
+            ("pages/index.phs", "<h1>ไผ่</h1>"),
+            ("pages/product/[id].phs", "<?phs layout \"main\" ?>\n<?phs let title = \"สินค้า\"; ?>\n<p><?= name ?></p>"),
+            ("pages/product/[id].rs", "pub struct Page { pub name: String }\npub fn load(req: &Request, db: &Db) -> Result<Page> { Ok(Page { name: req.param(\"id\").into() }) }\nform! { pub struct F { qty: u32 } }\npub fn post_buy(req: &Request, db: &Db, f: F) -> Result<Reply> { Ok(Reply::redirect(\"/\")) }\n"),
+            ("pages/api/stock.rs", "pub fn get(req: &Request, db: &Db) -> Result<Reply> { Ok(Reply::json(&1)) }\n"),
+            ("pages/สินค้า.phs", "<?part \"card\" ?>"),
+            ("parts/card.phs", "<div>card</div>"),
+            ("layouts/main.phs", "<title><?= title ?></title><body><?slot ?></body>"),
+        ]);
+        let s = scan(&dir).unwrap();
+        assert_eq!(s.pages.len(), 4);
+        let b = build(&s, "test", false).unwrap();
+        let names: Vec<&str> = b.files.iter().map(|(f, _)| f.as_str()).collect();
+        assert!(names.contains(&"pages/product/[id]_page.rs") && names.contains(&"parts/card_part.rs") && names.contains(&"src/phs_site.rs"), "{names:?}");
+        let site_rs = &b.files.iter().find(|(f, _)| f == "src/phs_site.rs").unwrap().1;
+        assert!(site_rs.contains("phs::Seg::Lit(\"product\"), phs::Seg::Param(\"id\")"), "{site_rs}");
+        assert!(site_rs.contains("Some(\"buy\") => match phs::FromForm::from_form(req)"));
+        assert!(site_rs.contains("\"GET\" | \"HEAD\" => { let r = page_"));
+        assert!(site_rs.contains("phs::Seg::Lit(\"สินค้า\")"));
+        assert!(write(&dir, &b).unwrap().len() >= 4);
+        // nothing changed: nothing written
+        assert!(write(&dir, &build(&scan(&dir).unwrap(), "test", false).unwrap()).unwrap().is_empty());
+        // the written files are not taken for pages
+        assert_eq!(scan(&dir).unwrap().pages.len(), 4);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn every_error_of_a_site_at_once() {
+        let dir = site(&[("pages/a.phs", "<?= x"), ("pages/b.phs", "<?phs layout \"none\" ?>"), ("pages/c.phs", "<?part \"nope\" ?>"), ("pages/d.rs", "fn helper() {}")]);
+        let errs = build(&scan(&dir).unwrap(), "t", false).unwrap_err();
+        let files: Vec<&str> = errs.iter().map(|e| e.file.as_str()).collect();
+        assert_eq!(files, vec!["pages/a.phs", "pages/b.phs", "pages/c.phs", "pages/d.rs"], "{errs:?}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn never_writes_over_someone_elses_file() {
+        let dir = site(&[("pages/a.phs", "x"), ("pages/a_page.rs", "// my own code\n")]);
+        let s = scan(&dir).unwrap();
+        // a_page.rs is taken as the .rs of a page /a_page, an API without functions: refused
+        assert!(build(&s, "t", false).is_err());
+        let dir2 = site(&[("pages/a.phs", "x"), ("src/phs_site.rs", "// mine\n")]);
+        let b = build(&scan(&dir2).unwrap(), "t", false).unwrap();
+        assert!(write(&dir2, &b).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::remove_dir_all(&dir2).unwrap();
+    }
+}

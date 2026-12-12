@@ -1,0 +1,283 @@
+//! Escaping by place (docs/phs.md 5). The compiler decides the place of every `<?= ?>`; these
+//! write the value for it. Nothing here trusts the value.
+
+use std::fmt::{self, Write as _};
+
+/// Writes text as HTML text or a quoted attribute value: `& < > " '` become entities.
+pub(crate) struct Text<'a>(pub &'a mut Vec<u8>);
+
+impl fmt::Write for Text<'_> {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        let mut from = 0;
+        for (i, b) in s.bytes().enumerate() {
+            let e: &[u8] = match b {
+                b'&' => b"&amp;",
+                b'<' => b"&lt;",
+                b'>' => b"&gt;",
+                b'"' => b"&quot;",
+                b'\'' => b"&#39;",
+                0 => b"\xef\xbf\xbd", // U+FFFD, as the tokenizer would make it
+                _ => continue,
+            };
+            self.0.extend_from_slice(&s.as_bytes()[from..i]);
+            self.0.extend_from_slice(e);
+            from = i + 1;
+        }
+        self.0.extend_from_slice(&s.as_bytes()[from..]);
+        Ok(())
+    }
+}
+
+/// A value as HTML text, in a `String` (for code outside pages).
+pub fn text(v: &(impl fmt::Display + ?Sized)) -> String {
+    let mut out = Vec::new();
+    let _ = write!(Text(&mut out), "{v}");
+    String::from_utf8(out).unwrap_or_default()
+}
+
+/// Whether a URL may be put in `href`/`src`/`action`: not `javascript:`, `data:` or `vbscript:`,
+/// read the way the WHATWG URL parser reads a scheme (leading C0 controls and spaces dropped,
+/// tabs and line breaks anywhere dropped, case ignored).
+pub fn url_allowed(url: &str) -> bool {
+    let cleaned: String = url.trim_start_matches(|c: char| c <= ' ').chars().filter(|c| !matches!(c, '\t' | '\n' | '\r')).collect();
+    let Some(colon) = cleaned.find(':') else { return true };
+    let scheme = &cleaned[..colon];
+    if scheme.is_empty() || !scheme.starts_with(|c: char| c.is_ascii_alphabetic()) || !scheme.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c)) {
+        return true; // no scheme: a path such as "a/b:c" or "?x=1:2"
+    }
+    !matches!(scheme.to_ascii_lowercase().as_str(), "javascript" | "data" | "vbscript")
+}
+
+/// A value as JSON, the form it takes inside `<script>` (docs/phs.md 5). `<`, `>`, `&`, U+2028
+/// and U+2029 are written as `\uXXXX`, so `</script>` and `<!--` can never appear.
+pub trait ToJson {
+    fn to_json(&self, out: &mut String);
+}
+
+pub fn json_string(s: &str, out: &mut String) {
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '<' | '>' | '&' | '\'' | '\u{2028}' | '\u{2029}' => {
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c if (c as u32) < 0x20 || c == '\u{7f}' => {
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+impl ToJson for str {
+    fn to_json(&self, out: &mut String) {
+        json_string(self, out)
+    }
+}
+impl ToJson for String {
+    fn to_json(&self, out: &mut String) {
+        json_string(self, out)
+    }
+}
+impl ToJson for bool {
+    fn to_json(&self, out: &mut String) {
+        out.push_str(if *self { "true" } else { "false" })
+    }
+}
+impl ToJson for char {
+    fn to_json(&self, out: &mut String) {
+        json_string(self.encode_utf8(&mut [0; 4]), out)
+    }
+}
+macro_rules! json_int {
+    ($($t:ty)*) => {$(
+        impl ToJson for $t {
+            fn to_json(&self, out: &mut String) {
+                let _ = write!(out, "{}", self);
+            }
+        }
+    )*};
+}
+json_int!(i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize);
+macro_rules! json_float {
+    ($($t:ty)*) => {$(
+        impl ToJson for $t {
+            fn to_json(&self, out: &mut String) {
+                if self.is_finite() {
+                    let _ = write!(out, "{}", self);
+                } else {
+                    out.push_str("null"); // JSON has no NaN or Infinity
+                }
+            }
+        }
+    )*};
+}
+json_float!(f32 f64);
+impl<T: ToJson + ?Sized> ToJson for &T {
+    fn to_json(&self, out: &mut String) {
+        (**self).to_json(out)
+    }
+}
+impl<T: ToJson> ToJson for Option<T> {
+    fn to_json(&self, out: &mut String) {
+        match self {
+            Some(v) => v.to_json(out),
+            None => out.push_str("null"),
+        }
+    }
+}
+impl<T: ToJson> ToJson for [T] {
+    fn to_json(&self, out: &mut String) {
+        out.push('[');
+        for (i, v) in self.iter().enumerate() {
+            if i > 0 {
+                out.push(',');
+            }
+            v.to_json(out);
+        }
+        out.push(']');
+    }
+}
+impl<T: ToJson> ToJson for Vec<T> {
+    fn to_json(&self, out: &mut String) {
+        self.as_slice().to_json(out)
+    }
+}
+impl<T: ToJson, const N: usize> ToJson for [T; N] {
+    fn to_json(&self, out: &mut String) {
+        self.as_slice().to_json(out)
+    }
+}
+impl<K: AsRef<str>, V: ToJson> ToJson for std::collections::BTreeMap<K, V> {
+    fn to_json(&self, out: &mut String) {
+        object(self.iter().map(|(k, v)| (k.as_ref(), v as &dyn ToJson)), out)
+    }
+}
+impl<K: AsRef<str>, V: ToJson> ToJson for std::collections::HashMap<K, V> {
+    fn to_json(&self, out: &mut String) {
+        // in key order, so a page is the same every time
+        let mut pairs: Vec<_> = self.iter().map(|(k, v)| (k.as_ref(), v as &dyn ToJson)).collect();
+        pairs.sort_by(|a, b| a.0.cmp(b.0));
+        object(pairs.into_iter(), out)
+    }
+}
+impl ToJson for () {
+    fn to_json(&self, out: &mut String) {
+        out.push_str("null")
+    }
+}
+impl ToJson for crate::Html {
+    fn to_json(&self, out: &mut String) {
+        json_string(self.as_str(), out)
+    }
+}
+
+/// `{"name":value,...}`.
+pub fn object<'a>(pairs: impl Iterator<Item = (&'a str, &'a dyn ToJson)>, out: &mut String) {
+    out.push('{');
+    for (i, (k, v)) in pairs.enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        json_string(k, out);
+        out.push(':');
+        v.to_json(out);
+    }
+    out.push('}');
+}
+
+/// A value as JSON, in a `String`.
+pub fn json(v: &(impl ToJson + ?Sized)) -> String {
+    let mut s = String::new();
+    v.to_json(&mut s);
+    s
+}
+
+/// `ToJson` for a struct, field by field: `phs::impl_json!(Product { name, price });`
+#[macro_export]
+macro_rules! impl_json {
+    ($t:ident { $($f:ident),* $(,)? }) => {
+        impl $crate::ToJson for $t {
+            fn to_json(&self, out: &mut String) {
+                let pairs: &[(&str, &dyn $crate::ToJson)] = &[$((stringify!($f), &self.$f)),*];
+                $crate::esc::object(pairs.iter().map(|(k, v)| (*k, *v)), out)
+            }
+        }
+    };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Known attack strings (OWASP's XSS filter evasion list, the parts that matter to
+    /// escaping): none may leave the place it was put in.
+    pub const XSS: [&str; 22] = [
+        "<script>alert(1)</script>",
+        "\"><script>alert(1)</script>",
+        "'><img src=x onerror=alert(1)>",
+        "\" onmouseover=\"alert(1)",
+        "' onfocus='alert(1)' autofocus='",
+        "javascript:alert(1)",
+        "JaVaScRiPt:alert(1)",
+        " \t\njavascript:alert(1)",
+        "java\tscript:alert(1)",
+        "java\nscript:alert(1)",
+        "\u{1}javascript:alert(1)",
+        "vbscript:msgbox(1)",
+        "data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==",
+        "DATA:text/html,<script>alert(1)</script>",
+        "</script><script>alert(1)</script>",
+        "</SCRIPT ><script>alert(1)</script>",
+        "<!--<script>",
+        "\u{2028}alert(1)",
+        "&lt;script&gt;",
+        "<svg/onload=alert(1)>",
+        "\u{0}<script>",
+        "`${alert(1)}`",
+    ];
+
+    #[test]
+    fn text_has_no_markup_left() {
+        for x in XSS {
+            let t = text(x);
+            assert!(!t.contains('<') && !t.contains('>') && !t.contains('"') && !t.contains('\''), "{x} -> {t}");
+            assert!(!t.contains('\0'));
+        }
+        assert_eq!(text("ไผ่ & <b>"), "ไผ่ &amp; &lt;b&gt;");
+    }
+
+    #[test]
+    fn urls() {
+        for x in XSS.iter().filter(|x| x.trim_start_matches(|c: char| c <= ' ').to_ascii_lowercase().replace(['\t', '\n'], "").starts_with(|c: char| c == 'j' || c == 'v' || c == 'd')) {
+            assert!(!url_allowed(x), "{x:?} must not pass");
+        }
+        for ok in ["/p/42", "https://phai.example/ไผ่", "mailto:a@b.c", "tel:+66", "?q=a:b", "a/b:c", "#top", "", "http://x/?u=javascript:1"] {
+            assert!(url_allowed(ok), "{ok}");
+        }
+    }
+
+    #[test]
+    fn json_never_closes_the_script() {
+        for x in XSS {
+            let j = json(x);
+            let lower = j.to_ascii_lowercase();
+            assert!(!lower.contains("</script") && !lower.contains("<!--") && !j.contains('\u{2028}') && !j.contains('<'), "{x} -> {j}");
+        }
+        assert_eq!(json(&vec![Some(1.5), None]), "[1.5,null]");
+        assert_eq!(json(&f64::NAN), "null");
+        assert_eq!(json("ไผ่\"\\"), "\"ไผ่\\\"\\\\\"");
+        struct P {
+            name: String,
+            price: u32,
+        }
+        impl_json!(P { name, price });
+        assert_eq!(json(&P { name: "ก".into(), price: 5 }), "{\"name\":\"ก\",\"price\":5}");
+    }
+}

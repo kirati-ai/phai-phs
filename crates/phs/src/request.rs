@@ -1,0 +1,371 @@
+//! A request as a page sees it (`req` in a `.phs`, `req: &Request` in a `.rs`), and the answers a
+//! `.rs` gives (docs/phs.md 6).
+
+use std::fmt::Display;
+use std::path::PathBuf;
+
+use crate::esc::ToJson;
+
+/// What can go wrong in a page's code: any error, `?` works on all of them.
+pub type Error = Box<dyn std::error::Error + Send + Sync>;
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// `load` (or anything it calls) gives this when what the URL names is not there: the answer is 404.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NotFound;
+
+impl std::fmt::Display for NotFound {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("not found")
+    }
+}
+impl std::error::Error for NotFound {}
+
+/// `return Err(not_found())` in `load`.
+pub fn not_found() -> Error {
+    Box::new(NotFound)
+}
+
+/// A field of a form that could not be read as its type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FieldError {
+    pub field: String,
+    pub th: String,
+}
+
+pub struct Request {
+    pub(crate) http: phai_http::Request,
+    path: String,
+    pub(crate) params: Vec<(String, String)>,
+    query: Vec<(String, String)>,
+    form: Vec<(String, String)>,
+    pub(crate) errors: Vec<FieldError>,
+    pub(crate) dev: bool,
+}
+
+impl Request {
+    /// A request from what phai-http read; `path` is already decoded and checked.
+    pub fn new(http: phai_http::Request, path: String, dev: bool) -> Request {
+        let query = http.query_pairs();
+        let form = http.form();
+        Request { http, path, params: Vec::new(), query, form, errors: Vec::new(), dev }
+    }
+
+    /// A request for tests: `GET` of a path with its query.
+    pub fn get(target: &str) -> Request {
+        let (path, query) = target.split_once('?').unwrap_or((target, ""));
+        let http = phai_http::Request {
+            method: "GET".into(),
+            target: target.into(),
+            path: path.into(),
+            query: query.into(),
+            minor: 1,
+            headers: vec![("host".into(), "localhost".into())],
+            body: Vec::new(),
+        };
+        let decoded = crate::route::decode_path(path).unwrap_or_else(|| path.to_string());
+        Request::new(http, decoded, false)
+    }
+
+    pub fn method(&self) -> &str {
+        &self.http.method
+    }
+
+    /// The path, decoded (`/สินค้า`, never `/%E0%B8...`).
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    /// A part of the path named by a file `[id].phs`: `req.param("id")`. Empty if there is none.
+    pub fn param(&self, name: &str) -> &str {
+        self.params.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str()).unwrap_or("")
+    }
+
+    /// A value of the query (`?q=ไผ่`).
+    pub fn query(&self, name: &str) -> Option<&str> {
+        self.query.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
+    }
+
+    /// A field of the form that was sent (POST, `application/x-www-form-urlencoded`).
+    pub fn form(&self, name: &str) -> Option<&str> {
+        self.form.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
+    }
+
+    /// Every value of a field (checkboxes of one name, `<select multiple>`).
+    pub fn form_all(&self, name: &str) -> Vec<&str> {
+        self.form.iter().filter(|(n, _)| n == name).map(|(_, v)| v.as_str()).collect()
+    }
+
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.http.header(name)
+    }
+
+    pub fn cookie(&self, name: &str) -> Option<String> {
+        self.http.cookie(name)
+    }
+
+    /// Why a field of the form sent was refused, to show beside it (docs/phs.md 6).
+    pub fn form_error(&self, field: &str) -> Option<&str> {
+        self.errors.iter().find(|e| e.field == field).map(|e| e.th.as_str())
+    }
+
+    pub fn form_errors(&self) -> &[FieldError] {
+        &self.errors
+    }
+
+    /// Set by the site's routes when a form came back wrong; the page is shown again with them.
+    #[doc(hidden)]
+    pub fn set_form_errors(&mut self, errors: Vec<FieldError>) {
+        self.errors = errors;
+    }
+
+    /// Run from `phs dev`.
+    pub fn is_dev(&self) -> bool {
+        self.dev
+    }
+
+    /// The action of a form sent to `?name` (`<form method="post" action="?buy">`).
+    pub fn action(&self) -> Option<&str> {
+        self.query.iter().find(|(n, v)| v.is_empty() && !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')).map(|(n, _)| n.as_str())
+    }
+
+    pub fn body(&self) -> &[u8] {
+        &self.http.body
+    }
+}
+
+/// The body of an answer.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Body {
+    Bytes(Vec<u8>),
+    /// A file, sent a piece at a time.
+    File(PathBuf),
+}
+
+/// An answer a `.rs` gives (a POST handler, an API route).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reply {
+    pub status: u16,
+    pub fields: Vec<(String, String)>,
+    pub body: Body,
+}
+
+impl Reply {
+    pub fn status(status: u16) -> Reply {
+        Reply { status, fields: Vec::new(), body: Body::Bytes(Vec::new()) }
+    }
+
+    pub fn with(mut self, name: &str, value: &str) -> Reply {
+        self.fields.push((name.to_string(), value.to_string()));
+        self
+    }
+
+    pub fn html(html: impl Into<String>) -> Reply {
+        Reply { status: 200, fields: vec![("Content-Type".into(), "text/html; charset=utf-8".into())], body: Body::Bytes(html.into().into_bytes()) }
+    }
+
+    pub fn text(text: impl Into<String>) -> Reply {
+        Reply { status: 200, fields: vec![("Content-Type".into(), "text/plain; charset=utf-8".into())], body: Body::Bytes(text.into().into_bytes()) }
+    }
+
+    pub fn json(v: &(impl ToJson + ?Sized)) -> Reply {
+        Reply {
+            status: 200,
+            fields: vec![("Content-Type".into(), "application/json".into())],
+            body: Body::Bytes(crate::esc::json(v).into_bytes()),
+        }
+    }
+
+    /// A file of the site, sent a piece at a time, its type from its name.
+    pub fn file(path: impl Into<PathBuf>) -> Reply {
+        let path = path.into();
+        let kind = crate::files::content_type(&path);
+        Reply { status: 200, fields: vec![("Content-Type".into(), kind.into())], body: Body::File(path) }
+    }
+
+    /// CSV (RFC 4180) that opens in a spreadsheet with its Thai right: UTF-8 with a BOM, CRLF,
+    /// fields quoted when they need it. Downloaded as `name`.
+    pub fn csv<R, I, V>(name: &str, rows: R) -> Reply
+    where
+        R: IntoIterator<Item = I>,
+        I: IntoIterator<Item = V>,
+        V: Display,
+    {
+        let mut out = String::from("\u{feff}");
+        for row in rows {
+            for (i, v) in row.into_iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                let v = v.to_string();
+                // a field beginning with = + - @ is a formula to a spreadsheet: a quote keeps it text
+                let formula = v.starts_with(['=', '+', '-', '@', '\t', '\r']);
+                if formula || v.contains([',', '"', '\n', '\r']) {
+                    out.push('"');
+                    if formula {
+                        out.push('\'');
+                    }
+                    out.push_str(&v.replace('"', "\"\""));
+                    out.push('"');
+                } else {
+                    out.push_str(&v);
+                }
+            }
+            out.push_str("\r\n");
+        }
+        let safe: String = name.chars().filter(|c| !matches!(c, '"' | '\\' | '\r' | '\n' | '/')).collect();
+        let ascii: String = safe.chars().map(|c| if c.is_ascii() { c } else { '_' }).collect();
+        Reply {
+            status: 200,
+            fields: vec![
+                ("Content-Type".into(), "text/csv; charset=utf-8".into()),
+                // RFC 6266: a plain name, and the UTF-8 one (RFC 8187) for Thai names
+                ("Content-Disposition".into(), format!("attachment; filename=\"{ascii}\"; filename*=UTF-8''{}", phai_http::url::percent_encode(&safe))),
+            ],
+            body: Body::Bytes(out.into_bytes()),
+        }
+    }
+
+    /// 303 See Other: after a form, to a page of this site. A URL to another site, or one that is
+    /// not a path (`//evil`, `javascript:`), becomes `/`, so a form cannot be made to send people away.
+    pub fn redirect(to: &str) -> Reply {
+        let safe = to.starts_with('/') && !to.starts_with("//") && !to.starts_with("/\\") && !to.contains(['\r', '\n']);
+        Reply::status(303).with("Location", if safe { to } else { "/" })
+    }
+
+    /// 303 to another site, said on purpose.
+    pub fn redirect_away(url: &str) -> Reply {
+        Reply::status(303).with("Location", if crate::esc::url_allowed(url) { url } else { "/" })
+    }
+
+    pub fn not_found() -> Reply {
+        Reply::status(404)
+    }
+}
+
+/// Reading a form into a struct: `phs::form! { pub struct BuyForm { qty: u32, note: String } }`.
+pub trait FromForm: Sized {
+    fn from_form(req: &Request) -> std::result::Result<Self, Vec<FieldError>>;
+}
+
+/// One field: `None` when the form did not send it (an unticked checkbox).
+pub trait FromField: Sized {
+    fn from_field(v: Option<&str>) -> std::result::Result<Self, String>;
+}
+
+impl FromField for String {
+    fn from_field(v: Option<&str>) -> std::result::Result<Self, String> {
+        v.map(str::to_string).ok_or_else(|| "ต้องกรอก".to_string())
+    }
+}
+
+impl FromField for bool {
+    fn from_field(v: Option<&str>) -> std::result::Result<Self, String> {
+        Ok(matches!(v, Some(s) if !s.is_empty() && s != "0" && s != "false" && s != "off"))
+    }
+}
+
+impl<T: FromField> FromField for Option<T> {
+    fn from_field(v: Option<&str>) -> std::result::Result<Self, String> {
+        match v {
+            None => Ok(None),
+            Some(s) if s.trim().is_empty() => Ok(None),
+            Some(s) => T::from_field(Some(s)).map(Some),
+        }
+    }
+}
+
+macro_rules! from_field_num {
+    ($($t:ty: $what:expr),*) => {$(
+        impl FromField for $t {
+            fn from_field(v: Option<&str>) -> std::result::Result<Self, String> {
+                let s = v.map(str::trim).unwrap_or("");
+                if s.is_empty() {
+                    return Err("ต้องกรอก".into());
+                }
+                crate::thai::arabic_digits(s).replace(',', "").parse().map_err(|_| format!("ต้องเป็น{}", $what))
+            }
+        }
+    )*};
+}
+from_field_num!(i8: "จำนวนเต็ม", i16: "จำนวนเต็ม", i32: "จำนวนเต็ม", i64: "จำนวนเต็ม", isize: "จำนวนเต็ม",
+    u8: "จำนวนเต็มไม่ติดลบ", u16: "จำนวนเต็มไม่ติดลบ", u32: "จำนวนเต็มไม่ติดลบ", u64: "จำนวนเต็มไม่ติดลบ", usize: "จำนวนเต็มไม่ติดลบ",
+    f32: "ตัวเลข", f64: "ตัวเลข");
+
+/// Declares a form's struct and reads it from a request, field by field, gathering every field
+/// that is wrong (not only the first).
+#[macro_export]
+macro_rules! form {
+    ($(#[$m:meta])* $vis:vis struct $name:ident { $($fvis:vis $f:ident : $t:ty),* $(,)? }) => {
+        $(#[$m])* $vis struct $name { $($fvis $f: $t),* }
+        impl $crate::FromForm for $name {
+            fn from_form(req: &$crate::Request) -> ::std::result::Result<Self, ::std::vec::Vec<$crate::FieldError>> {
+                let mut errors = ::std::vec::Vec::new();
+                $(
+                    let $f = match <$t as $crate::FromField>::from_field(req.form(stringify!($f))) {
+                        Ok(v) => Some(v),
+                        Err(th) => {
+                            errors.push($crate::FieldError { field: stringify!($f).to_string(), th });
+                            None
+                        }
+                    };
+                )*
+                if !errors.is_empty() {
+                    return Err(errors);
+                }
+                Ok($name { $($f: $f.unwrap()),* })
+            }
+        }
+    };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn post(body: &str) -> Request {
+        let http = phai_http::Request {
+            method: "POST".into(),
+            target: "/shop?buy".into(),
+            path: "/shop".into(),
+            query: "buy".into(),
+            minor: 1,
+            headers: vec![("host".into(), "x".into()), ("content-type".into(), "application/x-www-form-urlencoded".into())],
+            body: body.as_bytes().to_vec(),
+        };
+        Request::new(http, "/shop".into(), false)
+    }
+
+    crate::form! {
+        #[derive(Debug)]
+        struct Buy { qty: u32, note: String, gift: bool, phone: Option<String> }
+    }
+
+    #[test]
+    fn forms_read_every_field() {
+        let r = post("qty=%E0%B9%93&note=%E0%B9%84%E0%B8%9C%E0%B9%88&gift=on");
+        assert_eq!(r.action(), Some("buy"));
+        let b = Buy::from_form(&r).unwrap();
+        assert_eq!((b.qty, b.note.as_str(), b.gift, b.phone), (3, "ไผ่", true, None));
+        let e = Buy::from_form(&post("qty=-1")).unwrap_err();
+        assert_eq!(e.iter().map(|e| e.field.as_str()).collect::<Vec<_>>(), vec!["qty", "note"]);
+    }
+
+    #[test]
+    fn redirects_stay_home() {
+        for (to, want) in [("/cart", "/cart"), ("//evil.example", "/"), ("https://evil.example", "/"), ("/\\evil", "/"), ("javascript:x", "/"), ("/a\r\nSet-Cookie: x", "/")] {
+            let r = Reply::redirect(to);
+            assert_eq!(r.fields[0].1, want, "{to}");
+        }
+        assert_eq!(Reply::redirect_away("javascript:x").fields[0].1, "/");
+    }
+
+    #[test]
+    fn csv_is_safe_in_a_spreadsheet() {
+        let r = Reply::csv("สินค้า.csv", [vec!["ชื่อ", "ราคา"], vec!["ไผ่, ลำ", "=1+1"], vec!["\"q\"", "-5"]]);
+        let Body::Bytes(b) = &r.body else { panic!() };
+        let s = String::from_utf8(b.clone()).unwrap();
+        assert_eq!(s, "\u{feff}ชื่อ,ราคา\r\n\"ไผ่, ลำ\",\"'=1+1\"\r\n\"\"\"q\"\"\",\"'-5\"\r\n");
+        assert!(r.fields[1].1.contains("filename*=UTF-8''%E0%B8%AA"));
+    }
+}

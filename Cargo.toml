@@ -2,7 +2,7 @@
 # One workspace; every crate in crates/. No outside crates: it builds --offline.
 [workspace]
 resolver = "2"
-members = ["crates/phs", "crates/phs-compile"]
+members = ["crates/phs", "crates/phs-compile", "apps/phs"]
 
 [workspace.package]
 version = "0.1.0"

@@ -211,8 +211,8 @@ fn is_thai_mark(c: char) -> bool {
     ('\u{0e31}'..='\u{0e3a}').contains(&c) || ('\u{0e47}'..='\u{0e4e}').contains(&c)
 }
 
-/// Takes away every line that holds only statements and comments (and spaces): its spaces and its
-/// line break go with it (docs/phs.md 8).
+/// Takes away every line that holds only statements, comments or a layout's slot (and spaces): its
+/// spaces and its line break go with it (docs/phs.md 8).
 fn trim_statement_lines(items: Vec<Item>) -> Vec<Item> {
     // text split so that each piece ends at a line break at the latest
     let mut parts: Vec<Item> = Vec::new();
@@ -240,9 +240,9 @@ fn trim_statement_lines(items: Vec<Item>) -> Vec<Item> {
         }
         let end = if i == parts.len() { i } else { i + 1 };
         let line = &parts[start..end];
-        let has_stmt = line.iter().any(|p| matches!(p.piece, Piece::Stmt(_) | Piece::Comment));
+        let has_stmt = line.iter().any(|p| matches!(p.piece, Piece::Stmt(_) | Piece::Comment | Piece::Slot));
         let only = line.iter().all(|p| match &p.piece {
-            Piece::Stmt(_) | Piece::Comment => true,
+            Piece::Stmt(_) | Piece::Comment | Piece::Slot => true,
             Piece::Text(t) => t.chars().all(|c| c == ' ' || c == '\t' || c == '\r' || c == '\n'),
             _ => false,
         });
@@ -324,6 +324,9 @@ mod tests {
         // two statements on one line, CRLF, and a comment line
         let items = read("a\r\n<?phs } ?> <?phs else { ?>\r\n<?# x ?>\r\nb").unwrap();
         assert_eq!(kinds(&items), vec!["T\"a\\r\\n\"", "S}", "Selse {", "C", "T\"b\""]);
+        // a slot alone on its line: the page's own lines take its place
+        let items = read("<main>\n  <?slot ?>\n</main>").unwrap();
+        assert_eq!(kinds(&items), vec!["T\"<main>\\n\"", "slot", "T\"</main>\""]);
         // a line with a value keeps its spaces
         let items = read("<?phs if a { ?> <?= b ?>\n").unwrap();
         assert_eq!(kinds(&items), vec!["Sif a {", "T\" \"", "Eb", "T\"\\n\""]);
