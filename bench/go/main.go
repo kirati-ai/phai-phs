@@ -72,7 +72,7 @@ const page = `<!DOCTYPE html>
 </table>
 <script nonce="{{.Nonce}}">const products = {{len .Products}};</script>
 </main>
-<footer>ภาษาไผ่ โดย รัสต์ · หน้านี้สร้างจาก <code>.phs</code></footer>
+<footer>ภาษาไผ่ พัฒนาด้วยภาษา Rust · หน้านี้สร้างจาก <code>.phs</code></footer>
 </body>
 </html>
 `

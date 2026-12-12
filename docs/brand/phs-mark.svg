@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <!-- ภาษาไผ่ · PHS mark (draft for the owner, 2026-12-12): the Phai family's ring and leaning bamboo culm, as the
        other marks have them; here the culm is the stem of a page tag "<?" - a chevron on the left, a hook on top of
-       the culm, a node as the dot - so the mark reads "<?" the way a .phs page opens. Rust orange: "ภาษาไผ่ โดย รัสต์". -->
+       the culm, a node as the dot - so the mark reads "<?" the way a .phs page opens. Rust orange: "ภาษาไผ่ พัฒนาด้วยภาษา Rust". -->
   <defs>
     <linearGradient id="culm" x1="0" y1="0" x2="1" y2="0">
       <stop offset="0" stop-color="#8a2f0a"/><stop offset="1" stop-color="#d4581f"/>

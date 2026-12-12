@@ -53,7 +53,7 @@ ${rows}</tbody>
 </table>
 <script nonce="${nonce}">const products = ${JSON.stringify(products.length)};</script>
 </main>
-<footer>ภาษาไผ่ โดย รัสต์ · หน้านี้สร้างจาก <code>.phs</code></footer>
+<footer>ภาษาไผ่ พัฒนาด้วยภาษา Rust · หน้านี้สร้างจาก <code>.phs</code></footer>
 </body>
 </html>
 `;
