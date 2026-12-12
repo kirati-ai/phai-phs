@@ -218,9 +218,9 @@ pub fn parse_gated(body: &[u8], boundary: &str, dir: &Path, gate: Option<&str>) 
                 if !open {
                     return None; // a file before the token: nothing is written
                 }
-                fs::create_dir_all(dir).ok()?;
+                crate::secure::private_dir(dir).ok()?;
                 let path = dir.join(crate::secure::token());
-                let mut f = fs::OpenOptions::new().write(true).create_new(true).open(&path).ok()?;
+                let mut f = crate::secure::private_file(&path).ok()?;
                 let mut up = Upload { field: name, filename: safe_filename(&raw), content_type, size: data.len() as u64, path, kept: false };
                 if f.write_all(data).and_then(|_| f.flush()).is_err() {
                     return None; // `up` is dropped: its file goes

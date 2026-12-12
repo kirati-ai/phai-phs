@@ -146,6 +146,64 @@ pub fn check_origin(http: &phai_http::Request) -> Result<String, Refusal> {
     http.cookie(CSRF_COOKIE).filter(|c| is_token(c)).map(|c| c.to_string()).ok_or(Refusal::NoToken)
 }
 
+/// Makes `dir` (and what leads to it) and leaves it to the site's own user only (0700 on unix):
+/// sessions and uploads are no one else's to read on a shared machine.
+pub fn private_dir(dir: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
+/// A new file only the site's own user may read or write (0600 on unix), failing if it is there.
+pub fn private_file(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600);
+    }
+    o.open(path)
+}
+
+/// Whether `inner` is `outer` or inside it, by where each really is (links followed); a folder
+/// not made yet is judged by its nearest parent that is there.
+pub fn is_within(inner: &std::path::Path, outer: &std::path::Path) -> bool {
+    let real = |p: &std::path::Path| {
+        let mut p = p.to_path_buf();
+        let mut rest: Vec<std::ffi::OsString> = Vec::new();
+        loop {
+            if let Ok(c) = p.canonicalize() {
+                // the parts not made yet, `..` and `.` taken as they read (Linux will not
+                // canonicalize a path through a folder that is not there)
+                let mut out = c;
+                for part in rest.into_iter().rev() {
+                    match part.to_str() {
+                        Some("..") => {
+                            out.pop();
+                        }
+                        Some(".") => {}
+                        _ => out.push(part),
+                    }
+                }
+                return Some(out);
+            }
+            rest.push(p.file_name()?.to_os_string());
+            if !p.pop() {
+                return None;
+            }
+        }
+    };
+    match (real(inner), real(outer)) {
+        (Some(i), Some(o)) => i.starts_with(o),
+        _ => false,
+    }
+}
+
 /// Whether the request reached the site over HTTPS: phs's own TLS later, or the web server in
 /// front saying so (`X-Forwarded-Proto: https`, or FastCGI's `HTTPS=on`).
 pub fn is_https(http: &phai_http::Request) -> bool {
@@ -213,7 +271,7 @@ impl Sessions {
     /// Sessions as files in `dir`, made if needed; in memory if it cannot be.
     pub fn in_dir(dir: impl Into<std::path::PathBuf>, idle: Duration, max: usize) -> Sessions {
         let dir = dir.into();
-        if std::fs::create_dir_all(&dir).is_err() {
+        if private_dir(&dir).is_err() {
             eprintln!("phs: {}: ทำโฟลเดอร์ของ session ไม่ได้ เก็บในหน่วยความจำแทน / sessions kept in memory", dir.display());
             return Sessions::new(idle, max);
         }
@@ -292,7 +350,8 @@ impl Sessions {
                     }
                 }
                 let tmp = d.join(format!("{id}.{}.tmp", token()));
-                if std::fs::write(&tmp, encode(&values)).is_ok() && std::fs::rename(&tmp, &path).is_err() {
+                let written = private_file(&tmp).and_then(|mut f| std::io::Write::write_all(&mut f, encode(&values).as_bytes()));
+                if written.is_err() || std::fs::rename(&tmp, &path).is_err() {
                     let _ = std::fs::remove_file(&tmp);
                 }
             }
@@ -499,6 +558,32 @@ mod tests {
         assert!(short.get(&c).is_none());
         short.sweep();
         assert!(short.is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn within_judges_real_places() {
+        let d = std::env::temp_dir().join(format!("phs-within-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("public/x")).unwrap();
+        assert!(is_within(&d.join("public/x"), &d.join("public")));
+        assert!(is_within(&d.join("public/not-made/yet"), &d.join("public")), "a folder not made yet");
+        assert!(is_within(&d.join("other/../public/x"), &d.join("public")), "a way round");
+        assert!(!is_within(&d.join("data"), &d.join("public")));
+        assert!(!is_within(&d.join("public-2"), &d.join("public")), "a name that only starts the same");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn private_files_are_the_owners_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("phs-private-{}", std::process::id()));
+        private_dir(&d.join("a")).unwrap();
+        let f = d.join("a/f");
+        drop(private_file(&f).unwrap());
+        assert_eq!(std::fs::metadata(d.join("a")).unwrap().permissions().mode() & 0o777, 0o700);
+        assert_eq!(std::fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600);
+        assert!(private_file(&f).is_err(), "never over a file that is there");
         let _ = std::fs::remove_dir_all(&d);
     }
 

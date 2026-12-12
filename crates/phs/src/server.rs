@@ -369,6 +369,17 @@ struct Shared<D: 'static> {
 
 /// Starts serving `site` and returns at once.
 pub fn serve<D: 'static>(site: Site<D>, cfg: Config) -> io::Result<Server> {
+    // the site's data (sessions, uploads, its database) must never be a file the world can ask for
+    let public = cfg.root.join("public");
+    let data = std::env::var_os("PHS_DATA").map(PathBuf::from);
+    for d in [data.as_deref(), cfg.session_dir.as_deref(), Some(crate::upload::folder().as_path())].into_iter().flatten() {
+        if public.exists() && crate::secure::is_within(d, &public) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("{}: โฟลเดอร์ข้อมูลอยู่ใต้ public/ ซึ่งใครก็ขอได้ ย้ายออก / the data folder is inside public/, where anyone may fetch it", d.display()),
+            ));
+        }
+    }
     let listener = bind(&cfg.listen, cfg.bind_wait)?;
     let addr = listener.local_addr()?;
     let (tx, rx) = sync_channel::<TcpStream>(cfg.queue);

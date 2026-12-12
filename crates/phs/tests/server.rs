@@ -462,3 +462,20 @@ fn pages_carry_a_strict_policy() {
     assert!(r3.header("strict-transport-security").is_some());
     s.stop();
 }
+
+/// A site whose data folder is inside public/ does not start: its sessions would be files anyone
+/// could ask for.
+#[test]
+fn data_inside_public_does_not_start() {
+    let root = std::env::temp_dir().join(format!("phs-pubdata-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("public")).unwrap();
+    for inside in [root.join("public").join(".sessions"), root.join("public").join("a").join("..").join("b")] {
+        let cfg = Config { listen: "127.0.0.1:0".into(), root: root.clone(), session_dir: Some(inside.clone()), ..Config::default() };
+        let e = phs::serve(site(), cfg).err().unwrap_or_else(|| panic!("{} started", inside.display()));
+        assert!(e.to_string().contains("public/"), "{e}");
+    }
+    // beside public/ is fine
+    let cfg = Config { listen: "127.0.0.1:0".into(), root: root.clone(), session_dir: Some(root.join("data").join(".sessions")), ..Config::default() };
+    phs::serve(site(), cfg).unwrap().stop();
+    let _ = std::fs::remove_dir_all(&root);
+}
