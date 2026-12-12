@@ -48,13 +48,22 @@ pub struct Request {
     pub(crate) sessions: Option<std::sync::Arc<crate::secure::Sessions>>,
     /// Header fields the answer must carry (`Set-Cookie`), shared with [`crate::Answer`].
     pub(crate) set: std::rc::Rc<std::cell::RefCell<Vec<(String, String)>>>,
+    /// Files sent with a `multipart/form-data` form, on disk until the request ends.
+    uploads: std::cell::RefCell<Vec<crate::upload::Upload>>,
 }
 
 impl Request {
     /// A request from what phai-http read; `path` is already decoded and checked.
     pub fn new(http: phai_http::Request, path: String, dev: bool) -> Request {
         let query = http.query_pairs();
-        let form = http.form();
+        let mut form = http.form();
+        let mut uploads = Vec::new();
+        if let Some(b) = http.header("content-type").and_then(crate::upload::boundary) {
+            if let Some((fields, files)) = crate::upload::parse(&http.body, &b, &crate::upload::folder()) {
+                form = fields;
+                uploads = files;
+            }
+        }
         let set = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         let csrf = match http.cookie(crate::secure::CSRF_COOKIE).filter(|c| crate::secure::is_token(c)) {
             Some(c) => c,
@@ -65,7 +74,13 @@ impl Request {
                 t
             }
         };
-        Request { http, path, params: Vec::new(), query, form, errors: Vec::new(), dev, csrf, session: Default::default(), sessions: None, set }
+        Request { http, path, params: Vec::new(), query, form, errors: Vec::new(), dev, csrf, session: Default::default(), sessions: None, set, uploads: std::cell::RefCell::new(uploads) }
+    }
+
+    /// The files sent with the form (`<form method="post" enctype="multipart/form-data">`); each
+    /// one not kept with [`crate::upload::Upload::save_to`] is deleted when the request ends.
+    pub fn uploads(&self) -> std::cell::RefMut<'_, Vec<crate::upload::Upload>> {
+        self.uploads.borrow_mut()
     }
 
     /// This visitor's CSRF token, for a `fetch` from the page (`X-CSRF-Token`); forms get it

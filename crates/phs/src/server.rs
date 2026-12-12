@@ -119,8 +119,9 @@ impl Config {
                 "--fastcgi" => c.fastcgi = true,
                 "--stop-file" => c.stop_file = Some(value("--stop-file")?.into()),
                 "--bind-wait" => c.bind_wait = Duration::from_secs(value("--bind-wait")?.parse().map_err(|_| "--bind-wait takes seconds")?),
+                "--max-body" => c.limits.body = value("--max-body")?.parse::<usize>().map_err(|_| "--max-body takes megabytes")?.max(1) << 20,
                 "--session-idle" => c.session_idle = Duration::from_secs(value("--session-idle")?.parse().map_err(|_| "--session-idle takes seconds")?),
-                other => return Err(format!("unknown argument {other} (--listen ADDR --root DIR --threads N --page-limit SECONDS --dev --fastcgi --stop-file FILE --bind-wait SECONDS --session-idle SECONDS)")),
+                other => return Err(format!("unknown argument {other} (--listen ADDR --root DIR --threads N --page-limit SECONDS --dev --fastcgi --stop-file FILE --bind-wait SECONDS --session-idle SECONDS --max-body MB)")),
             }
         }
         c.threads = c.threads.max(1);

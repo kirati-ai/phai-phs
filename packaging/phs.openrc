@@ -1,0 +1,21 @@
+#!/sbin/openrc-run
+# ภาษาไผ่ · PHS: every site of this machine (OpenRC: Alpine, Phai Server). /etc/phs/sites/*.toml says which.
+name="phs"
+description="PHS (Phai Hypertext Server): the sites in /etc/phs/sites"
+command="/usr/bin/phs"
+command_args="serve --config /etc/phs"
+output_log="/var/log/phs/phs.log"
+error_log="/var/log/phs/phs.log"
+supervisor=supervise-daemon
+respawn_delay=2
+
+depend() {
+    need net
+    after firewall
+}
+
+start_pre() {
+    checkpath -d -m 0755 /var/lib/phs /var/lib/phs/sites /var/lib/phs/run /var/lib/phs/data /var/log/phs
+}
+
+# a site left running after phs was stopped hard finishes and ends when phs starts again (its stop file)

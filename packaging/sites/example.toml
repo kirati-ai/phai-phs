@@ -1,0 +1,10 @@
+# /etc/phs/sites/<name>.toml: one site. Copy its .phsa (phs pack) to /var/lib/phs/sites/<name>.phsa:
+# phs serve starts it, and starts a new copy over the old without dropping anyone.
+listen = "127.0.0.1:9001"   # where it answers (behind nginx or Apache); "0.0.0.0:80" to answer by itself
+fastcgi = true              # answer nginx/Apache as php-fpm does (false: plain HTTP)
+# user = "phs"              # whom it runs as (never root)
+# threads = 8
+# page_limit = 30           # seconds a page may take
+# session_idle = 7200       # seconds before an unused session ends
+# phsa = "/var/lib/phs/sites/example.phsa"
+# data = "/var/lib/phs/data/example"   # the site's own folder (PHS_DATA), its database

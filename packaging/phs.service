@@ -1,0 +1,18 @@
+# ภาษาไผ่ · PHS: every site of this machine (systemd). /etc/phs/sites/*.toml says which.
+[Unit]
+Description=PHS (Phai Hypertext Server): the sites in /etc/phs/sites
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/phs serve --config /etc/phs
+Restart=always
+RestartSec=2
+# the sites are this service's children: stopping it stops them
+KillMode=control-group
+# phs serve starts as root only to run each site as its own user
+NoNewPrivileges=false
+ProtectSystem=full
+ReadWritePaths=/var/lib/phs /var/log/phs
+
+[Install]
+WantedBy=multi-user.target

@@ -19,6 +19,7 @@ static ROUTES: &[Route] = &[
     Route { segs: &[Seg::Lit("logout")], file: "pages/logout.phs", open: false },
     Route { segs: &[Seg::Lit("hook")], file: "pages/api/hook.rs", open: true },
     Route { segs: &[Seg::Lit("hold")], file: "pages/hold.phs", open: false },
+    Route { segs: &[Seg::Lit("upload")], file: "pages/upload.phs", open: false },
 ];
 
 /// `/hold` waits while this is set: a page as busy as a test needs, without guessing a time.
@@ -87,6 +88,20 @@ fn call(i: usize, req: &mut Request, _db: &(), ans: &mut Answer) -> Result<()> {
             ans.reply(Reply::redirect("/me"))
         }
         11 => ans.reply(Reply::text("hook ok")),
+        13 => {
+            let note = req.form("note").unwrap_or("").to_string();
+            let mut ups = req.uploads();
+            let mut out_text = format!("{note}|{}", ups.len());
+            for u in ups.iter_mut() {
+                out_text.push_str(&format!("|{}:{}:{}", u.field, u.filename, u.size));
+                if u.field == "keep" {
+                    let to = std::env::temp_dir().join(format!("phs-kept-{}", std::process::id())).join(&u.filename);
+                    u.save_to(&to).unwrap();
+                }
+            }
+            drop(ups);
+            ans.page(200, |out| out.value(&out_text))
+        }
         12 => {
             while HOLD.load(std::sync::atomic::Ordering::SeqCst) {
                 std::thread::sleep(Duration::from_millis(2));
@@ -379,5 +394,44 @@ fn csrf_and_sessions() {
     assert!(r.headers.iter().any(|(n, v)| n.eq_ignore_ascii_case("set-cookie") && v.starts_with("phs_session=;") && v.contains("Max-Age=0")));
     let me = phai_http::send(&a, "GET", "/me", &[("Cookie", both.as_str())], b"").unwrap();
     assert_eq!(String::from_utf8(me.body).unwrap(), "-");
+    s.stop();
+}
+
+/// Files with a form: text fields reach the form (the CSRF field among them), files reach the
+/// page, what the page does not keep is gone after the request.
+#[test]
+fn uploads_reach_the_page_and_do_not_pile_up() {
+    let (s, a) = start(Config::default());
+    let t = phs::secure::token();
+    let ck = format!("phs_csrf={t}");
+    let mut body = Vec::new();
+    let mut part = |head: &str, data: &[u8]| {
+        body.extend_from_slice(format!("--B0und\r\n{head}\r\n\r\n").as_bytes());
+        body.extend_from_slice(data);
+        body.extend_from_slice(b"\r\n");
+    };
+    part("Content-Disposition: form-data; name=\"_csrf\"", t.as_bytes());
+    part("Content-Disposition: form-data; name=\"note\"", "ไผ่".as_bytes());
+    part("Content-Disposition: form-data; name=\"pic\"; filename=\"../รูป.png\"\r\nContent-Type: image/png", &[0u8; 5000]);
+    part("Content-Disposition: form-data; name=\"keep\"; filename=\"เก็บ.txt\"", b"kept");
+    body.extend_from_slice(b"--B0und--\r\n");
+    let folder = phs::upload::folder();
+    let before = std::fs::read_dir(&folder).map(|r| r.count()).unwrap_or(0);
+    let h = [("Content-Type", "multipart/form-data; boundary=B0und"), ("Cookie", ck.as_str())];
+    let r = phai_http::send(&a, "POST", "/upload", &h, &body).unwrap();
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    assert_eq!(String::from_utf8(r.body).unwrap(), "ไผ่|2|pic:รูป.png:5000|keep:เก็บ.txt:4");
+    let kept = std::env::temp_dir().join(format!("phs-kept-{}", std::process::id())).join("เก็บ.txt");
+    assert_eq!(std::fs::read(&kept).unwrap(), b"kept");
+    // the one not kept is gone (the answer went out before the request was dropped: wait a moment)
+    let t0 = Instant::now();
+    while std::fs::read_dir(&folder).map(|r| r.count()).unwrap_or(0) > before && t0.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(std::fs::read_dir(&folder).map(|r| r.count()).unwrap_or(0), before);
+    // without the token: refused, and its files are gone too
+    let h = [("Content-Type", "multipart/form-data; boundary=B0und")];
+    assert_eq!(phai_http::send(&a, "POST", "/upload", &h, &body).unwrap().status, 403);
+    let _ = std::fs::remove_dir_all(kept.parent().unwrap());
     s.stop();
 }
