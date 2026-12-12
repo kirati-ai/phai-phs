@@ -201,13 +201,20 @@ fn newest(root: &Path) -> SystemTime {
     t
 }
 
-fn start(root: &Path, name: &str, listen: &str) -> Result<Child, String> {
+/// Starts the site from a copy of what cargo built: Windows does not let a running program's file
+/// be written over, so the next build would fail while this one runs. `run` numbers the copies.
+fn start(root: &Path, name: &str, listen: &str, run: u64) -> Result<(Child, PathBuf), String> {
     let exe = root.join("target").join("debug").join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
-    Command::new(&exe)
+    let dir = root.join("target").join("phs-dev");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("phs: {}: {e}", dir.display()))?;
+    let copy = dir.join(format!("{name}-{run}{}", std::env::consts::EXE_SUFFIX));
+    std::fs::copy(&exe, &copy).map_err(|e| format!("phs: คัดลอก {} ไม่ได้ / cannot copy: {e}", exe.display()))?;
+    let child = Command::new(&copy)
         .args(["--dev", "--listen", listen, "--root"])
         .arg(root)
         .spawn()
-        .map_err(|e| format!("phs: เริ่ม {} ไม่ได้ / cannot start: {e}", exe.display()))
+        .map_err(|e| format!("phs: เริ่ม {} ไม่ได้ / cannot start: {e}", copy.display()))?;
+    Ok((child, copy))
 }
 
 /// Waits until the site answers on `listen` (at most 10 seconds).
@@ -224,8 +231,9 @@ fn wait_listening(listen: &str) -> bool {
 
 fn dev(root: &Path, listen: &str) -> Result<(), String> {
     let name = package_name(root)?;
-    let mut child: Option<Child> = None;
+    let mut child: Option<(Child, PathBuf)> = None;
     let mut seen = SystemTime::UNIX_EPOCH;
+    let mut run = 0u64;
     loop {
         let now = newest(root);
         if now != seen {
@@ -234,12 +242,13 @@ fn dev(root: &Path, listen: &str) -> Result<(), String> {
             match generate(root, false).and_then(|b| cargo_build(root, &b, false)) {
                 Ok(()) => {
                     let built_in = t.elapsed();
-                    if let Some(mut c) = child.take() {
+                    if let Some((mut c, old)) = child.take() {
                         let _ = c.kill();
                         let _ = c.wait();
+                        let _ = std::fs::remove_file(old);
                     }
-                    let c = start(root, &name, listen)?;
-                    child = Some(c);
+                    run += 1;
+                    child = Some(start(root, &name, listen, run)?);
                     let up = wait_listening(listen);
                     eprintln!(
                         "phs dev: พร้อมใน {:.2} วินาที (build {:.2}) ที่ http://{listen}/ / ready in {:.2} s{}",
@@ -254,7 +263,7 @@ fn dev(root: &Path, listen: &str) -> Result<(), String> {
                 }
             }
         }
-        if let Some(c) = child.as_mut() {
+        if let Some((c, _)) = child.as_mut() {
             if let Ok(Some(status)) = c.try_wait() {
                 eprintln!("phs dev: เว็บหยุด ({status}) จะเริ่มใหม่เมื่อมีการแก้ไฟล์ / the site stopped; it starts again on the next change");
                 child = None;
@@ -285,7 +294,7 @@ fn new_site(dir: &Path, name: Option<&str>) -> Result<(), String> {
         (
             "Cargo.toml",
             format!(
-                "# A site of ภาษาไผ่ · PHS (docs/phs.md). `phs dev` runs it; `phs build --release` builds it to put on a server.\n[package]\nname = \"{pkg}\"\nversion = \"0.1.0\"\nedition = \"2021\"\npublish = false\n\n[package.metadata.phs]\ntitle = {}\n\n[dependencies]\nphs = {{ path = \"{}\" }}\n\n# a site is a workspace of its own\n[workspace]\n",
+                "# A site of ภาษาไผ่ · PHS (docs/phs.md). `phs dev` runs it; `phs build --release` builds it to put on a server.\n[package]\nname = \"{pkg}\"\nversion = \"0.1.0\"\nedition = \"2021\"\npublish = false\n\n[package.metadata.phs]\ntitle = {}\n\n[dependencies]\nphs = {{ path = \"{}\" }}\n\n# a site is a workspace of its own\n[workspace]\n\n# phs dev builds again on every change: no debug info to link makes it faster (docs/blueprint.md 7)\n[profile.dev]\ndebug = 0\n",
                 phs_compile::gen::literal(title),
                 phs_crate()
             ),
