@@ -264,8 +264,25 @@ fn page_fields(dev: bool, nonce: Option<&str>, https: bool) -> Vec<(String, Stri
 
 fn send_reply(wire: &mut dyn Wire, r: Reply, root: &std::path::Path) -> io::Result<()> {
     let mut fields = r.fields;
-    if !fields.iter().any(|(n, _)| n.eq_ignore_ascii_case("x-content-type-options")) {
+    let has = |fields: &[(String, String)], name: &str| fields.iter().any(|(n, _)| n.eq_ignore_ascii_case(name));
+    if !has(&fields, "x-content-type-options") {
         fields.push(("X-Content-Type-Options".into(), "nosniff".into()));
+    }
+    // HTML made by Reply::html (and phs's own 403, 404, 500) is a page too: the same fields as
+    // a page, scripts only from the site's files since it has no nonce (the audit of 2026-12-12)
+    let html = fields.iter().any(|(n, v)| n.eq_ignore_ascii_case("content-type") && v.to_ascii_lowercase().starts_with("text/html"));
+    if html {
+        for (n, v) in page_fields(false, None, false) {
+            if !has(&fields, &n) {
+                fields.push((n, v));
+            }
+        }
+        if !has(&fields, "content-security-policy") {
+            fields.push((
+                "Content-Security-Policy".into(),
+                "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self' https:; frame-ancestors 'self'".into(),
+            ));
+        }
     }
     match r.body {
         Body::Bytes(b) => {
@@ -273,9 +290,26 @@ fn send_reply(wire: &mut dyn Wire, r: Reply, root: &std::path::Path) -> io::Resu
             wire.body(&b)?;
             wire.end()
         }
-        Body::File(path) => {
+        Body::File(path) => send_beneath(wire, r.status, &fields, root, &path),
+        Body::DataFile(path) => {
+            let data = std::env::var_os("PHS_DATA").map(std::path::PathBuf::from).unwrap_or_else(|| root.join("data"));
+            send_beneath(wire, r.status, &fields, &data, &path)
+        }
+        Body::AnyFile(path) => {
             let path = if path.is_relative() { root.join(path) } else { path };
             send_file(wire, r.status, &fields, std::fs::File::open(&path)?)
+        }
+    }
+}
+
+/// A file beneath `base`, opened as public files are (`files::file_beneath`), or 404.
+fn send_beneath(wire: &mut dyn Wire, status: u16, fields: &[(String, String)], base: &std::path::Path, path: &std::path::Path) -> io::Result<()> {
+    let rel = path.to_str().filter(|_| path.is_relative()).map(|p| p.replace('\\', "/"));
+    match rel.and_then(|p| crate::files::public_file(base, &p)) {
+        Some((f, _)) => send_file(wire, status, fields, f),
+        None => {
+            eprintln!("phs: Reply::file refused {} (outside {} or a hidden part)", path.display(), base.display());
+            send_reply(wire, not_found_page(), base)
         }
     }
 }
@@ -792,13 +826,18 @@ fn fastcgi_conn<D: 'static>(shared: &Shared<D>, conn: &TcpStream, db: Option<&D>
     let mut first = true;
     loop {
         if !first {
+            // waiting for the next request on a kept connection is not a page at work: the
+            // watcher must not count it against the page's time limit (the audit of 2026-12-12)
             slot.started.store(false, Ordering::SeqCst);
-            slot.busy_since.store(shared.epoch.elapsed().as_millis() as u64 + 1, Ordering::SeqCst);
+            slot.busy_since.store(0, Ordering::SeqCst);
         }
-        first = false;
         match fastcgi::read_request(&mut d, cfg.limits.body, cfg.limits.header_bytes * 4) {
             Ok(None) => return,
             Ok(Some(inc)) => {
+                if !first {
+                    slot.busy_since.store(shared.epoch.elapsed().as_millis() as u64 + 1, Ordering::SeqCst);
+                }
+                first = false;
                 let head_only = inc.request.method == "HEAD";
                 let keep = inc.keep;
                 let whole = {
@@ -951,4 +990,49 @@ fn not_found_page() -> Reply {
     let mut r = Reply::html("<!DOCTYPE html><html lang=\"th\"><meta charset=\"utf-8\"><title>404</title><h1>404 ไม่พบหน้านี้</h1><p>Not found.</p></html>");
     r.status = 404;
     r
+}
+
+#[cfg(test)]
+mod reply_tests {
+    use super::*;
+    use crate::out::MemoryWire;
+
+    fn sent(r: Reply, root: &std::path::Path) -> MemoryWire {
+        let mut w = MemoryWire::default();
+        send_reply(&mut w, r, root).unwrap();
+        w
+    }
+
+    #[test]
+    fn a_file_reply_stays_inside_the_site() {
+        // the audit of 2026-12-12: Reply::file opened whatever path it was given
+        let dir = std::env::temp_dir().join(format!("phs-reply-file-{}", std::process::id()));
+        let site = dir.join("site");
+        std::fs::create_dir_all(site.join("files")).unwrap();
+        std::fs::create_dir_all(site.join(".sessions")).unwrap();
+        std::fs::write(site.join("files/a.txt"), "a").unwrap();
+        std::fs::write(site.join(".sessions/s"), "secret").unwrap();
+        std::fs::write(dir.join("outside.txt"), "outside").unwrap();
+        let ok = sent(Reply::file("files/a.txt"), &site);
+        assert_eq!((ok.status, ok.body.as_slice()), (200, &b"a"[..]));
+        for bad in ["../outside.txt", "files/../../outside.txt", ".sessions/s", "files/./a.txt"] {
+            let w = sent(Reply::file(bad), &site);
+            assert_eq!(w.status, 404, "{bad}");
+        }
+        let abs = dir.join("outside.txt");
+        assert_eq!(sent(Reply::file(&abs), &site).status, 404, "an absolute path");
+        assert_eq!(sent(Reply::file_anywhere(&abs), &site).body, b"outside", "only when said on purpose");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn html_replies_carry_a_page_s_fields() {
+        let w = sent(Reply::html("<p>x</p>"), std::path::Path::new("."));
+        let field = |n: &str| w.fields.iter().find(|(k, _)| k.eq_ignore_ascii_case(n)).map(|(_, v)| v.clone());
+        assert_eq!(field("X-Frame-Options").as_deref(), Some("SAMEORIGIN"));
+        assert!(field("Content-Security-Policy").is_some_and(|v| v.contains("script-src 'self';")));
+        assert!(field("Referrer-Policy").is_some());
+        let w = sent(Reply::text("x"), std::path::Path::new("."));
+        assert!(!w.fields.iter().any(|(k, _)| k == "Content-Security-Policy"), "not on plain text");
+    }
 }

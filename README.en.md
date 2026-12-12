@@ -191,14 +191,14 @@ Mapped to OWASP Top 10 (2021) categories and CWE identifiers, for comparison wit
 | | Memory errors | Rust prevents buffer overflows, use-after-free and data races at compile time; `unsafe` is forbidden throughout | CWE-119, CWE-416, CWE-362 |
 | **HTTP protocol** | HTTP request smuggling | A strict RFC 9112 reader: refuses Content-Length together with Transfer-Encoding, two Content-Lengths, unknown codings (501), folded headers and CR in headers | CWE-444 |
 | | Header injection | Header names and values from a page's code are stripped of control characters, and a page cannot set `Content-Length` or `Transfer-Encoding` itself | CWE-113 |
-| | Path traversal | URLs are decoded once; `..`, `\` and control characters are refused; files in `public/` are opened with `openat2(RESOLVE_BENEATH)` on Linux so the kernel guarantees they stay inside the folder; files whose names begin with a dot are never served | A01, CWE-22 |
+| | Path traversal | URLs are decoded once; `..`, `\` and control characters are refused; files in `public/` and files sent with `Reply::file` are opened with `openat2(RESOLVE_BENEATH)` on Linux so the kernel guarantees they stay inside the folder; files whose names begin with a dot are never served; a file outside the site needs `Reply::file_anywhere`, on purpose, and `phs audit` flags every use | A01, CWE-22 |
 | | Open redirect | `Reply::redirect` accepts only addresses within the same site, refusing `//`, `\` and control characters; going to another site needs a deliberate `redirect_away` | A01, CWE-601 |
 | **Browser policy** | Cross-site request forgery | `Sec-Fetch-Site` and `Origin` are checked **before the body is read**, together with a double-submit token the compiler puts in every POST form; uploaded files are not written to disk before the token is valid | A01, CWE-352 |
 | | Clickjacking and injected scripts | `Content-Security-Policy` with a per-request nonce (the compiler adds it to every `<script>`), `frame-ancestors`, `X-Frame-Options`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, and HSTS over HTTPS | A05, CWE-1021 |
 | | Cookie theft | Cookies are `HttpOnly`, `SameSite=Lax`, `Secure` and named `__Host-` over HTTPS; `X-Forwarded-Proto` is trusted only from configured proxies | A05, CWE-1004 |
 | **Authentication** | Session fixation | `req.renew_session()` issues a new session after sign-in | A07, CWE-384 |
 | | Password storage | SHA-512-crypt, a random 16-byte salt, 100,000 rounds | A02, CWE-916 |
-| | Password guessing | Delays by user name and by address: after 3 failures, wait 1, 2, 4 ... seconds, up to 15 minutes. **No account lockout**, so it cannot be used to lock other people out | A07, CWE-307 |
+| | Password guessing | Delays by user name together with address, and by address: after 3 failures, wait 1, 2, 4 ... seconds, up to 15 minutes; a user name from all addresses together waits at most 2 seconds. **No account lockout**, so it cannot be used to lock other people out; a successful sign-in clears only that name, never the address's count | A07, CWE-307 |
 | **Availability** | Resource exhaustion | Request heads must arrive within 10 seconds, bodies at least 16 KB/s (against slowloris), one address may hold 32 connections at once (beyond that, 503) and 100 requests a second (beyond that, 429), counting tables capped at 100,000 entries, body size limits and 64 MiB per part, a page may run at most 30 seconds, and a page that panics answers 500 for that request only | CWE-400, CWE-770 |
 | **Operating system** | Privilege escalation and spreading after a breach | Each site walls itself in before its first request: **Landlock** (read only its own files and the system's libraries, write only its own data folder), **seccomp** (cannot start other programs) and `NO_NEW_PRIVS`; the data folder is 0700 and its files 0600, and the server will not start if the data folder is under `public/` | A01, CWE-250 |
 | **Supply chain** | Swapping or altering a site's program | `.phsa` files are signed with Ed25519 over the SHA-512 of the whole file; the server copies the file first, then checks and unpacks that copy (against time-of-check/time-of-use); hashes of the source and of the build are recorded for tracing | A08, CWE-494, CWE-367 |
@@ -214,6 +214,9 @@ Mapped to OWASP Top 10 (2021) categories and CWE identifiers, for comparison wit
 - **Signing:** `phs serve` tests confirm that unsigned versions, and versions altered by even one byte, do not go live once the machine has keys.
 - **Faults found by testing and fixed:** header names a page could malform, an open redirect through `/\t/evil`, a signature version line that was not checked,
   and 503 answers lost as connection resets when the queue was full. Each has a permanent test so it cannot return.
+- **A security review of the code (2026-12-12)** found, and we fixed: escaping of values in `<script>` (templates, regular expressions, comments), values in `srcset` and `<base>`,
+  random numbers that must come from the kernel only, `Reply::file` kept inside the site, password delays that could lock others out, signing when a key is broken,
+  work that grew as the square when sessions were full, and `phs audit` reading one line at a time. Each has a permanent test.
 
 ### 6.5 Known limits
 
@@ -221,7 +224,7 @@ We publish these so that users can weigh the risk themselves.
 
 - **The operating-system wall is on Linux only;** AppContainer and Job Objects are planned for Windows.
 - **No memory or process limits per site yet (rlimit),** and no limits yet on where a site may connect out to.
-- **A machine with no keys in `/etc/phs/keys/` still accepts unsigned `.phsa` files** (logging a warning each time), and the `phs` program itself is not yet signed.
+- **A machine with no `/etc/phs/keys/` folder at all still accepts unsigned `.phsa` files** (logging a warning each time; once the folder exists, even a key that cannot be read refuses them), and the `phs` program itself is not yet signed.
 - **The first fuzzing round was short** (1 minute per reader); the target before a release is 2 hours per reader.
 - **No third-party audit yet.**
 

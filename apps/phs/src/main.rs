@@ -32,6 +32,7 @@ const USAGE: &str = "ภาษาไผ่ · PHS (Phai Hypertext Server)
   phs bench URL [--conns N] [--seconds S]   วัดคำขอต่อวินาที / requests per second
   phs export [DIR] [--out OUT]    ทุกหน้าเป็นไฟล์ .html เปิดได้โดยไม่ต้องมีเซิร์ฟเวอร์ / every page as plain .html files
   phs pack [DIR] [--target T] [--program FILE] [--out FILE] [--sign NAME.key]   เว็บทั้งเว็บเป็นไฟล์ .phsa / the site as one .phsa
+  phs serve stop [--config /etc/phs]     ให้ทุกเว็บตอบที่ค้างให้จบแล้วหยุด / every site finishes its answers, then stops
   phs serve status [--config /etc/phs]   ใครถูกปฏิเสธ ใครยิงหนัก ถูกสแกนหาอะไร / refusals, who presses hardest, what is scanned for
   phs firewall [--config /etc/phs]       บรรทัดสำหรับ /etc/phai/firewall.conf / the lines for phai-fw
   phs key new NAME [DIR]          กุญแจลงนาม .phsa (NAME.key เก็บไว้เอง, NAME.pub ไปไว้ที่ /etc/phs/keys/) / a signing key
@@ -109,6 +110,7 @@ fn main() -> ExitCode {
             }
             None => Err("phs verify FILE.phsa [KEYS_DIR]".into()),
         },
+        "serve" if rest.first().map(String::as_str) == Some("stop") => serve::Engine::from_args(rest).and_then(|e| serve::ask_to_stop(&e, Duration::from_secs(30))),
         "serve" if rest.first().map(String::as_str) == Some("status") => serve::Engine::from_args(rest).and_then(|e| status::status(&e.log)),
         "firewall" => serve::Engine::from_args(rest).and_then(|e| {
             let mut files: Vec<PathBuf> = std::fs::read_dir(e.config.join("sites")).map_err(|er| format!("{}: {er}", e.config.join("sites").display()))?.flatten().map(|d| d.path()).filter(|p| p.extension().is_some_and(|x| x == "toml")).collect();
@@ -703,6 +705,7 @@ fn new_site(dir: &Path, name: Option<&str>) -> Result<(), String> {
     // a Thai folder name gives no ASCII: the package is then `phai-site`
     let pkg = if pkg.is_empty() { "phai-site".to_string() } else if pkg.starts_with(|c: char| c.is_ascii_digit()) { format!("site-{pkg}") } else { pkg };
     let title = name.unwrap_or(&folder);
+    let phj = format!("{pkg}.phj");
     let files: Vec<(&str, String)> = vec![
         (
             "Cargo.toml",
@@ -713,7 +716,7 @@ fn new_site(dir: &Path, name: Option<&str>) -> Result<(), String> {
             ),
         ),
         (
-            &*Box::leak(format!("{pkg}.phj").into_boxed_str()),
+            &phj,
             format!("# Phai Studio project: a website of ภาษาไผ่ · PHS (docs/phaiproject.md in phai-studio).\nname = {}\nabout = \"เว็บไซต์ไผ่\"\ncargo = \"Cargo.toml\"\nopen = \"pages/index.phs\"\n", phs_compile::gen::literal(title)),
         ),
         ("src/main.rs", "// A site of ภาษาไผ่ · PHS: its pages are in pages/, phs writes src/phs_site.rs from them.\n#![forbid(unsafe_code)]\nmod phs_site;\n\nfn main() {\n    phs::run(phs_site::SITE);\n}\n".into()),

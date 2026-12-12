@@ -144,6 +144,11 @@ impl Backoff {
 
     /// A wrong password for `key`: from the fourth, 1 s, 2 s, 4 s ... at most 15 minutes.
     pub fn failed(&self, key: &str) {
+        self.failed_up_to(key, LONGEST)
+    }
+
+    /// The same, the wait never longer than `longest`.
+    pub fn failed_up_to(&self, key: &str, longest: Duration) {
         let now = Instant::now();
         let mut map = self.map.lock().unwrap_or_else(|e| e.into_inner());
         if !map.contains_key(key) && map.len() >= MOST {
@@ -166,7 +171,7 @@ impl Backoff {
         f.last = now;
         if f.count > FREE {
             let secs = 1u64.checked_shl(f.count - FREE - 1).unwrap_or(u64::MAX);
-            f.until = now + Duration::from_secs(secs).min(LONGEST);
+            f.until = now + Duration::from_secs(secs).min(longest);
         }
     }
 

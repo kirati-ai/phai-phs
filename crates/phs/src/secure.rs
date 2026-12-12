@@ -13,39 +13,17 @@
 //! - Passwords: SHA-512-crypt (phai-crypto) with 100,000 rounds and a random salt.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// Random bytes. Linux and other unix: the kernel's (`/dev/urandom`). Windows (where `phs dev`
-/// runs): SipHash under std's per-process keys, which come from the system's generator, mixed
-/// through SHA-256 with a counter.
+/// Random bytes from the kernel: getrandom(2) on Linux (no file descriptor needed, so a process
+/// out of descriptors still gets them), RtlGenRandom on Windows, /dev/urandom elsewhere
+/// (phai-os's phai-sys). Stops the program when the kernel cannot give them: a session, a CSRF
+/// token or a signing key made from anything weaker would be guessable, which is worse than not
+/// running (the audit of 2026-12-12: this once fell back to SipHash in silence).
 pub fn random(out: &mut [u8]) {
-    #[cfg(unix)]
-    {
-        use std::io::Read;
-        if std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(out)).is_ok() {
-            return;
-        }
-    }
-    use std::hash::{BuildHasher, Hasher};
-    static KEYS: std::sync::OnceLock<std::collections::hash_map::RandomState> = std::sync::OnceLock::new();
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let keys = KEYS.get_or_init(std::collections::hash_map::RandomState::new);
-    for chunk in out.chunks_mut(32) {
-        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let mut seed = Vec::with_capacity(48);
-        for i in 0..4u64 {
-            let mut h = keys.build_hasher();
-            h.write_u64(n);
-            h.write_u64(i);
-            seed.extend_from_slice(&h.finish().to_le_bytes());
-        }
-        seed.extend_from_slice(&n.to_le_bytes());
-        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
-        seed.extend_from_slice(&(t as u64).to_le_bytes());
-        let d = phai_crypto::Sha256::digest(&seed);
-        chunk.copy_from_slice(&d[..chunk.len()]);
+    if let Err(e) = phai_sys::random::fill(out) {
+        panic!("phs: no random bytes from the kernel ({e}): refusing to go on with predictable ones");
     }
 }
 
@@ -318,7 +296,9 @@ impl Sessions {
             }
             Store::Dir(d) => {
                 let path = d.join(id);
-                let f = std::fs::File::options().read(true).write(true).open(&path).ok()?;
+                // read only: a handle open for writing would stop another request's rename over
+                // this file on Windows (the audit of 2026-12-12)
+                let f = std::fs::File::open(&path).ok()?;
                 let age = f.metadata().ok()?.modified().ok()?.elapsed().unwrap_or_default();
                 if age > self.idle {
                     drop(f);
@@ -327,7 +307,9 @@ impl Sessions {
                 }
                 // used now: its time moves on, only when it has been a while (fewer writes)
                 if age > Duration::from_secs(60) {
-                    let _ = f.set_modified(std::time::SystemTime::now());
+                    if let Ok(w) = std::fs::File::options().write(true).open(&path) {
+                        let _ = w.set_modified(std::time::SystemTime::now());
+                    }
                 }
                 let mut text = String::new();
                 std::io::Read::read_to_string(&mut &f, &mut text).ok()?;
@@ -347,8 +329,11 @@ impl Sessions {
                 if !m.contains_key(id) && m.len() >= self.max {
                     m.retain(|_, e| e.last.elapsed() <= self.idle);
                     if m.len() >= self.max {
-                        if let Some(oldest) = m.iter().min_by_key(|(_, e)| e.last).map(|(k, _)| k.clone()) {
-                            m.remove(&oldest);
+                        // a tenth at once, oldest first, so the next ones do not each walk the map
+                        let mut old: Vec<(Instant, String)> = m.iter().map(|(k, e)| (e.last, k.clone())).collect();
+                        old.sort();
+                        for (_, k) in old.into_iter().take((self.max / 10).max(1)) {
+                            m.remove(&k);
                         }
                     }
                 }
@@ -367,7 +352,17 @@ impl Sessions {
                 }
                 let tmp = d.join(format!("{id}.{}.tmp", token()));
                 let written = private_file(&tmp).and_then(|mut f| std::io::Write::write_all(&mut f, encode(&values).as_bytes()));
-                if written.is_err() || std::fs::rename(&tmp, &path).is_err() {
+                // Windows refuses a rename over a file another request has open for a moment: a few
+                // short tries before the new values are given up
+                let mut renamed = written.is_ok() && std::fs::rename(&tmp, &path).is_ok();
+                for _ in 0..3 {
+                    if renamed || written.is_err() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                    renamed = std::fs::rename(&tmp, &path).is_ok();
+                }
+                if !renamed {
                     let _ = std::fs::remove_file(&tmp);
                 }
             }
@@ -390,7 +385,10 @@ impl Sessions {
             let mut files = Self::files(d);
             if files.len() >= self.max {
                 files.sort_by_key(|(_, t)| *t);
-                let extra = files.len() + 1 - self.max;
+                // a tenth at once, as guard.rs does: one at a time made every new session past the
+                // limit read the whole folder again (work that grows as the square; the audit of 2026-12-12)
+                let keep = self.max - (self.max / 10).max(1);
+                let extra = files.len() + 1 - keep.min(files.len() + 1);
                 for (p, _) in files.iter().take(extra) {
                     let _ = std::fs::remove_file(p);
                 }
@@ -535,7 +533,9 @@ mod tests {
             last = token();
             s.put(&last, Vec::new());
         }
-        assert_eq!(s.len(), 1000);
+        // a tenth goes at once, so it stays between 900 and 1000 (the audit of 2026-12-12: one at
+        // a time made every new one past the limit walk them all)
+        assert!((900..=1000).contains(&s.len()), "{}", s.len());
         assert!(s.get(&first).is_none() && s.get(&last).is_some());
         assert!(s.get("not-a-token").is_none());
     }
@@ -564,6 +564,15 @@ mod tests {
             s.put(&token(), Vec::new());
         }
         assert!(s.len() <= 3, "{}", s.len());
+        // many past max in a folder: a tenth goes at once, never more than max
+        let many = Sessions::in_dir(d.join("many"), Duration::from_secs(3600), 100);
+        let t = std::time::Instant::now();
+        for _ in 0..1000 {
+            many.put(&token(), Vec::new());
+        }
+        let files = std::fs::read_dir(d.join("many")).unwrap().count();
+        assert!((80..=100).contains(&files), "{files}");
+        eprintln!("1000 sessions into a folder of at most 100: {:?}", t.elapsed());
         s.remove(&b);
         assert!(s.get(&b).is_none());
         // idle: gone

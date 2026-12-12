@@ -198,7 +198,7 @@ pub enum Kind {
     Stmt,
 }
 
-const NOT_IN_PAGES: [(&str, &str, &str); 17] = [
+const NOT_IN_PAGES: [(&str, &str, &str); 18] = [
     ("fn", "ประกาศฟังก์ชันในหน้าไม่ได้: เขียนใน .rs ของหน้าหรือ src/site.rs แล้วเรียกจากหน้า", "a page cannot declare functions: write them in the page's .rs or src/site.rs and call them"),
     ("mut", "หน้าเปลี่ยนค่าไม่ได้ (ไม่มี mut): เตรียมค่าใน load()", "a page changes nothing (no mut): prepare values in load()"),
     ("loop", "ไม่มี loop ในหน้า: ใช้ for กับข้อมูลที่ load() เตรียม", "no loop in a page: use for over what load() prepared"),
@@ -216,6 +216,8 @@ const NOT_IN_PAGES: [(&str, &str, &str); 17] = [
     ("async", "ไม่มี async ในหน้า", "no async in a page"),
     ("await", "ไม่มี await ในหน้า", "no await in a page"),
     ("Db", "หน้าไม่เห็น Db: ดึงข้อมูลใน load() ของ .rs (กันการเรียก SQL ทีละแถวในลูป)", "a page does not see Db: fetch data in the .rs's load() (no SQL a row at a time in a loop)"),
+    // src/site.rs's functions are seen from pages, open_db among them (the audit of 2026-12-12)
+    ("open_db", "หน้าเปิดฐานข้อมูลเองไม่ได้: ดึงข้อมูลใน load() ของ .rs", "a page does not open the database: fetch data in the .rs's load()"),
 ];
 
 /// Refuses what a page may not do. Each `let` may take one `=`.
@@ -317,7 +319,7 @@ mod tests {
 
     #[test]
     fn what_a_page_may_not_say() {
-        for s in ["fn f() {}", "let mut a = 1;", "loop {", "while x {", "unsafe { x }", "a = 1", "a += 1", "x?", "println!(\"x\")", "vec![1]", "db.query()", "Db::open()", "let a = b = c;", "return 1", "#[cfg(x)] a"] {
+        for s in ["fn f() {}", "let mut a = 1;", "loop {", "while x {", "unsafe { x }", "a = 1", "a += 1", "x?", "println!(\"x\")", "vec![1]", "db.query()", "Db::open()", "open_db()", "crate::site::open_db()", "let a = b = c;", "return 1", "#[cfg(x)] a"] {
             let k = if s.ends_with('{') || s.starts_with("let") || s.starts_with("fn") { Kind::Stmt } else { Kind::Expr };
             let s2 = s.replace("db.query()", "Db.query()");
             assert!(!ok(&s2, k), "{s} should be refused");

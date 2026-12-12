@@ -19,6 +19,10 @@ name = "phai-http"
 version = "0.1.0"
 
 [[package]]
+name = "phai-sys"
+version = "0.1.0"
+
+[[package]]
 name = "phs"
 version = "0.1.0"
 dependencies = [
@@ -26,6 +30,7 @@ dependencies = [
  "phai-box",
  "phai-crypto",
  "phai-http",
+ "phai-sys",
 ]
 
 [[package]]

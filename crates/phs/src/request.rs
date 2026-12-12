@@ -100,33 +100,51 @@ impl Request {
         self.ip
     }
 
-    fn backoff_keys(&self, name: &str) -> [String; 2] {
-        [format!("name:{}", name.trim().to_lowercase()), format!("ip:{}", self.ip.map(|i| i.to_string()).unwrap_or_default())]
+    /// The keys a login is counted under: this name from this address and this address alone
+    /// (each up to 15 minutes), and the name from everywhere (never more than 2 seconds: enough
+    /// to slow many addresses guessing one name, too little to lock its owner out). No address
+    /// (no trusted way to know it): the name alone. The audit of 2026-12-12: the name alone used
+    /// to wait up to 15 minutes, so anyone could keep its owner out with one wrong try in 15 minutes.
+    fn backoff_keys(&self, name: &str) -> Vec<(String, std::time::Duration)> {
+        const LONG: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+        const SHORT: std::time::Duration = std::time::Duration::from_secs(2);
+        let name = name.trim().to_lowercase();
+        let mut keys = vec![(format!("name:{name}"), SHORT)];
+        if let Some(ip) = self.ip {
+            keys.push((format!("pair:{ip}\n{name}"), LONG));
+            keys.push((format!("ip:{ip}"), LONG));
+        }
+        keys
     }
 
     /// How long a login for `name` from this visitor must still wait (after 3 wrong passwords
-    /// for the name or from the address: 1 s, 2 s, 4 s ... at most 15 minutes). A login page
-    /// checks this before it checks the password, and says how long.
+    /// for this name from this address, or from this address for any names: 1 s, 2 s, 4 s ...
+    /// at most 15 minutes; for this name from all addresses together at most 2 seconds). A login
+    /// page checks this before it checks the password, and says how long.
     pub fn login_wait(&self, name: &str) -> Option<std::time::Duration> {
         let b = self.backoff.as_ref()?;
-        self.backoff_keys(name).iter().filter_map(|k| b.wait(k)).max()
+        self.backoff_keys(name).iter().filter_map(|(k, longest)| b.wait(k).map(|w| w.min(*longest))).max()
     }
 
-    /// A wrong password for `name`: counted for the name and for the address.
+    /// A wrong password for `name`: counted under each key.
     pub fn login_failed(&self, name: &str) {
         if let Some(b) = &self.backoff {
-            for k in self.backoff_keys(name) {
-                b.failed(&k);
+            for (k, longest) in self.backoff_keys(name) {
+                b.failed_up_to(&k, longest);
             }
             eprintln!("phs: refused login {} from {}", if name.len() <= 64 { name } else { "(long)" }.chars().filter(|c| !c.is_control()).collect::<String>(), self.ip.map(|i| i.to_string()).unwrap_or_default());
         }
     }
 
-    /// The right password: the name starts again (the address too).
+    /// The right password: this name starts again, from this address and everywhere. The
+    /// address's own count is kept: signing in to one's own account must not wash away the wrong
+    /// guesses made at others' (the audit of 2026-12-12).
     pub fn login_ok(&self, name: &str) {
         if let Some(b) = &self.backoff {
-            for k in self.backoff_keys(name) {
-                b.ok(&k);
+            for (k, _) in self.backoff_keys(name) {
+                if !k.starts_with("ip:") {
+                    b.ok(&k);
+                }
             }
         }
     }
@@ -337,8 +355,13 @@ impl Request {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Body {
     Bytes(Vec<u8>),
-    /// A file, sent a piece at a time.
+    /// A file of the site's folder, sent a piece at a time: a path relative to it, opened
+    /// beneath it (no `..`, no link out, no part beginning with `.`).
     File(PathBuf),
+    /// The same, beneath the site's data folder (`$PHS_DATA`, else `data/`).
+    DataFile(PathBuf),
+    /// Any path at all: [`Reply::file_anywhere`], which `phs audit` names.
+    AnyFile(PathBuf),
 }
 
 /// An answer a `.rs` gives (a POST handler, an API route).
@@ -375,11 +398,30 @@ impl Reply {
         }
     }
 
-    /// A file of the site, sent a piece at a time, its type from its name.
+    /// A file of the site, sent a piece at a time, its type from its name. `path` is relative to
+    /// the site's folder and stays beneath it: `..`, an absolute path, a link that leads out, or
+    /// a part beginning with `.` (`.env`, `.sessions`) answers 404 (the audit of 2026-12-12: a
+    /// name from a visitor could have reached /etc/passwd).
     pub fn file(path: impl Into<PathBuf>) -> Reply {
         let path = path.into();
         let kind = crate::files::content_type(&path);
         Reply { status: 200, fields: vec![("Content-Type".into(), kind.into())], body: Body::File(path) }
+    }
+
+    /// A file beneath the site's data folder (`$PHS_DATA`, else `data/`), such as an upload kept
+    /// there; the same rules as [`Reply::file`].
+    pub fn data_file(path: impl Into<PathBuf>) -> Reply {
+        let path = path.into();
+        let kind = crate::files::content_type(&path);
+        Reply { status: 200, fields: vec![("Content-Type".into(), kind.into())], body: Body::DataFile(path) }
+    }
+
+    /// Any file the program can read, by its full path. Never with a name a visitor gave:
+    /// `phs audit` names every use, to be accepted with a reason.
+    pub fn file_anywhere(path: impl Into<PathBuf>) -> Reply {
+        let path = path.into();
+        let kind = crate::files::content_type(&path);
+        Reply { status: 200, fields: vec![("Content-Type".into(), kind.into())], body: Body::AnyFile(path) }
     }
 
     /// CSV (RFC 4180) that opens in a spreadsheet with its Thai right: UTF-8 with a BOM, CRLF,
@@ -562,15 +604,30 @@ mod tests {
             r
         };
         let a = at("10.0.0.1");
-        for _ in 0..4 {
+        for _ in 0..12 {
             a.login_failed("Rung");
         }
-        assert!(a.login_wait("rung").is_some(), "the name, in any case");
-        assert!(at("10.0.0.2").login_wait("rung").is_some(), "the name from another address waits too");
+        let two = std::time::Duration::from_secs(2);
+        assert!(a.login_wait("rung").is_some_and(|w| w > two), "this name from this address waits long");
+        // the owner from another address: slowed at most 2 s, never locked out (the audit of 2026-12-12)
+        let owner = at("10.0.0.2");
+        assert!(owner.login_wait("rung").is_some_and(|w| w <= two), "{:?}", owner.login_wait("rung"));
         assert!(a.login_wait("someone").is_some(), "this address waits for any name");
         assert!(at("10.0.0.3").login_wait("someone").is_none(), "others are not slowed");
-        a.login_ok("rung");
-        assert!(a.login_wait("rung").is_none());
+        // signing in to one's own account does not wash this address clean
+        let mine = at("10.0.0.1");
+        mine.login_ok("me");
+        assert!(a.login_wait("someone").is_some(), "the address's wrong guesses stay counted");
+        owner.login_ok("rung");
+        assert!(owner.login_wait("rung").is_none(), "the right password for the name starts it again");
+        // no address known: only the short wait of the name, and no shared "ip:" key for everyone
+        let mut nobody = post("x=1");
+        nobody.backoff = Some(b.clone());
+        for _ in 0..12 {
+            nobody.login_failed("other");
+        }
+        assert!(nobody.login_wait("other").is_some_and(|w| w <= two));
+        assert!(at("10.0.0.4").login_wait("someone-else").is_none());
     }
 
     #[test]

@@ -43,6 +43,11 @@ enum Js {
     Str(char),
     LineComment,
     BlockComment,
+    /// A `/` just read: a comment, a regular expression or a division, by what comes next and
+    /// (`true`) whether a regular expression may start here.
+    Slash(bool),
+    /// Inside `/.../`; `true` inside a `[...]` class, where `/` does not end it.
+    Regex(bool),
 }
 
 /// Where a value falls.
@@ -111,6 +116,10 @@ pub struct Tokenizer {
     markup: String,
     js: Js,
     js_prev: char,
+    /// The last character of code outside spaces, strings and comments (`\0` at the start).
+    js_sig: char,
+    /// The last characters of the script, to see `<!--` (WHATWG's "script data escaped" states).
+    js_tail: [char; 4],
     /// Open elements, with where each was opened.
     pub open: Vec<(String, Pos)>,
     /// Closing below this depth is a problem: the elements under it were opened outside the block.
@@ -155,6 +164,8 @@ impl Tokenizer {
             markup: String::new(),
             js: Js::Code,
             js_prev: ' ',
+            js_sig: '\0',
+            js_tail: [' '; 4],
             open: Vec::new(),
             floor: 0,
             tag_pos: Pos::new(1, 1),
@@ -274,11 +285,12 @@ impl Tokenizer {
                 }
             }
             St::Script => match self.js {
-                Js::Code => Place::Script,
+                Js::Code | Js::Slash(false) => Place::Script,
                 Js::Str(_) => Place::Refused(
                     "ใน <script> ค่าเป็น JSON: วาง <?= ?> นอกเครื่องหมายคำพูด (const name = <?= name ?>;)",
                     "in <script> a value is JSON: put <?= ?> outside quotes (const name = <?= name ?>;)",
                 ),
+                Js::Regex(_) | Js::Slash(true) => Place::Refused("ไม่รับค่าใน regular expression ของ JavaScript", "no values inside a JavaScript regular expression"),
                 _ => Place::Refused("ไม่รับค่าในหมายเหตุของ JavaScript", "no values inside a JavaScript comment"),
             },
             St::AttrValueDq | St::AttrValueSq => {
@@ -288,6 +300,12 @@ impl Tokenizer {
                     Place::Refused("ไม่รับค่าใน on...=\"...\": เขียน JavaScript ใน public/ แล้วอ่านค่าจาก data-*", "no values in on...=\"...\": write the JavaScript in public/ and read values from data-*")
                 } else if a == "style" {
                     Place::Refused("ไม่รับค่าใน style=\"...\": เลือก class แทน", "no values in style=\"...\": choose a class instead")
+                } else if a == "srcset" || a == "imagesrcset" {
+                    // a list of URLs with sizes: one value cannot be checked as one URL
+                    Place::Refused("ไม่รับค่าใน srcset: ใช้ src หนึ่งที่อยู่", "no values in srcset: use src, one address")
+                } else if self.tag == "base" && a == "href" {
+                    // <base href> changes where every relative link of the page goes
+                    Place::Refused("ไม่รับค่าใน <base href>", "no values in <base href>")
                 } else if a == "srcdoc" {
                     Place::Refused("ไม่รับค่าใน srcdoc (HTML ในHTML)", "no values in srcdoc (HTML inside HTML)")
                 } else if URL_ATTRS.contains(&a) && self.value.trim().is_empty() {
@@ -551,6 +569,8 @@ impl Tokenizer {
         self.raw_end = name.to_string();
         self.raw_seen.clear();
         self.js = Js::Code;
+        self.js_sig = '\0';
+        self.js_tail = [' '; 4];
     }
 
     /// An end tag: closes the nearest open element of that name, and those inside it.
@@ -602,29 +622,77 @@ impl Tokenizer {
         }
     }
 
-    /// Enough of JavaScript's lexical grammar to know strings, template literals and comments.
+    /// Enough of JavaScript's lexical grammar (ECMA-262 12) to know strings, template literals,
+    /// regular expressions and comments. Where it can still be wrong (a regular expression after a
+    /// keyword such as `return`), a value it takes for code is a JSON string that is inert in every
+    /// other place too (`esc::json_string`), so a mistake here refuses a value, never runs one.
     fn js(&mut self, c: char) {
+        self.js_tail = [self.js_tail[1], self.js_tail[2], self.js_tail[3], c];
+        if self.js_tail == ['<', '!', '-', '-'] {
+            // `<!--` sends a browser into "script data escaped", where a later `<script>` makes
+            // the next `</script>` not end this one: what follows would be read as one thing here
+            // and run as another there
+            self.problems.push(Problem {
+                pos: self.pos,
+                th: "ไม่รับ <!-- ใน <script>: เบราว์เซอร์อ่าน </script> หลังจากนั้นต่างไปจากที่ตาเห็น".into(),
+                en: "no <!-- inside <script>: a browser reads the </script> after it differently from how it looks".into(),
+            });
+        }
         let prev = self.js_prev;
         self.js_prev = c;
         match self.js {
-            Js::Code => match c {
-                '"' | '\'' | '`' => self.js = Js::Str(c),
-                '/' if prev == '/' => self.js = Js::LineComment,
-                '*' if prev == '/' => {
+            Js::Slash(regex) => match c {
+                '/' => self.js = Js::LineComment,
+                '*' => {
                     self.js = Js::BlockComment;
                     self.js_prev = ' ';
                 }
-                _ => {}
+                _ if regex => {
+                    self.js = Js::Regex(false);
+                    self.js_prev = '/';
+                    self.js_tail[3] = '/';
+                    self.js(c);
+                }
+                _ => {
+                    self.js = Js::Code;
+                    self.js_sig = '/';
+                    self.js_prev = '/';
+                    self.js_tail[3] = '/';
+                    self.js(c);
+                }
+            },
+            Js::Code => match c {
+                '"' | '\'' | '`' => self.js = Js::Str(c),
+                '/' => self.js = Js::Slash(self.js_sig == '\0' || "(,=:[!&|?{};+-*%<>~^".contains(self.js_sig)),
+                c if c.is_whitespace() => {}
+                c => self.js_sig = c,
             },
             Js::Str(q) => {
                 if c == '\\' && prev == '\\' {
                     self.js_prev = ' ';
                 } else if c == q && prev != '\\' {
                     self.js = Js::Code;
+                    self.js_sig = q;
+                }
+            }
+            Js::Regex(class) => {
+                if c == '\\' && prev == '\\' {
+                    self.js_prev = ' ';
+                } else if prev == '\\' {
+                    // an escaped character: nothing ends here
+                } else if c == '[' {
+                    self.js = Js::Regex(true);
+                } else if c == ']' && class {
+                    self.js = Js::Regex(false);
+                } else if c == '/' && !class {
+                    self.js = Js::Code;
+                    self.js_sig = 'r';
+                } else if matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}') {
+                    self.js = Js::Code;
                 }
             }
             Js::LineComment => {
-                if c == '\n' {
+                if matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}') {
                     self.js = Js::Code;
                 }
             }
@@ -717,6 +785,17 @@ mod tests {
         assert!(matches!(place_after("<script>var a = \"\\\""), Place::Refused(..)));
         assert_eq!(place_after("<script>var a = \"\\\\\"; var b = "), Place::Script);
         assert_eq!(place_after("<script>/* x */ var b = "), Place::Script);
+        // the audit of 2026-12-12: a backtick inside a regular expression is not a template literal
+        assert_eq!(place_after("<script>const re = /`/; const a = "), Place::Script);
+        assert!(matches!(place_after("<script>const re = /`/; const msg = `hi "), Place::Refused(..)), "inside the template literal that follows");
+        assert!(matches!(place_after("<script>const re = /[/`]/; const msg = `hi "), Place::Refused(..)), "a / inside [...] does not end it");
+        assert_eq!(place_after("<script>const half = a / 2; const b = "), Place::Script, "a division is not a regular expression");
+        // a line comment ends at \r and at U+2028 and U+2029 too (ECMA-262 12.3)
+        assert_eq!(place_after("<script>// note\rconst a = "), Place::Script);
+        assert_eq!(place_after("<script>// note\u{2028}const a = "), Place::Script);
+        assert!(matches!(place_after("<img srcset=\""), Place::Refused(..)));
+        assert!(matches!(place_after("<base href=\""), Place::Refused(..)));
+        assert_eq!(place_after("<a href=\""), Place::Url);
     }
 
     #[test]
@@ -727,6 +806,17 @@ mod tests {
         t.placed();
         t.feed("", Pos::new(1, 1));
         assert_eq!(t.place(), Place::Attr);
+    }
+
+    #[test]
+    fn no_html_comment_opener_in_a_script() {
+        // WHATWG "script data double escaped": after <!--<script> the first </script> does not end it
+        let mut t = Tokenizer::new();
+        t.feed("<script><!--<script></script>", Pos::new(1, 1));
+        assert_eq!(t.problems.len(), 1, "{:?}", t.problems);
+        let mut t = Tokenizer::new();
+        t.feed("<script>if (a<!b-1) {}</script><!-- a comment outside -->", Pos::new(1, 1));
+        assert!(t.problems.is_empty(), "{:?}", t.problems);
     }
 
     #[test]

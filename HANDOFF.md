@@ -248,3 +248,26 @@ commit ทีละขั้น ทุกขั้นมีเทสต์ (ร�
 หน้าที่ไม่ตอบ 200 ข้ามพร้อมบอกชื่อ; `--out` ห้ามอยู่ใน pages/ parts/ layouts/ src/ public/; ข้าม symlink ตอนคัดลอก
 เทสต์ `export_tests::links_become_relative_files` (16 เทสต์ของ phs-cli ผ่าน) ส่งออกคู่มือได้ 5 หน้า + 3 ไฟล์ที่ `manual/html/`
 เปิดจากดิสก์ใน browser pane แล้ว หน้าตาและ CSS ครบ ต้อง export ใหม่ทุกครั้งที่แก้คู่มือ (`cd manual && phs export`)
+
+## 2026-12-12 (ต่อ): แก้ตามการตรวจโค้ดด้านความปลอดภัย (phai-phs's session)
+
+เจ้านาย: "Fix them now". รายงานการตรวจอยู่ที่ `code_security_audit.md` บนเครื่องนี้เท่านั้น (อยู่ใน .gitignore: มีวิธีเข้า ห้าม commit, ห้าม push)
+ที่แก้ (ทุกข้อมีเทสต์):
+- **escape ใน `<script>`:** `esc::json_string` ทำ backtick, `$`, `/` เป็น `\uXXXX` ด้วย; ตัว compile รู้จัก regex ของ JavaScript
+  (ไม่ยอมค่าใน regex), comment บรรทัดจบที่ `\r` U+2028 U+2029 ด้วย, `<!--` ใน `<script>` ไม่ยอม build; ค่าใน `srcset`/`imagesrcset` และ `<base href>` ไม่ยอม build
+- **เลขสุ่ม:** `secure::random` ใช้ `phai_sys::random::fill` ของ phai-os (getrandom, RtlGenRandom) ไม่มีตัวแทนที่เดาได้ kernel ไม่ให้: panic
+- **`Reply::file`:** ใต้โฟลเดอร์ของเว็บเท่านั้น ผ่าน `files::public_file` (openat2 beneath บน Linux) ไม่ใช่: 404 และบันทึก;
+  ใหม่ `Reply::data_file` (ใต้ $PHS_DATA) และ `Reply::file_anywhere` (ตั้งใจ, `phs audit` เตือน); คำตอบ html ที่ไม่มี header ความปลอดภัยได้ของหน้า + CSP
+- **รหัสผ่าน:** นับตาม ชื่อ+ที่อยู่ และ ที่อยู่ (สูงสุด 15 นาที) ชื่อจากทุกที่รวมกันไม่เกิน 2 วินาที (`Backoff::failed_up_to`) ไม่มีที่อยู่: ไม่ทำกุญแจ ip ร่วม;
+  `login_ok` ไม่ล้างตัวนับของที่อยู่
+- **session เต็ม:** ทิ้ง 1 ใน 10 ทีเดียว (ทั้งในหน่วยความจำและในโฟลเดอร์) แทนทีละตัว; `get` เปิดอ่านอย่างเดียว; rename บน Windows ลองซ้ำ 3 ครั้ง
+- **`phs serve`:** ไม่ตาม symlink ตอน chown (lchown, ต้องเป็นโฟลเดอร์จริง); มีโฟลเดอร์ keys แล้วแม้กุญแจอ่านไม่ได้ก็ไม่รับรุ่นที่ไม่ลงนาม;
+  ใหม่ `phs serve stop` (ไฟล์ `<state>/stop`) ให้ทุกเว็บตอบที่ค้างให้จบก่อนหยุด ใช้ใน `ExecStop` ของ systemd และ `stop_pre` ของ OpenRC
+  (ไม่ตั้ง signal handler เพราะต้องใช้ unsafe) เรื่อง supplementary groups: std ของ Rust เรียก setgroups(0) ให้เมื่อไม่ตั้ง groups (จากความจำ ยังไม่ได้ยืนยันด้วยการรัน)
+- **ตัว compile:** `tags::find_end` รู้จัก char literal (`'"'`), `/* */` และ raw string; หน้าเรียก `open_db` ไม่ได้;
+  `site::write` ลบ `*_page.rs`/`*_part.rs` ที่ phs เขียนแต่หน้าหรือ part ของมันหายไปแล้ว (ไฟล์ที่ไม่มีหัว "Written by phs" ไม่แตะ)
+- **`phs audit`:** อ่านทีละคำสั่ง (`;` `{` `}`) ไม่ใช่ทีละบรรทัด; `phs-audit: ok` ต้องมีเหตุผลตามหลัง
+- **FastCGI:** เวลารอคำขอถัดไปบนการเชื่อมต่อเดิมไม่นับเป็นเวลาของหน้า; `phs new` ไม่ใช้ `Box::leak`
+
+ผล: `cargo test --offline --workspace` ผ่านทั้งหมด (phs 39+18, phs-compile 39, phs-cli 18 + serve 1 รวมขั้น `phs serve stop`), `phs audit` ของ 4 เว็บตัวอย่างผ่าน, build ใหม่ทุกเว็บตัวอย่างแล้ว
+ยังเหลือ (ของ phai-os ไม่แก้ที่นี่): keep-alive ใน phai-http และ multipart แบบ stream: บอก session ของ phai-os

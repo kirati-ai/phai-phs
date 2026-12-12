@@ -299,7 +299,15 @@ impl Site {
                     if uid == 0 {
                         return Err("ไม่รันเว็บด้วย root: ตั้ง user ของเว็บ / a site never runs as root".into());
                     }
-                    std::os::unix::fs::chown(&c.data, Some(uid), Some(gid)).map_err(|e| format!("{}: {e}", c.data.display()))?;
+                    // chown follows a link: a data folder swapped for a link to /etc/shadow would
+                    // hand that file to the site's user (the audit of 2026-12-12)
+                    let meta = fs::symlink_metadata(&c.data).map_err(|e| format!("{}: {e}", c.data.display()))?;
+                    if !meta.file_type().is_dir() {
+                        return Err(format!("{}: โฟลเดอร์ข้อมูลต้องเป็นโฟลเดอร์จริง ไม่ใช่ลิงก์ / the data folder must be a real folder, not a link", c.data.display()));
+                    }
+                    std::os::unix::fs::lchown(&c.data, Some(uid), Some(gid)).map_err(|e| format!("{}: {e}", c.data.display()))?;
+                    // std's Command, given a uid and no groups, calls setgroups(0, NULL) before
+                    // setuid: the site keeps none of root's supplementary groups
                     cmd.uid(uid).gid(gid);
                 }
                 (false, Some(user)) if std::env::var("USER").ok().as_deref() != Some(user.as_str()) => {
@@ -429,15 +437,24 @@ impl Site {
                     for b in bad {
                         say(&self.log, &format!("{}: {b}", self.conf.name));
                     }
+                    // unsigned runs only on a machine that never asked for signatures: no keys
+                    // folder at all. A folder that is there, even empty or with only keys that
+                    // cannot be read, means signed ones only (fail closed, the audit of 2026-12-12)
+                    let unsigned_ok = keys.is_empty() && !keys_dir.exists();
                     match crate::sign::check(&copy, &keys)? {
                         Some(who) => say(&self.log, &format!("{} รุ่น {version} ลงนามโดย {who} / signed by {who}", self.conf.name)),
-                        None if keys.is_empty() => say(&self.log, &format!(
+                        None if unsigned_ok => say(&self.log, &format!(
                             "{} รุ่น {version} ไม่ได้ลงนาม และ {} ไม่มีกุญแจ: ใครเขียนไฟล์นี้ได้ก็เปลี่ยนเว็บได้ / not signed and no keys in {}: whoever can write the file can change the site",
                             self.conf.name,
                             keys_dir.display(),
                             keys_dir.display()
                         )),
-                        None => return Err(format!("{}: ไม่ได้ลงนาม แต่เครื่องนี้รับแค่ที่ลงนาม / not signed, and this machine runs only signed ones", self.conf.phsa.display())),
+                        None => return Err(format!(
+                            "{}: ไม่ได้ลงนาม แต่เครื่องนี้รับแค่ที่ลงนาม (มี {}) / not signed, and this machine runs only signed ones ({} is there)",
+                            self.conf.phsa.display(),
+                            keys_dir.display(),
+                            keys_dir.display()
+                        )),
                     }
                     Ok(())
                 })
@@ -535,7 +552,16 @@ pub fn serve(eng: &Engine, stop: &std::sync::atomic::AtomicBool) -> Result<(), S
     let left_from_before = Instant::now();
     let mut sites: BTreeMap<PathBuf, Site> = BTreeMap::new();
     eprintln!("phs: serve {} (state {}, log {})", eng.config.display(), eng.state.display(), eng.log.display());
+    // `phs serve stop` leaves this file: every site is told to finish what it is answering and
+    // end, then phs ends (the service's stop; the audit of 2026-12-12: a plain kill gave the
+    // sites no time). phs itself takes no signal handler: that would need unsafe code
+    let stop_file = eng.state.join("stop");
+    let _ = fs::remove_file(&stop_file);
     while !stop.load(std::sync::atomic::Ordering::SeqCst) {
+        if stop_file.exists() {
+            eprintln!("phs: serve stop: หยุดทุกเว็บ / stopping every site");
+            break;
+        }
         // the settings, read again each round
         let mut files: Vec<PathBuf> = fs::read_dir(eng.config.join("sites"))
             .map(|d| d.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "toml")).collect())
@@ -591,7 +617,25 @@ pub fn serve(eng: &Engine, stop: &std::sync::atomic::AtomicBool) -> Result<(), S
     for s in sites.values_mut() {
         s.stop();
     }
+    let _ = fs::remove_file(&stop_file);
     Ok(())
+}
+
+/// `phs serve stop`: asks the running `phs serve` to stop every site and end, and waits for it
+/// (at most `wait`). Nothing running: the file is taken away again after the wait.
+pub fn ask_to_stop(eng: &Engine, wait: Duration) -> Result<(), String> {
+    let f = eng.state.join("stop");
+    fs::write(&f, b"stop\n").map_err(|e| format!("{}: {e}", f.display()))?;
+    let t = Instant::now();
+    while t.elapsed() < wait {
+        if !f.exists() {
+            eprintln!("phs: serve หยุดแล้ว / stopped");
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let _ = fs::remove_file(&f);
+    Err(format!("phs serve ไม่ตอบใน {} วินาที / did not stop within {} s", wait.as_secs(), wait.as_secs()))
 }
 
 #[cfg(test)]

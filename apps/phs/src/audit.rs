@@ -161,48 +161,101 @@ fn word_at(line: &str, word: &str) -> bool {
 
 const SQL_WORDS: [&str; 6] = ["select ", "insert ", "update ", "delete ", " where ", " values"];
 
+/// One statement of code: from one `;`, `{` or `}` to the next, its first line (0-based), the
+/// lines it covers, and its text with every run of spaces and line breaks made one space and none
+/// around `::` or before `(` and `!`. Checked whole, a statement written over several lines
+/// (`static\nmut`, `Command::\nnew`, `format!(\n"SELECT ...")`) is seen as if on one (the audit
+/// of 2026-12-12: checking line by line let those through).
+fn statements(code: &str) -> Vec<(usize, usize, String)> {
+    let mut out = Vec::new();
+    let (mut line, mut start, mut text) = (0usize, None::<usize>, String::new());
+    for c in code.chars() {
+        if c == '\n' {
+            line += 1;
+        }
+        if start.is_none() && !c.is_whitespace() {
+            start = Some(line);
+        }
+        text.push(c);
+        if matches!(c, ';' | '{' | '}') {
+            if let Some(st) = start.take() {
+                out.push((st, line, normalize(&text)));
+            }
+            text.clear();
+        }
+    }
+    if let Some(st) = start {
+        out.push((st, line, normalize(&text)));
+    }
+    out
+}
+
+fn normalize(s: &str) -> String {
+    let mut t = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    for (a, b) in [(" ::", "::"), (":: ", "::"), (" (", "("), (" !", "!"), ("! (", "!(")] {
+        while t.contains(a) {
+            t = t.replace(a, b);
+        }
+    }
+    t
+}
+
+/// `phs-audit: ok` followed by a reason (at least one word): an accepted finding says why.
+fn accepted_line(l: &str) -> bool {
+    l.find("phs-audit: ok").is_some_and(|k| l[k + "phs-audit: ok".len()..].trim_start_matches([':', '-', ' ', '\t']).chars().any(char::is_alphanumeric))
+}
+
 /// The findings in one `.rs` file of a site.
 pub fn audit_rs(file: &Path, src: &str) -> Vec<Finding> {
     let code = code_only(src);
     let raw: Vec<&str> = src.lines().collect();
     let mut found = Vec::new();
-    let accepted = |n: usize| raw.get(n).is_some_and(|l| l.contains("phs-audit: ok")) || (n > 0 && raw.get(n - 1).is_some_and(|l| l.contains("phs-audit: ok")));
-    let mut add = |n: usize, level, th, en| found.push(Finding { file: file.to_path_buf(), line: n + 1, level, th, en, accepted: accepted(n) });
-    for (n, line) in code.lines().enumerate() {
-        let t = line.trim();
+    for (first, last, stmt) in statements(&code) {
+        let accepted = (first.saturating_sub(1)..=last).any(|k| raw.get(k).is_some_and(|l| accepted_line(l)));
+        let mut add = |level, th, en| found.push(Finding { file: file.to_path_buf(), line: first + 1, level, th, en, accepted });
+        let t = stmt.as_str();
+        let line = t;
         if word_at(line, "unsafe") {
-            add(n, Level::Error, "unsafe ในโค้ดของเว็บ", "unsafe in a site's code");
+            add(Level::Error, "unsafe ในโค้ดของเว็บ", "unsafe in a site's code");
         }
         if t.contains("static mut ") {
-            add(n, Level::Error, "static mut: ค่าที่ทุกคำขอเขียนพร้อมกันได้", "static mut: a value every request may write at once");
+            add(Level::Error, "static mut: ค่าที่ทุกคำขอเขียนพร้อมกันได้", "static mut: a value every request may write at once");
         }
         if word_at(line, "thread_local") {
-            add(n, Level::Warning, "thread_local!: ค่าที่คำขอหนึ่งทิ้งไว้ให้คำขอถัดไปบน thread เดียวกัน", "thread_local!: what one request leaves for the next on its thread");
+            add(Level::Warning, "thread_local!: ค่าที่คำขอหนึ่งทิ้งไว้ให้คำขอถัดไปบน thread เดียวกัน", "thread_local!: what one request leaves for the next on its thread");
         }
         if (t.starts_with("static ") || t.starts_with("pub static ") || t.starts_with("pub(crate) static "))
             && ["Mutex", "RwLock", "RefCell", "Cell<", "OnceLock", "LazyLock", "OnceCell", "Atomic"].iter().any(|k| line.contains(k))
         {
-            add(n, Level::Warning, "static ที่เปลี่ยนค่าได้: ของที่ทุกคำขอใช้ร่วมกัน", "a static that changes: shared by every request");
+            add(Level::Warning, "static ที่เปลี่ยนค่าได้: ของที่ทุกคำขอใช้ร่วมกัน", "a static that changes: shared by every request");
         }
         if word_at(line, "Command") && (line.contains("Command::new") || line.contains("process::Command")) {
-            add(n, Level::Warning, "เริ่มโปรแกรมอื่นจากเว็บ (Command)", "a program started from the site (Command)");
+            add(Level::Warning, "เริ่มโปรแกรมอื่นจากเว็บ (Command)", "a program started from the site (Command)");
+        }
+        if line.contains("file_anywhere") {
+            add(Level::Warning, "Reply::file_anywhere: ส่งไฟล์ที่ไหนก็ได้ในเครื่อง อย่าให้ชื่อมาจากผู้ใช้", "Reply::file_anywhere: any file on the machine; never a name from a visitor");
         }
         if line.contains("Html::trusted") {
-            add(n, Level::Note, "Html::trusted: HTML ที่ไม่ถูก escape", "Html::trusted: HTML not escaped");
+            add(Level::Note, "Html::trusted: HTML ที่ไม่ถูก escape", "Html::trusted: HTML not escaped");
         }
         if t.contains("CSRF") && t.contains("bool") && t.contains("false") {
-            add(n, Level::Note, "หน้านี้รับคำขอจากเว็บอื่น (CSRF = false)", "this route takes changes from other sites (CSRF = false)");
+            add(Level::Note, "หน้านี้รับคำขอจากเว็บอื่น (CSRF = false)", "this route takes changes from other sites (CSRF = false)");
         }
-        if line.contains("set_header") && raw.get(n).is_some_and(|r| r.contains("Content-Security-Policy") || r.contains("Permissions-Policy")) {
-            add(n, Level::Note, "เปลี่ยนนโยบายความปลอดภัยของหน้า", "a page's security policy changed");
+        // the literals are in the raw lines the statement covers
+        let raw_stmt = || normalize(&raw.get(first..=last.min(raw.len().saturating_sub(1))).map(|ls| ls.join("\n")).unwrap_or_default()).to_lowercase();
+        if line.contains("set_header") {
+            let r = raw_stmt();
+            if r.contains("content-security-policy") || r.contains("permissions-policy") {
+                add(Level::Note, "เปลี่ยนนโยบายความปลอดภัยของหน้า", "a page's security policy changed");
+            }
         }
-        // SQL put together with format!: the text of the literal is in the raw line
+        // SQL put together with format!
         if line.contains("format!") {
-            let r = raw.get(n).map(|l| l.to_lowercase()).unwrap_or_default();
+            let r = raw_stmt();
             if let Some(q) = r.find("format!") {
                 let lit = &r[q..];
                 if SQL_WORDS.iter().any(|w| lit.contains(w)) && lit.contains('{') {
-                    add(n, Level::Warning, "SQL สร้างด้วย format!: ส่งค่าเป็น parameter แทน", "SQL made with format!: send the values as parameters");
+                    add(Level::Warning, "SQL สร้างด้วย format!: ส่งค่าเป็น parameter แทน", "SQL made with format!: send the values as parameters");
                 }
             }
         }
@@ -303,6 +356,21 @@ mod tests {
         assert_eq!(kinds("let h = Html::trusted(x);"), [(1, Level::Note, false)]);
         assert_eq!(kinds("let s = \"unsafe static mut thread_local\"; // unsafe"), [], "only words in strings and comments");
         assert_eq!(kinds("fn unsafe_name() {}"), [], "part of a name");
+    }
+
+    #[test]
+    fn statements_over_several_lines_are_seen_whole() {
+        // the audit of 2026-12-12: one line at a time let these through
+        assert_eq!(kinds("static\nmut N: u32 = 0;"), [(1, Level::Error, false)]);
+        assert_eq!(kinds("let c = std::process::Command::\n    new(\"sh\");"), [(1, Level::Warning, false)]);
+        assert_eq!(kinds("let q = format!(\n    \"SELECT * FROM u WHERE id = {x}\"\n);"), [(1, Level::Warning, false)]);
+        assert_eq!(kinds("fn a() {\n    let x = 1;\n    unsafe {\n        y()\n    }\n}"), [(3, Level::Error, false)]);
+    }
+
+    #[test]
+    fn an_acceptance_without_a_reason_is_none() {
+        assert_eq!(kinds("static HITS: AtomicU64 = AtomicU64::new(0); // phs-audit: ok"), [(1, Level::Warning, false)]);
+        assert_eq!(kinds("static HITS: AtomicU64 = AtomicU64::new(0); // phs-audit: ok -"), [(1, Level::Warning, false)]);
     }
 
     #[test]

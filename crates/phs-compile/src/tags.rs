@@ -159,6 +159,57 @@ fn find_end(s: &str, start: Pos) -> Result<Option<usize>> {
                     }
                 }
             }
+            // r"...", r#"..."#: no escapes inside, ended by the quote and as many #
+            b'r' if (i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_')) && {
+                let h = b[i + 1..].iter().take_while(|&&c| c == b'#').count();
+                b.get(i + 1 + h) == Some(&b'"')
+            } =>
+            {
+                let open = i;
+                let hashes = b[i + 1..].iter().take_while(|&&c| c == b'#').count();
+                let close: Vec<u8> = std::iter::once(b'"').chain(std::iter::repeat_n(b'#', hashes)).collect();
+                i += 2 + hashes;
+                loop {
+                    if i >= b.len() {
+                        return Ok(None);
+                    }
+                    if b[i..].starts_with(&close) {
+                        i += close.len();
+                        break;
+                    }
+                    if b[i] == b'?' && b.get(i + 1) == Some(&b'>') {
+                        return Err(Error::new(
+                            start.after(&s[..open]),
+                            "?> ในข้อความของโค้ดปิดแท็กทันที: เขียน \"?\\x3e\" แทน",
+                            "?> inside a string in code ends the tag at once: write \"?\\x3e\" instead",
+                        ));
+                    }
+                    i += 1;
+                }
+                continue;
+            }
+            // a char literal ('"', '\'', '\u{3f}'), not a lifetime ('a): its quote is no string
+            b'\'' => {
+                let rest = &s[i + 1..];
+                let len = if rest.starts_with('\\') {
+                    rest[1..].find('\'').map(|e| e + 2)
+                } else {
+                    rest.chars().next().filter(|c| rest[c.len_utf8()..].starts_with('\'')).map(|c| c.len_utf8())
+                };
+                i += 1 + len.map(|l| l + 1).unwrap_or(0);
+                continue;
+            }
+            // a block comment: what is in it is not code, but ?> still ends the tag as in a line comment
+            b'/' if b.get(i + 1) == Some(&b'*') => {
+                i += 2;
+                while i < b.len() && !(b[i] == b'*' && b.get(i + 1) == Some(&b'/')) && !(b[i] == b'?' && b.get(i + 1) == Some(&b'>')) {
+                    i += 1;
+                }
+                if b.get(i) == Some(&b'*') {
+                    i += 2;
+                }
+                continue;
+            }
             b'/' if b.get(i + 1) == Some(&b'/') => {
                 // a line comment reaches the end of the line, or the end of the tag
                 while i < b.len() && b[i] != b'\n' && !(b[i] == b'?' && b.get(i + 1) == Some(&b'>')) {
@@ -361,6 +412,17 @@ mod tests {
         }
         assert!(read("<?part card ?>").is_err());
         assert_eq!(kinds(&read("<?part \"การ์ด_สินค้า-1\" p ?>").unwrap()), vec!["Pการ์ด_สินค้า-1:p"]);
+    }
+
+    #[test]
+    fn quotes_in_chars_comments_and_raw_strings_open_nothing() {
+        // the audit of 2026-12-12: these read as an unclosed string
+        assert_eq!(kinds(&read(r#"<?= s.trim_matches('"') ?>b"#).unwrap()), vec![r#"Es.trim_matches('"')"#, "T\"b\""]);
+        assert_eq!(kinds(&read(r#"<?= c == '\'' ?>b"#).unwrap()), vec![r#"Ec == '\''"#, "T\"b\""]);
+        assert_eq!(kinds(&read(r#"<?phs /* " */ let a = 1; ?>b"#).unwrap()), vec![r#"S/* " */ let a = 1;"#, "T\"b\""]);
+        assert_eq!(kinds(&read(r##"<?= r#"say "hi""# ?>b"##).unwrap()), vec![r##"Er#"say "hi""#"##, "T\"b\""]);
+        assert_eq!(kinds(&read("<?= f::<'a>(x) ?>b").unwrap()), vec!["Ef::<'a>(x)", "T\"b\""], "a lifetime is not a char");
+        assert!(read(r##"<?= r#"?>"# ?>"##).is_err(), "?> inside a raw string");
     }
 
     #[test]

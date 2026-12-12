@@ -83,7 +83,8 @@ Studio เขียน `<หน้า>_page.rs` จาก `.phs` ตอน build
 | ค่าของ attribute | เหมือนข้อความ; attribute ไม่มีเครื่องหมายคำพูดไม่ยอม build |
 | `href` `src` `action` `formaction` | เหมือนข้อความ และไม่ยอม `javascript:` `data:` `vbscript:` (ตอบเป็น `#`) |
 | `on...="..."` | ไม่ยอม build |
-| ใน `<script>` | เป็น JSON (`<` เป็น `<` กัน `</script>`) |
+| ใน `<script>` | เป็น JSON (`<` `>` `&` `'` backtick `$` `/` และ U+2028/2029 เป็น `\uXXXX`) เฉพาะในโค้ด: ในข้อความ, template, comment หรือ regex ของ JavaScript ไม่ยอม build; `<!--` ใน `<script>` ไม่ยอม build |
+| `srcset` `imagesrcset`, `href` ของ `<base>` | ไม่ยอม build |
 | ใน `<style>` | ไม่ยอม build |
 | ชื่อแท็กหรือชื่อ attribute | ไม่ยอม build |
 
@@ -106,6 +107,8 @@ pub fn post_buy(req: &Request, db: &Db, f: BuyForm) -> Result<Reply> {
 - ทุก `<form method="post">` ได้ token กัน CSRF ใส่ให้และตรวจให้
 - `BuyForm` แปลงชนิดให้; กรอกผิดชนิดกลับมาหน้าเดิมพร้อมบอกช่องที่ผิด
 - `Reply::html`, `json`, `file`, `csv`, `redirect`, `not_found`, `status`
+- `Reply::file("rel/path")` ส่งไฟล์ใต้โฟลเดอร์ของเว็บเท่านั้น (`..`, path เต็ม, link ออกนอก, ส่วนที่ขึ้นต้นด้วยจุด: 404); `Reply::data_file` ใต้ `$PHS_DATA`; `Reply::file_anywhere` ที่ไหนก็ได้ ตั้งใจเท่านั้น (`phs audit` เตือน)
+- หน้าเรียก `open_db` ไม่ได้ (เหมือน `Db`): ดึงข้อมูลใน `load()`
 
 ## 7. layout และ part
 

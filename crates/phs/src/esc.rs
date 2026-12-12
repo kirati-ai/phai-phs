@@ -63,7 +63,9 @@ pub fn json_string(s: &str, out: &mut String) {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
-            '<' | '>' | '&' | '\'' | '\u{2028}' | '\u{2029}' => {
+            // ` and $ end or open a template literal, / a regular expression or a comment: as
+            // \u escapes the string is the same JSON and inert wherever a script reader put it
+            '<' | '>' | '&' | '\'' | '`' | '$' | '/' | '\u{2028}' | '\u{2029}' => {
                 let _ = write!(out, "\\u{:04x}", c as u32);
             }
             c if (c as u32) < 0x20 || c == '\u{7f}' => {
@@ -261,6 +263,15 @@ mod tests {
         for ok in ["/p/42", "https://phai.example/ไผ่", "mailto:a@b.c", "tel:+66", "?q=a:b", "a/b:c", "#top", "", "http://x/?u=javascript:1"] {
             assert!(url_allowed(ok), "{ok}");
         }
+    }
+
+    #[test]
+    fn json_is_inert_in_templates_regexes_and_comments() {
+        // the audit of 2026-12-12: inside a template literal "${...}" ran, inside a regular
+        // expression or a comment a / could end it
+        let j = json("${alert(document.domain)}`*/ /x/");
+        assert!(!j.contains(['`', '$', '/']), "{j}");
+        assert_eq!(j, r#""\u0024{alert(document.domain)}\u0060*\u002f \u002fx\u002f""#);
     }
 
     #[test]

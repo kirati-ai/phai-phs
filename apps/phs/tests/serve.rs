@@ -144,7 +144,13 @@ fn serve_keeps_a_site_running_through_crashes_and_new_versions() {
     // keys on the machine: only signed versions run (p4)
     let keys_made = Command::new(PHS).args(["key", "new", "owner"]).arg(root.join("mykeys")).status().unwrap();
     assert!(keys_made.success());
+    // a keys folder whose only key cannot be read still means signed ones only (fail closed)
     std::fs::create_dir_all(conf.join("keys")).unwrap();
+    std::fs::write(conf.join("keys/broken.pub"), "not a key").unwrap();
+    pack(&site, "3", &phsa);
+    std::thread::sleep(Duration::from_secs(4));
+    assert_eq!(get(&addr, "/version.txt").as_deref(), Some("2"), "an unsigned version ran beside a broken key");
+    std::fs::remove_file(conf.join("keys/broken.pub")).unwrap();
     std::fs::copy(root.join("mykeys/owner.pub"), conf.join("keys/owner.pub")).unwrap();
     pack(&site, "3", &phsa);
     std::thread::sleep(Duration::from_secs(4));
@@ -177,6 +183,11 @@ fn serve_keeps_a_site_running_through_crashes_and_new_versions() {
     // settings removed: the site stops
     std::fs::remove_file(conf.join("sites/t.toml")).unwrap();
     until("stopped", 40, || get(&addr, "/version.txt").is_none());
+    // `phs serve stop`: the engine ends by itself
+    let mut engine = engine;
+    let asked = Command::new(PHS).args(["serve", "stop", "--config"]).arg(&conf).arg("--state").arg(&state).arg("--log").arg(&log).status().unwrap();
+    assert!(asked.success(), "phs serve stop");
+    until("the engine ended", 20, || engine.0.try_wait().unwrap().is_some());
     drop(engine);
     eprintln!("swap: {took:?}, {ok} answered, {failed} not answered while swapping");
     let _ = std::fs::remove_dir_all(&root);

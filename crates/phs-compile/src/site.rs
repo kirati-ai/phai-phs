@@ -610,7 +610,36 @@ pub fn write(root: &Path, built: &Built) -> std::io::Result<Vec<String>> {
         std::fs::rename(&tmp, &path)?;
         written.push(file.clone());
     }
+    // a page or part removed or renamed leaves its old *_page.rs / *_part.rs behind: phs wrote
+    // it (its header says so) and no longer writes it, so it goes (the audit of 2026-12-12)
+    for dir in ["pages", "parts"] {
+        let mut found = Vec::new();
+        walk_generated(&root.join(dir), &mut found);
+        for path in found {
+            let rel = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+            if built.files.iter().any(|(f, _)| *f == rel) {
+                continue;
+            }
+            if std::fs::read_to_string(&path).is_ok_and(|t| t.starts_with(HEADER)) {
+                std::fs::remove_file(&path)?;
+                written.push(format!("-{rel}"));
+            }
+        }
+    }
     Ok(written)
+}
+
+/// The `*_page.rs` and `*_part.rs` files under `dir`.
+fn walk_generated(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        if e.file_type().is_ok_and(|t| t.is_dir()) {
+            walk_generated(&p, out);
+        } else if p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with("_page.rs") || n.ends_with("_part.rs")) {
+            out.push(p);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -681,6 +710,17 @@ impl X { pub fn inner(&self) {} }
         assert!(write(&dir, &build(&scan(&dir).unwrap(), "test", false).unwrap()).unwrap().is_empty());
         // the written files are not taken for pages
         assert_eq!(scan(&dir).unwrap().pages.len(), 4);
+        // a page and a part removed: their generated files go too (the audit of 2026-12-12)
+        std::fs::remove_file(dir.join("pages/สินค้า.phs")).unwrap();
+        std::fs::remove_file(dir.join("parts/card.phs")).unwrap();
+        let now = build(&scan(&dir).unwrap(), "test", false).unwrap();
+        let done = write(&dir, &now).unwrap();
+        assert!(!dir.join("pages/สินค้า_page.rs").exists() && !dir.join("parts/card_part.rs").exists(), "{done:?}");
+        assert!(dir.join("pages/index_page.rs").exists());
+        // a file of the same name phs did not write stays
+        std::fs::write(dir.join("pages/mine_page.rs"), "// mine").unwrap();
+        write(&dir, &now).unwrap();
+        assert!(dir.join("pages/mine_page.rs").exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

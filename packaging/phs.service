@@ -5,6 +5,9 @@ After=network.target
 
 [Service]
 ExecStart=/usr/bin/phs serve --config /etc/phs
+# the sites finish the answers they are sending before they end; the kill only after that
+ExecStop=/usr/bin/phs serve stop --config /etc/phs
+TimeoutStopSec=40
 Restart=always
 RestartSec=2
 # the sites are this service's children: stopping it stops them

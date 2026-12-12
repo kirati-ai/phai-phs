@@ -296,7 +296,7 @@ mod tests {
         out.text("|").unwrap();
         out.raw(&Html::trusted("<b>ok</b>")).unwrap();
         out.debug(&1).unwrap();
-        assert_eq!(out.into_string(), "#|/p?a=1&amp;b=&quot;x&quot;|\"\\u003c/script\\u003e\"|<b>ok</b>");
+        assert_eq!(out.into_string(), "#|/p?a=1&amp;b=&quot;x&quot;|\"\\u003c\\u002fscript\\u003e\"|<b>ok</b>");
     }
 
     #[test]
