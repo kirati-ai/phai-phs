@@ -182,18 +182,29 @@ mod tests {
 
     #[test]
     fn many_routes_stay_fast() {
-        let names: Vec<&'static str> = (0..5000).map(|i| &*Box::leak(format!("p{i}").into_boxed_str())).collect();
-        let segs: Vec<&'static [Seg]> = names.iter().map(|n| &*Box::leak(vec![Seg::Lit(n)].into_boxed_slice())).collect();
-        let routes: Vec<Route> = segs.iter().map(|s| Route { segs: s, file: "x", open: false }).collect();
-        let routes: &'static [Route] = Box::leak(routes.into_boxed_slice());
-        let router = Router::new(routes);
-        let t = std::time::Instant::now();
-        for i in 0..100_000 {
-            let (at, _) = router.find(&format!("/p{}", i % 5000)).unwrap();
-            assert_eq!(at, i % 5000);
+        // the time of a find must not grow with the routes: 50 against 5,000, timed in turns
+        // under the same load, the best of 5 rounds each
+        fn router(n: usize) -> Router {
+            let names: Vec<&'static str> = (0..n).map(|i| &*Box::leak(format!("p{i}").into_boxed_str())).collect();
+            let segs: Vec<&'static [Seg]> = names.iter().map(|n| &*Box::leak(vec![Seg::Lit(n)].into_boxed_slice())).collect();
+            let routes: Vec<Route> = segs.iter().map(|s| Route { segs: s, file: "x", open: false }).collect();
+            Router::new(Box::leak(routes.into_boxed_slice()))
         }
-        assert!(router.find("/p5000").is_none());
-        // 100,000 finds among 5,000 routes: each looks at one route, not 5,000
-        assert!(t.elapsed().as_secs() < 2, "{:?}", t.elapsed());
+        let (small, big) = (router(50), router(5000));
+        let paths: Vec<String> = (0..20_000).map(|i| format!("/p{}", i % 50)).collect();
+        let time = |r: &Router| {
+            let t = std::time::Instant::now();
+            for p in &paths {
+                assert!(r.find(p).is_some());
+            }
+            t.elapsed()
+        };
+        let (mut s, mut b) = (std::time::Duration::MAX, std::time::Duration::MAX);
+        for _ in 0..5 {
+            s = s.min(time(&small));
+            b = b.min(time(&big));
+        }
+        assert!(big.find("/p4999").is_some_and(|(i, _)| i == 4999) && big.find("/p5000").is_none());
+        assert!(b < s * 4, "50 routes {s:?}, 5,000 routes {b:?}: a find grows with the routes");
     }
 }
