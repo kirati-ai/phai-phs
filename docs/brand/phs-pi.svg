@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- ภาษาไผ่ · PHS mark, draft 2 (the owner, 2026-12-12: "ใช้ สัญลักษณ์ pi", "ขีดบน ... อยากได้เป็นไม้ไผ่เสมือนจริง"):
+       π, said "pie" - near ไผ่ (Phai). Its top bar is a real-looking bamboo culm lying across: round shading, nodes with
+       their ridges, a leaf spray at the end. The two legs are Rust orange ("ภาษาไผ่ โดย รัสต์"). No ring around it, so it
+       stays far from other π marks drawn inside a circle. -->
+  <defs>
+    <!-- the culm's roundness: light from above -->
+    <linearGradient id="culm" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e9f2a6"/>
+      <stop offset=".18" stop-color="#b8d45a"/>
+      <stop offset=".55" stop-color="#7fa632"/>
+      <stop offset=".85" stop-color="#557a1e"/>
+      <stop offset="1" stop-color="#3d5c14"/>
+    </linearGradient>
+    <!-- a node: the ridge darker below, lighter above -->
+    <linearGradient id="node" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f3f7c8"/>
+      <stop offset=".3" stop-color="#c9d97a"/>
+      <stop offset=".7" stop-color="#6d8f28"/>
+      <stop offset="1" stop-color="#34500f"/>
+    </linearGradient>
+    <linearGradient id="leg" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#8a2f0a"/>
+      <stop offset=".45" stop-color="#d4581f"/>
+      <stop offset="1" stop-color="#9c3810"/>
+    </linearGradient>
+    <linearGradient id="leaf" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8fcf4a"/>
+      <stop offset="1" stop-color="#3f7d1c"/>
+    </linearGradient>
+  </defs>
+
+  <!-- legs of the π, under the culm -->
+  <path d="M41 40 C42 62 39 84 30 104 C28 109 31 112 36 110 C47 92 51 66 51 40 Z" fill="url(#leg)"/>
+  <path d="M78 40 L78 94 C78 106 85 112 96 110 C101 109 103 105 100 102 C92 104 88 100 88 92 L88 40 Z" fill="url(#leg)"/>
+
+  <!-- the culm: a gently tapered round stem, cut end on the left -->
+  <path d="M12 30 C12 25 15 23 20 23 L112 25 C116 25 118 27 118 31 C118 35 116 37 112 37 L20 39 C15 39 12 36 12 32 Z" fill="url(#culm)"/>
+  <!-- a long highlight along the top -->
+  <path d="M20 26 L110 27.5" stroke="#fbfde6" stroke-width="1.6" stroke-linecap="round" opacity=".75"/>
+  <!-- fine vertical streaks of the skin -->
+  <g stroke="#4e7019" stroke-width=".5" opacity=".35">
+    <path d="M28 34 L52 33.6"/><path d="M60 34.6 L86 34.2"/><path d="M92 33.6 L110 33.3"/>
+  </g>
+  <!-- nodes -->
+  <rect x="45" y="22.6" width="4.2" height="16.6" rx="2" fill="url(#node)"/>
+  <rect x="83" y="23.4" width="4.2" height="15.6" rx="2" fill="url(#node)"/>
+  <path d="M44.5 23.2 L44.5 38.6 M82.5 24 L82.5 38.4" stroke="#34500f" stroke-width=".7" opacity=".6"/>
+  <!-- the cut end: the hollow inside seen, rings of the wall -->
+  <ellipse cx="13.4" cy="31" rx="3.2" ry="7.8" fill="#d8e38f"/>
+  <ellipse cx="13.6" cy="31" rx="1.9" ry="5.6" fill="#8a6a2a"/>
+  <ellipse cx="13.8" cy="31" rx="1" ry="3.6" fill="#4a3612"/>
+
+  <!-- a twig and its leaves from the right node -->
+  <path d="M106 25 C108 19 111 15 116 12" stroke="#5c7f1f" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+  <path d="M113 14 C116 6 122 2 127 2 C125 8 120 13 113 14 Z" fill="url(#leaf)"/>
+  <path d="M113 14 L125 3.4" stroke="#2f5f14" stroke-width=".7" opacity=".7"/>
+  <path d="M110 17 C104 11 97 9 91 11 C96 16 103 18 110 17 Z" fill="url(#leaf)"/>
+  <path d="M110 17 L93 11.4" stroke="#2f5f14" stroke-width=".7" opacity=".7"/>
+  <path d="M116 12 C121 12 125 15 127 19 C122 20 118 17 116 12 Z" fill="#6fb53a"/>
+</svg>
