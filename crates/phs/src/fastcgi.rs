@@ -285,8 +285,7 @@ impl<W: Write> crate::out::Wire for FcgiWire<'_, W> {
     fn head(&mut self, status: u16, fields: &[(String, String)], len: Option<u64>) -> io::Result<()> {
         self.started = true;
         let mut h = format!("Status: {status} {}\r\n", phai_http::reason(status));
-        for (n, v) in fields {
-            let v: String = v.chars().filter(|c| *c != '\r' && *c != '\n').collect();
+        for (n, v) in crate::out::clean_fields(fields) {
             h.push_str(&format!("{n}: {v}\r\n"));
         }
         if let Some(n) = len {

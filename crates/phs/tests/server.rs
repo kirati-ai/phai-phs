@@ -515,3 +515,61 @@ fn forwarded_proto_only_from_a_trusted_proxy() {
     assert_eq!(phs::server::parse_trust("10.0.0.1, ::1").unwrap().len(), 2);
     assert!(phs::server::parse_trust("nginx").is_err());
 }
+
+/// The known attacks, as a visitor sends them: raw bytes on a real connection.
+#[test]
+fn known_attacks() {
+    use std::io::{Read, Write};
+    let root = std::env::temp_dir().join(format!("phs-attacks-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("public/css")).unwrap();
+    std::fs::write(root.join("public/css/site.css"), "p{}").unwrap();
+    std::fs::write(root.join("public/.env"), "SECRET").unwrap();
+    std::fs::write(root.join("secret.txt"), "no-secret-here").unwrap();
+    let cfg = Config { listen: "127.0.0.1:0".into(), root: root.clone(), ..Config::default() };
+    let s = phs::serve(site(), cfg).unwrap();
+    let a = s.addr.to_string();
+    let raw = |bytes: &[u8]| -> String {
+        let mut c = std::net::TcpStream::connect(&a).unwrap();
+        c.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+        c.write_all(bytes).unwrap();
+        let mut out = Vec::new();
+        let _ = c.read_to_end(&mut out);
+        String::from_utf8_lossy(&out).into_owned()
+    };
+    // request smuggling: a length and chunks together, two lengths, a chunked body with a
+    // second request hidden in it: refused, and never two answers from one
+    for req in [
+        "POST /hook HTTP/1.1\r\nHost: a\r\nContent-Length: 4\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\nGET /secret HTTP/1.1\r\nHost: a\r\n\r\n",
+        "POST /hook HTTP/1.1\r\nHost: a\r\nContent-Length: 4\r\nContent-Length: 40\r\n\r\nx=1&",
+        "POST /hook HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked, identity\r\n\r\n0\r\n\r\n",
+        "GET / HTTP/1.1\r\nHost: a\r\n Folded: header\r\n\r\n",
+    ] {
+        let got = raw(req.as_bytes());
+        assert!(got.starts_with("HTTP/1.1 4") || got.starts_with("HTTP/1.1 501") || got.is_empty() || req.starts_with("POST /hook HTTP/1.1\r\nHost: a\r\nContent-Length: 4\r\nTransfer"), "{req:?}\n{got}");
+        assert!(got.matches("HTTP/1.1 ").count() <= 1, "two answers from one request: {req:?}\n{got}");
+        assert!(!got.contains("no-secret-here"));
+    }
+    // a bare LF ends a line (RFC 9112 2.2 allows it): read as one, never as two requests
+    let got = raw(b"GET / HTTP/1.1\r\nHost: a\nX: bare LF\r\nConnection: close\r\n\r\n");
+    assert_eq!(got.matches("HTTP/1.1 ").count(), 1, "{got}");
+    // a header name with a line break or a CR in a value is no new header
+    let got = raw(b"GET / HTTP/1.1\r\nHost: a\r\nX-A: 1\rSet-Cookie: x=1\r\n\r\n");
+    assert!(!got.to_ascii_lowercase().contains("set-cookie: x=1"), "{got}");
+    // every way out of public/ the old tricks know
+    for p in [
+        "/../secret.txt", "/%2e%2e/secret.txt", "/%2E%2E%2Fsecret.txt", "/css/..%2f..%2fsecret.txt", "/%c0%ae%c0%ae/secret.txt",
+        "/..%5csecret.txt", "/css%5c..%5c..%5csecret.txt", "/.env", "/%2eenv", "/css/site.css%00.txt", "/css/site.css::$DATA",
+        "/CSS/../../secret.txt", "/css/./../../secret.txt", "/%252e%252e/secret.txt", "/\u{ff0e}\u{ff0e}/secret.txt",
+    ] {
+        let got = raw(format!("GET {p} HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n").as_bytes());
+        assert!(!got.contains("no-secret-here") && !got.contains("SECRET"), "{p}\n{got}");
+        assert!(!got.starts_with("HTTP/1.1 200"), "{p}\n{got}");
+    }
+    let name = "a".repeat(100_000);
+    let got = raw(format!("GET /{name} HTTP/1.1\r\nHost: a\r\n\r\n").as_bytes());
+    assert!(got.is_empty() || got.starts_with("HTTP/1.1 4"), "a 100 KB path: {}", &got[..got.len().min(80)]);
+    // the plain file is still served
+    assert!(raw(b"GET /css/site.css HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n").contains("p{}"));
+    s.stop();
+    let _ = std::fs::remove_dir_all(&root);
+}

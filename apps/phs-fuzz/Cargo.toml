@@ -1,0 +1,16 @@
+[package]
+name = "phs-fuzz"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "ภาษาไผ่ · PHS: every reader at the door given changed inputs until one panics, hangs or breaks its promise (phai-fuzz as a library; a development tool, never in what is installed)"
+
+[dependencies]
+phs = { path = "../../crates/phs" }
+phs-compile = { path = "../../crates/phs-compile" }
+phai-http = { path = "../../../phai-os/crates/phai-http" }
+phai-tar = { path = "../../../phai-os/crates/phai-tar" }
+# the mutator and runner only: none of phai-os's own readers
+phai-fuzz = { path = "../../../phai-os/crates/phai-fuzz", default-features = false }

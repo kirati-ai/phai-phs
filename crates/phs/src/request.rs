@@ -389,7 +389,9 @@ impl Reply {
     /// 303 See Other: after a form, to a page of this site. A URL to another site, or one that is
     /// not a path (`//evil`, `javascript:`), becomes `/`, so a form cannot be made to send people away.
     pub fn redirect(to: &str) -> Reply {
-        let safe = to.starts_with('/') && !to.starts_with("//") && !to.starts_with("/\\") && !to.contains(['\r', '\n']);
+        // a browser drops tabs and line breaks from a URL and reads `\` as `/`: `/\t/evil` and
+        // `/\evil` are `//evil`, another site; so no control character and no `\` at all
+        let safe = to.starts_with('/') && !to.starts_with("//") && !to.chars().any(|c| c.is_control() || c == '\\');
         Reply::status(303).with("Location", if safe { to } else { "/" })
     }
 
@@ -513,7 +515,7 @@ mod tests {
 
     #[test]
     fn redirects_stay_home() {
-        for (to, want) in [("/cart", "/cart"), ("//evil.example", "/"), ("https://evil.example", "/"), ("/\\evil", "/"), ("javascript:x", "/"), ("/a\r\nSet-Cookie: x", "/")] {
+        for (to, want) in [("/cart", "/cart"), ("//evil.example", "/"), ("https://evil.example", "/"), ("/\\evil", "/"), ("javascript:x", "/"), ("/a\r\nSet-Cookie: x", "/"), ("/\t/evil.example", "/"), ("/\n/evil", "/"), ("/x\\..\\evil", "/"), ("/สินค้า?q=1#a", "/สินค้า?q=1#a")] {
             let r = Reply::redirect(to);
             assert_eq!(r.fields[0].1, want, "{to}");
         }

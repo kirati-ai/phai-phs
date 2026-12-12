@@ -11,6 +11,10 @@ name = "phai-crypto"
 version = "0.1.0"
 
 [[package]]
+name = "phai-fuzz"
+version = "0.1.0"
+
+[[package]]
 name = "phai-http"
 version = "0.1.0"
 
@@ -39,3 +43,14 @@ dependencies = [
 [[package]]
 name = "phs-compile"
 version = "0.1.0"
+
+[[package]]
+name = "phs-fuzz"
+version = "0.1.0"
+dependencies = [
+ "phai-fuzz",
+ "phai-http",
+ "phai-tar",
+ "phs",
+ "phs-compile",
+]

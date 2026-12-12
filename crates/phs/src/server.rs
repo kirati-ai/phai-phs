@@ -301,7 +301,7 @@ impl Wire for HttpWire<'_> {
         };
         self.chunked = matches!(framing, phai_http::Framing::Chunked);
         let mut r = phai_http::Response::new(status);
-        r.headers = fields.to_vec();
+        r.headers = crate::out::clean_fields(fields);
         if r.header("Server").is_none() {
             r.headers.push(("Server".into(), "phs".into()));
         }

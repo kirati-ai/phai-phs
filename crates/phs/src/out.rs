@@ -12,6 +12,20 @@ use crate::esc::{self, ToJson};
 pub const PIECE: usize = 16 * 1024;
 
 /// Where an answer goes: a status and fields first, then the body.
+/// The fields an answer may carry onto the wire: a name that is an HTTP token (RFC 9110 5.6.2;
+/// no line break or `:` to start a field of its own), never the framing (`Content-Length`,
+/// `Transfer-Encoding`, `Connection`), which only the server writes: a page that set one would
+/// give a proxy two ways to read where the answer ends (response smuggling). Values lose `\r`,
+/// `\n` and NUL.
+pub fn clean_fields(fields: &[(String, String)]) -> Vec<(String, String)> {
+    let token = |n: &str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b));
+    fields
+        .iter()
+        .filter(|(n, _)| token(n) && !["content-length", "transfer-encoding", "connection", "status"].contains(&n.to_ascii_lowercase().as_str()))
+        .map(|(n, v)| (n.clone(), v.chars().filter(|c| !matches!(c, '\r' | '\n' | '\0')).collect()))
+        .collect()
+}
+
 pub trait Wire {
     /// Sends the status and fields; `len` is the body's length when it is known before it is sent.
     fn head(&mut self, status: u16, fields: &[(String, String)], len: Option<u64>) -> io::Result<()>;
@@ -210,6 +224,22 @@ impl Wire for MemoryWire {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_clean_fields_reach_the_wire() {
+        let f = |v: &[(&str, &str)]| v.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
+        let got = clean_fields(&f(&[
+            ("X-Ok", "a\r\nSet-Cookie: x=1"),
+            ("Bad\r\nSet-Cookie", "x"),
+            ("Bad: name", "x"),
+            ("Content-Length", "0"),
+            ("transfer-encoding", "chunked"),
+            ("Connection", "keep-alive"),
+            ("", "x"),
+            ("ชื่อ", "x"),
+        ]));
+        assert_eq!(got, f(&[("X-Ok", "aSet-Cookie: x=1")]));
+    }
 
     #[test]
     fn small_pages_have_a_length_large_ones_go_in_pieces() {
