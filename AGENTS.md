@@ -25,6 +25,11 @@ Rules of this repository:
 ## Standing rules (every Phai repository)
 
 - **Commit locally. Push only when the owner says so.**
+- **Every Phai repository carries the owner's signature: `Copyright (c) 2026 Phai Family by Monrak Net (Kirati Kittikhun)`**
+  (the owner, 2026-12-12: whoever uses a Phai program or builds on it must carry this signature). It goes in every
+  LICENSE and NOTICE, Cargo.toml's `authors`, each program's About page and its file properties (LegalCopyright);
+  in Thai text the name in brackets may be กีรติ กิตติคุณ. A new repository or program starts with it; older lines
+  (`Monrak Net`, `Monrak Net Co., Ltd.`) are changed when met. Websites' short footers may stay `© Monrak Net`.
 - **Ask before downloading** anything from outside (crates, toolchains, packages, models, data).
 - **Claims need evidence.** "Works" means run where it will run, with the numbers written down.
 - **Think ahead: "what if..."** (the owner, 2026-12-06: "เราจะรอให้เกิดขึ้นก่อนไม่ได้ เราจะต้องสมมติฐานก่อนว่า ถ้า...").
