@@ -479,3 +479,25 @@ fn data_inside_public_does_not_start() {
     phs::serve(site(), cfg).unwrap().stop();
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Over HTTPS the cookies are `__Host-` ones (Secure, Path=/, no Domain), and a plain-named
+/// cookie there, which a neighbour could have planted, opens nothing.
+#[test]
+fn host_cookies_over_https() {
+    let (s, a) = start(Config::default());
+    let https = [("X-Forwarded-Proto", "https")];
+    let page = phai_http::send(&a, "GET", "/login", &https, b"").unwrap();
+    let set = page.header("set-cookie").unwrap().to_string();
+    assert!(set.starts_with("__Host-phs_csrf=") && set.contains("; Secure") && set.contains("Path=/") && !set.contains("Domain"), "{set}");
+    let token = set["__Host-phs_csrf=".len()..set.find(';').unwrap()].to_string();
+    let post = |cookie: String| {
+        let h = [("X-Forwarded-Proto", "https"), ("Content-Type", "application/x-www-form-urlencoded"), ("Cookie", cookie.as_str())];
+        phai_http::send(&a, "POST", "/login", &h, format!("name=x&_csrf={token}").as_bytes()).unwrap().status
+    };
+    assert_eq!(post(format!("phs_csrf={token}")), 403, "a plain name over HTTPS is not read");
+    assert_eq!(post(format!("__Host-phs_csrf={token}")), 303);
+    // over plain HTTP the names stay as they were
+    let plain = phai_http::get(&a, "/login").unwrap();
+    assert!(plain.header("set-cookie").unwrap().starts_with("phs_csrf="));
+    s.stop();
+}

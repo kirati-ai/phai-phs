@@ -73,11 +73,12 @@ impl Request {
             }
         }
         let set = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-        let csrf = match http.cookie(crate::secure::CSRF_COOKIE).filter(|c| crate::secure::is_token(c)) {
+        let https = crate::secure::is_https(&http);
+        let csrf = match http.cookie(&crate::secure::cookie_name(crate::secure::CSRF_COOKIE, https)).filter(|c| crate::secure::is_token(c)) {
             Some(c) => c,
             None => {
                 let t = crate::secure::token();
-                let c = crate::secure::cookie(crate::secure::CSRF_COOKIE, &t, crate::secure::is_https(&http), None);
+                let c = crate::secure::cookie(&crate::secure::cookie_name(crate::secure::CSRF_COOKIE, https), &t, https, None);
                 set.borrow_mut().push(("Set-Cookie".to_string(), c));
                 t
             }
@@ -120,10 +121,15 @@ impl Request {
         format!("<input type=\"hidden\" name=\"{}\" value=\"{}\">", crate::secure::CSRF_FIELD, self.csrf)
     }
 
+    fn session_name(&self) -> String {
+        crate::secure::cookie_name(crate::secure::SESSION_COOKIE, crate::secure::is_https(&self.http))
+    }
+
     fn session_cookie(&self, id: &str, max_age: Option<u64>) {
-        let c = crate::secure::cookie(crate::secure::SESSION_COOKIE, id, crate::secure::is_https(&self.http), max_age);
+        let name = self.session_name();
+        let c = crate::secure::cookie(&name, id, crate::secure::is_https(&self.http), max_age);
         let mut set = self.set.borrow_mut();
-        set.retain(|(n, v)| !(n == "Set-Cookie" && v.starts_with(crate::secure::SESSION_COOKIE)));
+        set.retain(|(n, v)| !(n == "Set-Cookie" && v.starts_with(&format!("{name}="))));
         set.push(("Set-Cookie".to_string(), c));
     }
 
@@ -134,7 +140,7 @@ impl Request {
             return;
         }
         let Some(store) = &self.sessions else { return };
-        if let Some(id) = self.http.cookie(crate::secure::SESSION_COOKIE).filter(|c| crate::secure::is_token(c)) {
+        if let Some(id) = self.http.cookie(&self.session_name()).filter(|c| crate::secure::is_token(c)) {
             if let Some(values) = store.get(&id) {
                 *s = Some((id, values));
             }
@@ -200,7 +206,7 @@ impl Request {
         if let (Some(store), Some((id, _))) = (&self.sessions, self.session.borrow_mut().take()) {
             store.remove(&id);
         }
-        if self.http.cookie(crate::secure::SESSION_COOKIE).is_some() {
+        if self.http.cookie(&self.session_name()).is_some() {
             self.session_cookie("", Some(0));
         }
     }

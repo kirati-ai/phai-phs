@@ -76,6 +76,18 @@ pub const SESSION_COOKIE: &str = "phs_session";
 
 /// A cookie set by phs: whole path, HttpOnly, SameSite=Lax; Secure when the site is reached
 /// over HTTPS (or behind a web server that says so).
+/// The name a PHS cookie goes by: over HTTPS with `__Host-` before it, which a browser keeps
+/// only when this very host set it over HTTPS with `Path=/` and no `Domain`, so a neighbour (a
+/// subdomain, a page over plain HTTP) cannot plant one (RFC 6265bis 4.1.3.2). Over HTTPS only
+/// that name is read: a plain one there may have been planted.
+pub fn cookie_name(base: &str, https: bool) -> String {
+    if https {
+        format!("__Host-{base}")
+    } else {
+        base.to_string()
+    }
+}
+
 pub fn cookie(name: &str, value: &str, secure: bool, max_age: Option<u64>) -> String {
     let mut c = format!("{name}={value}; Path=/; HttpOnly; SameSite=Lax");
     if secure {
@@ -143,7 +155,7 @@ pub fn check_origin(http: &phai_http::Request) -> Result<String, Refusal> {
             return Err(Refusal::OtherOrigin);
         }
     }
-    http.cookie(CSRF_COOKIE).filter(|c| is_token(c)).map(|c| c.to_string()).ok_or(Refusal::NoToken)
+    http.cookie(&cookie_name(CSRF_COOKIE, is_https(http))).filter(|c| is_token(c)).map(|c| c.to_string()).ok_or(Refusal::NoToken)
 }
 
 /// Makes `dir` (and what leads to it) and leaves it to the site's own user only (0700 on unix):
