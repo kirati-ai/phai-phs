@@ -1,0 +1,15 @@
+# The bench's PHS side with its data in memory: the same /products as ร้านไผ่, the same layout,
+# so PHS, Go and TypeScript do the same work (bench/README.md).
+[package]
+name = "bench-phs-mem"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[package.metadata.phs]
+title = "bench-phs-mem"
+
+[dependencies]
+phs = { path = "../../crates/phs" }
+
+[workspace]

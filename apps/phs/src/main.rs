@@ -406,6 +406,35 @@ fn dev(root: &Path, listen: &str) -> Result<(), String> {
 
 /// Asks `url` again and again from `conns` connections at once for `seconds`, each request on its
 /// own connection (as phai-http answers today), and says how many were answered and how fast.
+/// Reads one answer as a browser does: up to the end its head promises (Content-Length, or the
+/// last chunk), not until the server hangs up, so a server that closes late is not timed for it.
+fn read_answer(s: &mut impl std::io::Read, buf: &mut Vec<u8>) -> std::io::Result<()> {
+    let mut piece = [0u8; 16 * 1024];
+    let mut head_end = None;
+    loop {
+        let n = s.read(&mut piece)?;
+        if n == 0 {
+            return Ok(());
+        }
+        buf.extend_from_slice(&piece[..n]);
+        if head_end.is_none() {
+            head_end = buf.windows(4).position(|w| w == b"\r\n\r\n").map(|i| i + 4);
+        }
+        let Some(h) = head_end else { continue };
+        let head = String::from_utf8_lossy(&buf[..h]).to_ascii_lowercase();
+        let field = |name: &str| head.lines().find_map(|l| l.strip_prefix(name).map(|v| v.trim().to_string()));
+        if let Some(len) = field("content-length:").and_then(|v| v.parse::<usize>().ok()) {
+            if buf.len() >= h + len {
+                return Ok(());
+            }
+        } else if field("transfer-encoding:").is_some_and(|v| v.contains("chunked")) {
+            if buf[h..].ends_with(b"0\r\n\r\n") && (buf.len() - h == 5 || buf[..buf.len() - 5].ends_with(b"\r\n")) {
+                return Ok(());
+            }
+        }
+    }
+}
+
 fn bench(url: &str, conns: usize, seconds: u64) -> Result<(), String> {
     use std::io::{Read, Write};
     let rest = url.strip_prefix("http://").ok_or("phs bench: http:// only")?;
@@ -430,7 +459,7 @@ fn bench(url: &str, conns: usize, seconds: u64) -> Result<(), String> {
                         s.set_read_timeout(Some(Duration::from_secs(10)))?;
                         s.write_all(request.as_bytes())?;
                         buf.clear();
-                        s.read_to_end(&mut buf)?;
+                        read_answer(&mut s, &mut buf)?;
                         Ok(buf.starts_with(b"HTTP/1.") && buf.get(9) == Some(&b'2'))
                     })();
                     match ok {
@@ -527,4 +556,28 @@ fn new_site(dir: &Path, name: Option<&str>) -> Result<(), String> {
     std::fs::create_dir_all(dir.join("parts")).map_err(|e| e.to_string())?;
     eprintln!("phs: สร้าง {} แล้ว: cd {} แล้ว phs dev / created; run phs dev in it", dir.display(), dir.display());
     Ok(())
+}
+
+#[cfg(test)]
+mod bench_tests {
+    /// A reader that never ends: the answer must be over at its own end, not at a hang-up.
+    struct Endless<'a>(&'a [u8], usize);
+    impl std::io::Read for Endless<'_> {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            assert!(self.1 < self.0.len(), "read past the answer's end");
+            let n = b.len().min(3).min(self.0.len() - self.1);
+            b[..n].copy_from_slice(&self.0[self.1..self.1 + n]);
+            self.1 += n;
+            Ok(n)
+        }
+    }
+
+    #[test]
+    fn an_answer_ends_where_its_head_says() {
+        for a in [&b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"[..], b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n", b"HTTP/1.1 204 OK\r\nContent-Length: 0\r\n\r\n"] {
+            let mut buf = Vec::new();
+            super::read_answer(&mut Endless(a, 0), &mut buf).unwrap();
+            assert_eq!(buf, a);
+        }
+    }
 }

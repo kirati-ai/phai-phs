@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title><?= title ?> · <?= shop_name() ?></title>
+<link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<header><a class="brand" href="/"><?= shop_name() ?></a> <nav><a href="/products">สินค้าทั้งหมด</a></nav></header>
+<main>
+<?slot ?>
+</main>
+<footer>ภาษาไผ่ โดย รัสต์ · หน้านี้สร้างจาก <code>.phs</code></footer>
+</body>
+</html>
