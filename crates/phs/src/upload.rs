@@ -149,6 +149,15 @@ fn param(head: &str, key: &str) -> Option<String> {
 /// Reads a whole `multipart/form-data` body: its text fields, and its files written into `dir`.
 /// `None` when the body is not one, or breaks a rule above.
 pub fn parse(body: &[u8], boundary: &str, dir: &Path) -> Option<(Vec<(String, String)>, Vec<Upload>)> {
+    parse_gated(body, boundary, dir, None)
+}
+
+/// [`parse`], but with `gate` (the visitor's CSRF token) no file reaches the disk unless a field
+/// `_csrf` holding that token came before it. Pages put the field first in every post form (the
+/// compiler does), so a forged form is refused before anything is written: the whole body then
+/// gives `None`.
+pub fn parse_gated(body: &[u8], boundary: &str, dir: &Path, gate: Option<&str>) -> Option<(Vec<(String, String)>, Vec<Upload>)> {
+    let mut open = gate.is_none();
     let delim = format!("--{boundary}").into_bytes();
     let mut fields = Vec::new();
     let mut files = Vec::new();
@@ -192,11 +201,22 @@ pub fn parse(body: &[u8], boundary: &str, dir: &Path) -> Option<(Vec<(String, St
         }
         let name = param(&d, "name")?;
         match param(&d, "filename") {
-            None => fields.push((name, String::from_utf8_lossy(data).into_owned())),
+            None => {
+                let value = String::from_utf8_lossy(data).into_owned();
+                if let Some(g) = gate {
+                    if name == crate::secure::CSRF_FIELD && crate::secure::same(value.trim(), g) {
+                        open = true;
+                    }
+                }
+                fields.push((name, value))
+            }
             Some(raw) => {
                 // an empty file input sends a part with no name and no bytes: nothing was chosen
                 if raw.is_empty() && data.is_empty() {
                     continue;
+                }
+                if !open {
+                    return None; // a file before the token: nothing is written
                 }
                 fs::create_dir_all(dir).ok()?;
                 let path = dir.join(crate::secure::token());
@@ -217,6 +237,27 @@ pub fn parse(body: &[u8], boundary: &str, dir: &Path) -> Option<(Vec<(String, St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_gate_writes_no_file_before_the_token() {
+        let d = dir("gate");
+        let t = crate::secure::token();
+        let file = ("Content-Disposition: form-data; name=\"f\"; filename=\"x.txt\"", b"hi".as_slice());
+        let tok = format!("Content-Disposition: form-data; name=\"_csrf\"");
+        // token first: the file is written
+        let good = body(&[(&tok, t.as_bytes()), file]);
+        let (_, files) = parse_gated(&good, "XyZ", &d, Some(&t)).unwrap();
+        assert_eq!(files.len(), 1);
+        drop(files);
+        // file first, or a wrong token, or none: refused, nothing on disk
+        for b in [body(&[file, (&tok, t.as_bytes())]), body(&[(&tok, b"0000".as_slice()), file]), body(&[file])] {
+            assert!(parse_gated(&b, "XyZ", &d, Some(&t)).is_none());
+        }
+        assert_eq!(fs::read_dir(&d).map(|r| r.count()).unwrap_or(0), 0, "no file left");
+        // fields alone still parse (the token check comes after)
+        assert!(parse_gated(&body(&[(&tok, b"x".as_slice())]), "XyZ", &d, Some(&t)).is_some());
+        let _ = fs::remove_dir_all(&d);
+    }
 
     fn dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("phs-up-{name}-{}", std::process::id()));

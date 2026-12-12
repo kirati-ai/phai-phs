@@ -55,11 +55,17 @@ pub struct Request {
 impl Request {
     /// A request from what phai-http read; `path` is already decoded and checked.
     pub fn new(http: phai_http::Request, path: String, dev: bool) -> Request {
+        Request::new_gated(http, path, dev, None)
+    }
+
+    /// [`Request::new`] for a request that changes something: with `gate` (the visitor's CSRF
+    /// token) a multipart form writes no file unless its `_csrf` field came first and is right.
+    pub(crate) fn new_gated(http: phai_http::Request, path: String, dev: bool, gate: Option<&str>) -> Request {
         let query = http.query_pairs();
         let mut form = http.form();
         let mut uploads = Vec::new();
         if let Some(b) = http.header("content-type").and_then(crate::upload::boundary) {
-            if let Some((fields, files)) = crate::upload::parse(&http.body, &b, &crate::upload::folder()) {
+            if let Some((fields, files)) = crate::upload::parse_gated(&http.body, &b, &crate::upload::folder(), gate) {
                 form = fields;
                 uploads = files;
             }

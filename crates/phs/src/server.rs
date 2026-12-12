@@ -175,6 +175,19 @@ impl<'a> Answer<'a> {
     }
 }
 
+/// The 403 page of a refused change, in Thai and English.
+fn refusal(why: crate::secure::Refusal, set: Vec<(String, String)>) -> Reply {
+    let body = format!(
+        "<!DOCTYPE html><meta charset=\"utf-8\"><title>403</title><h1>403 {}</h1><p>{}</p>",
+        crate::esc::text(why.th()),
+        crate::esc::text(why.en())
+    );
+    let mut r = Reply::html(body);
+    r.status = 403;
+    r.fields.extend(set);
+    r
+}
+
 /// Fields every page carries: safe by default (docs/blueprint.md 6).
 fn page_fields(dev: bool) -> Vec<(String, String)> {
     let mut f = vec![
@@ -694,21 +707,29 @@ fn answer<D: 'static>(shared: &Shared<D>, http: phai_http::Request, wire: &mut d
         return plain(wire, 503, "ฐานข้อมูลยังเปิดไม่ได้ (the database cannot be opened)");
     };
     let changes = matches!(http.method.as_str(), "POST" | "PUT" | "PATCH" | "DELETE");
-    let mut req = Request::new(http, path, cfg.dev);
+    let guarded = changes && !shared.site.routes[i].open;
+    // the head first: a request from another site is refused before its body becomes a form,
+    // so it never writes a file (docs/blueprint.md 6.1, p1)
+    let mut gate = None;
+    if guarded {
+        match crate::secure::check_origin(&http) {
+            Ok(token) => gate = Some(token),
+            Err(why) if why != crate::secure::Refusal::NoToken => {
+                eprintln!("phs: {file} {path}: 403 {}", why.en());
+                return send_reply(wire, refusal(why, Vec::new()), &cfg.root).is_ok();
+            }
+            // no cookie yet: no token can open the gate (a fresh random one stands in), and the
+            // check below refuses with a cookie to use next time
+            Err(_) => gate = Some(crate::secure::token()),
+        }
+    }
+    let mut req = Request::new_gated(http, path, cfg.dev, gate.as_deref());
     req.params = params;
     req.sessions = Some(shared.sessions.clone());
-    if changes && !shared.site.routes[i].open {
+    if guarded {
         if let Err(why) = crate::secure::check_csrf(&req.http, &req.form) {
             eprintln!("phs: {file} {}: 403 {}", req.path(), why.en());
-            let body = format!(
-                "<!DOCTYPE html><meta charset=\"utf-8\"><title>403</title><h1>403 {}</h1><p>{}</p>",
-                crate::esc::text(why.th()),
-                crate::esc::text(why.en())
-            );
-            let mut r = Reply::html(body);
-            r.status = 403;
-            r.fields.extend(req.set.borrow().clone());
-            return send_reply(wire, r, &cfg.root).is_ok();
+            return send_reply(wire, refusal(why, req.set.borrow().clone()), &cfg.root).is_ok();
         }
     }
     let result = catch_unwind(AssertUnwindSafe(|| {

@@ -116,6 +116,23 @@ impl Refusal {
 /// The check before a POST, PUT, PATCH or DELETE runs: the browser's own word first
 /// (`Sec-Fetch-Site`, `Origin`), then the token, against the cookie.
 pub fn check_csrf(http: &phai_http::Request, form: &[(String, String)]) -> Result<(), Refusal> {
+    let cookie = check_origin(http)?;
+    let sent = http
+        .header("x-csrf-token")
+        .map(str::to_string)
+        .or_else(|| form.iter().find(|(k, _)| k == CSRF_FIELD).map(|(_, v)| v.clone()));
+    match sent {
+        None => Err(Refusal::NoToken),
+        Some(t) if same(t.trim(), &cookie) => Ok(()),
+        Some(_) => Err(Refusal::WrongToken),
+    }
+}
+
+/// The part of the check that needs only the request's head: not sent from another site
+/// (`Sec-Fetch-Site`, `Origin` against `Host`), and the visitor's CSRF cookie there. It runs
+/// before the body is read into a form, so a request from elsewhere never writes a file
+/// (docs/blueprint.md 6.1 lesson 1). Gives the cookie's token.
+pub fn check_origin(http: &phai_http::Request) -> Result<String, Refusal> {
     if http.header("sec-fetch-site").is_some_and(|s| s.trim().eq_ignore_ascii_case("cross-site")) {
         return Err(Refusal::CrossSite);
     }
@@ -126,18 +143,7 @@ pub fn check_csrf(http: &phai_http::Request, form: &[(String, String)]) -> Resul
             return Err(Refusal::OtherOrigin);
         }
     }
-    let Some(cookie) = http.cookie(CSRF_COOKIE).filter(|c| is_token(c)) else {
-        return Err(Refusal::NoToken);
-    };
-    let sent = http
-        .header("x-csrf-token")
-        .map(str::to_string)
-        .or_else(|| form.iter().find(|(k, _)| k == CSRF_FIELD).map(|(_, v)| v.clone()));
-    match sent {
-        None => Err(Refusal::NoToken),
-        Some(t) if same(t.trim(), &cookie) => Ok(()),
-        Some(_) => Err(Refusal::WrongToken),
-    }
+    http.cookie(CSRF_COOKIE).filter(|c| is_token(c)).map(|c| c.to_string()).ok_or(Refusal::NoToken)
 }
 
 /// Whether the request reached the site over HTTPS: phs's own TLS later, or the web server in

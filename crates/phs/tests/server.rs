@@ -429,9 +429,18 @@ fn uploads_reach_the_page_and_do_not_pile_up() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(std::fs::read_dir(&folder).map(|r| r.count()).unwrap_or(0), before);
-    // without the token: refused, and its files are gone too
-    let h = [("Content-Type", "multipart/form-data; boundary=B0und")];
-    assert_eq!(phai_http::send(&a, "POST", "/upload", &h, &body).unwrap().status, 403);
+    // refused, and not one file written: no cookie; another site; a token that is wrong
+    let count = || std::fs::read_dir(&folder).map(|r| r.count()).unwrap_or(0);
+    let wrong = format!("phs_csrf={}", phs::secure::token());
+    let tries: [Vec<(&str, &str)>; 3] = [
+        vec![("Content-Type", "multipart/form-data; boundary=B0und")],
+        vec![("Content-Type", "multipart/form-data; boundary=B0und"), ("Cookie", ck.as_str()), ("Sec-Fetch-Site", "cross-site")],
+        vec![("Content-Type", "multipart/form-data; boundary=B0und"), ("Cookie", wrong.as_str())],
+    ];
+    for h in &tries {
+        assert_eq!(phai_http::send(&a, "POST", "/upload", h, &body).unwrap().status, 403);
+        assert_eq!(count(), before, "a refused form wrote a file");
+    }
     let _ = std::fs::remove_dir_all(kept.parent().unwrap());
     s.stop();
 }
