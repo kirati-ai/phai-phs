@@ -147,3 +147,32 @@ PHS อ่าน phai-sql ทุกคำขอ ขณะที่ PHP อ่า
 **ฐานข้อมูลของ PHS = phai-data (คำตัดสินที่ 14, 2026-12-12)** เจ้านาย: "เรื่อง database เรามี phai database studio อยู่แล้ว ใช้ได้เลย connect ได้ทุกอย่าง"
 blueprint ข้อ 3.3 ล1 เขียนใหม่: `phs::db` บน `phai_data::Connection` (MySQL/MariaDB, PostgreSQL, SQL Server, Firebird, MongoDB, Redis, phai-sql, ผ่าน SSH; `execute` รับ params)
 สิ่งที่ต้องเพิ่มในบ้านแม่: ค้างการเชื่อมต่อต่อ thread (วันนี้เปิด-ปิดทุกครั้ง) และเลิกพึ่ง crate นอก (native-tls = OpenSSL บน Linux ทำให้ไฟล์ static ไม่ได้; phai-crypto ยังขาด SHA-1, PBKDF2)
+
+## เริ่มตรงนี้ หลังโควตา 5 ชั่วโมง reset (เจ้านาย 2026-12-12: "จดไว้ใน handoff เริ่มเขียนทีละขั้น หลัง reset")
+
+แผนครบใน docs/blueprint.md แล้ว (3.2 ทุก OS, 3.3 ทุกอย่างที่ PHP มี, 3.4 ครอบครัวก่อน, 3.5 ชื่อ/logo/รุ่น/กฎหมาย, 6.1 ความปลอดภัย)
+ทุก commit อยู่ในเครื่อง ยังไม่ push; `Cargo.lock` มีการแก้ค้างจากก่อนหน้า (ดูก่อน commit)
+
+**ลำดับที่จะเขียนโค้ด ทีละขั้น** แต่ละขั้นต้องมีเทสต์ commit แยก และจด HANDOFF
+1. **ป1 ปิดช่องที่รู้แล้ว:**
+   - ตรวจ Sec-Fetch-Site และ Origin ก่อนอ่าน body ของ multipart
+   - เปิดไฟล์ใน `public/` ผ่าน phai-beneath บน Linux
+   - สิทธิ์ไฟล์ 0600/0700 และห้ามให้ `$PHS_DATA` อยู่ใต้ `public/`
+   - เพิ่ม header CSP, HSTS (เมื่อเป็น HTTPS) และ Permissions-Policy, cookie แบบ `__Host-`
+   - `phs audit` (forbid unsafe, `static`/`thread_local` ใน `.rs` ของเว็บ, SQL ที่ต่อจากสตริง, จุดที่ปิดค่าปลอดภัย)
+2. **ป2 fuzz:** ใช้ phai-fuzz เป็น library กับตัวอ่าน HTTP, FastCGI, multipart, cookie, ฟอร์ม, path, phs-compile, การแกะ `.phsa`, TOML
+   และชุดโจมตีที่รู้จักทำเป็นเทสต์
+3. **ล1ก `phs::db` บน phai-data:** ทดสอบกับ phai-sql server ที่ `127.0.0.1:3307` ห้ามแตะ MySQL ของ DesktopServer
+   **ล1ข** ค้างการเชื่อมต่อต่อ thread ใน phai-data ทำในบ้านแม่ด้วย `git add` ทีละชื่อ และจดใน HANDOFF ของ Studio
+4. **อ1 `phs-os`** แล้ว **อ2 Windows service**
+5. **ย้ายกระดานชุมชนคนรัก Rust** (phai-studio `site/board.php`): บอกเจ้านายหรือ session ของ phai-studio ก่อน
+6. **ขอ keep-alive ใน phai-http** จาก session ของ phai-os แล้ววัดใหม่บน Linux
+
+**รอเจ้านาย:**
+- logo: ภาพจาก Gemini (prompt อยู่ที่ `docs/brand/prompt-gemini.md`; ร่างที่ 3 คือ `docs/brand/phs-pi.svg`)
+- tag `v0.1.0-preview.1`
+- คำโปรย "ภาษาไผ่ เขียนด้วยรัสต์" ในที่ทางการ
+- สลับ PHP ใน DesktopServer เพื่อวัด, เปิด pdo_sqlite, ลง nginx บน Alpine
+- **อัปเดต PHP 8.4.25 ของ DesktopServer (มีช่องโหว่ PHP2Shell)**
+
+**ก่อนเริ่มทุกครั้ง:** รัน `phai-studio.exe check D:\Project.Rust\Phai.phw` (รอบล่าสุดเจอ 9 เรื่อง ไม่มีของ phai-phs) แล้วรัน `cargo test --offline` (รอบล่าสุดผ่าน 79 ตัว)
