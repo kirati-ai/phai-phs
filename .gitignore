@@ -9,4 +9,4 @@ CLAUDE.md
 passwords.txt
 
 # audit reports with ways in: kept on this machine only (the owner, 2026-12-12)
-code_security_audit.md
+code_security_audit*.md

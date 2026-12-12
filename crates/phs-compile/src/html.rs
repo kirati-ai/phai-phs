@@ -60,6 +60,10 @@ pub enum Place {
     /// The value of a URL attribute (`href`, `src`...), with nothing but spaces before it: as text,
     /// and a `javascript:`, `data:` or `vbscript:` URL becomes `#`.
     Url,
+    /// Inside a URL attribute after something was written (`href="/search?q=`, `href="/p/`):
+    /// one part of the address, percent-encoded, so `&`, `=`, `/`, `?` and `#` in a value stay
+    /// in the value and cannot add parameters or change the path (Opus's review, 2026-12-12).
+    UrlPart,
     /// Inside `<script>`, outside any string or comment: as JSON.
     Script,
     /// Somewhere a value may not go: the reason, Thai and English.
@@ -310,6 +314,8 @@ impl Tokenizer {
                     Place::Refused("ไม่รับค่าใน srcdoc (HTML ในHTML)", "no values in srcdoc (HTML inside HTML)")
                 } else if URL_ATTRS.contains(&a) && self.value.trim().is_empty() {
                     Place::Url
+                } else if URL_ATTRS.contains(&a) {
+                    Place::UrlPart
                 } else {
                     Place::Attr
                 }
@@ -741,7 +747,9 @@ mod tests {
         assert_eq!(place_after("<a title='"), Place::Attr);
         assert_eq!(place_after("<a href=\""), Place::Url);
         assert_eq!(place_after("<a href=\"  "), Place::Url);
-        assert_eq!(place_after("<a href=\"/p/"), Place::Attr);
+        assert_eq!(place_after("<a href=\"/p/"), Place::UrlPart);
+        assert_eq!(place_after("<a href=\"/search?q="), Place::UrlPart);
+        assert_eq!(place_after("<form action=\"/x?a=1&amp;b="), Place::UrlPart);
         assert_eq!(place_after("<form action=\""), Place::Url);
         assert_eq!(place_after("<button formaction=\""), Place::Url);
         assert_eq!(place_after("<img SRC=\""), Place::Url);
@@ -805,7 +813,7 @@ mod tests {
         assert_eq!(t.place(), Place::Url);
         t.placed();
         t.feed("", Pos::new(1, 1));
-        assert_eq!(t.place(), Place::Attr);
+        assert_eq!(t.place(), Place::UrlPart, "a second value in the same address is a part of it");
     }
 
     #[test]

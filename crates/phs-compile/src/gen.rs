@@ -242,6 +242,7 @@ fn value(w: &mut W, file: &str, code: &Code, at: At, debug: bool) {
         match at {
             At::Text | At::Attr => "value",
             At::Url => "url",
+            At::UrlPart => "url_part",
             At::Script => "script",
         }
     };

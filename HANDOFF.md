@@ -281,3 +281,18 @@ commit ทีละขั้น ทุกขั้นมีเทสต์ (ร�
 - `.gitattributes`: testdata ไม่ถูกแปลงเป็น CRLF (clone บน Windows ทำเทสต์ ECDH ของ phai-crypto พัง)
 - เมื่อ phai-os ขยับ: `cargo test` ล้มที่ `apps/phs/tests/from_phai_os.rs` พร้อมบอกชื่อ crate แล้วรัน `sh crates/from-phai-os.sh`
 - ยืนยันแล้ว: clone ใหม่ไว้ใน scratchpad โดยไม่มี phai-os ข้างๆ `cargo test --offline --workspace` ผ่านทั้งหมด
+
+## 2026-12-12 (ต่อ): ตามที่ Opus บนเว็บอ่าน docs (phai-phs's session)
+
+เจ้านายเอา docs ให้ Opus บนเว็บอ่าน ตรวจทุกข้อกับไฟล์จริงแล้ว ที่จริงแก้แล้ว:
+- **ค่ากลาง URL** (`href="/search?q=<?= q ?>"`) ได้แค่ HTML escape จึงแทรก parameter ได้ (`a&admin=1`): ใหม่ `Place::UrlPart` / `out.url_part`
+  percent-encode ทุกตัวยกเว้น unreserved ของ RFC 3986 (เทสต์ `a_url_part_cannot_add_parameters`, html และ page) ต้น attribute ยังเป็น `Url` เหมือนเดิม
+- **ตัวเลขความเร็ว** ใน blueprint และ README ติดป้าย "เบื้องต้น" (ตัววัดเก่า เครื่องไม่ว่าง) จนกว่าวัดใหม่
+- **"ไม่มี crate นอก"** เขียนให้ตรง: แกนของ PHS 0 ตัว (Cargo.lock) เว็บที่ใช้ phai-sql ได้ของ phai-sql มา 124 ตัว, phai-data ทยอยถอด (ล1ค)
+- **TLS ในตัว** ยังไม่แนะนำจนกว่าคนนอกตรวจ; **รหัสผ่าน** ล4 ไป argon2id (ร่างแผน เจ้านายแก้ได้)
+- **ตาราง ป1-ป7** แยกช่อง "ผ่านเกณฑ์" ออกจาก "โค้ดมีแล้ว": ผ่านจริงแค่ ป4
+- **ขัดกันเอง:** phs.md "7 แท็ก", `_page.rs` เขียนโดย `phs build` (Studio เรียกตัวเดียวกัน), คำโปรยเก่าใน 5.2, `let` บนสุดของหน้าที่ layout เห็น
+  (phs.md ข้อ 7, start.md; ลองแล้ว: ไม่ตั้ง title ก็ build ไม่ผ่านโดยชี้บรรทัดใน layout), PHP2Shell: ห้ามอ้าง CVE จนกว่าตรวจกับประกาศของ PHP
+ที่ยังเป็นข้อเสนอ (เจ้านายตัดสิน): keep-alive ใน phai-http (ตอนนี้ phai-http อยู่ใน crates/ แล้ว ทำที่นี่ได้แล้วส่งกลับ phai-os) แล้ววัดใหม่;
+`phs dev` แก้แค่ HTML ไม่ต้อง build (อ่านส่วนคงที่จากไฟล์ข้างๆ); v0.1.0 แคบลงเหลือ Linux + keep-alive + วัดใหม่ + กระดานชุมชน
+

@@ -35,6 +35,20 @@ pub fn text(v: &(impl fmt::Display + ?Sized)) -> String {
     String::from_utf8(out).unwrap_or_default()
 }
 
+/// One part of a URL (a path segment, a query value, a fragment), percent-encoded as RFC 3986 2.1
+/// says: everything but the unreserved `A-Z a-z 0-9 - . _ ~` becomes `%XX` of its UTF-8 bytes. The
+/// result is plain ASCII with no `&`, `<`, `"` or `'`, so it is safe in an HTML attribute as it is.
+pub fn url_part(s: &str, out: &mut Vec<u8>) {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    for &b in s.as_bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(b);
+        } else {
+            out.extend_from_slice(&[b'%', HEX[(b >> 4) as usize], HEX[(b & 15) as usize]]);
+        }
+    }
+}
+
 /// Whether a URL may be put in `href`/`src`/`action`: not `javascript:`, `data:` or `vbscript:`,
 /// read the way the WHATWG URL parser reads a scheme (leading C0 controls and spaces dropped,
 /// tabs and line breaks anywhere dropped, case ignored).
@@ -263,6 +277,21 @@ mod tests {
         for ok in ["/p/42", "https://phai.example/ไผ่", "mailto:a@b.c", "tel:+66", "?q=a:b", "a/b:c", "#top", "", "http://x/?u=javascript:1"] {
             assert!(url_allowed(ok), "{ok}");
         }
+    }
+
+    #[test]
+    fn a_url_part_cannot_add_parameters() {
+        let enc = |s: &str| {
+            let mut o = Vec::new();
+            url_part(s, &mut o);
+            String::from_utf8(o).unwrap()
+        };
+        // Opus's review, 2026-12-12: HTML escaping alone let "a&admin=1" become a second parameter
+        assert_eq!(enc("a&admin=1"), "a%26admin%3D1");
+        assert_eq!(enc("../x/?y#z"), "..%2Fx%2F%3Fy%23z");
+        assert_eq!(enc("ไผ่ 1"), "%E0%B9%84%E0%B8%9C%E0%B9%88%201");
+        assert_eq!(enc("\"><script>"), "%22%3E%3Cscript%3E");
+        assert_eq!(enc("Az09-._~"), "Az09-._~");
     }
 
     #[test]

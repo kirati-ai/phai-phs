@@ -129,6 +129,15 @@ impl<'a> Out<'a> {
         self.check()
     }
 
+    /// `<?= ?>` inside a URL attribute after its start (`href="/search?q=<?= q ?>"`): one part of
+    /// the address, percent-encoded (`esc::url_part`), so a value never adds parameters.
+    pub fn url_part(&mut self, v: &(impl fmt::Display + ?Sized)) -> io::Result<()> {
+        self.scratch.clear();
+        let _ = write!(self.scratch, "{v}");
+        esc::url_part(&self.scratch, &mut self.buf);
+        self.check()
+    }
+
     /// `<?= ?>` inside `<script>`: JSON.
     pub fn script(&mut self, v: &(impl ToJson + ?Sized)) -> io::Result<()> {
         self.scratch.clear();

@@ -21,7 +21,7 @@ phs dev
 
 ```html
 <?phs layout "main" ?>
-<?phs let title = "สินค้า"; ?>
+<?phs let title = "สินค้า"; ?>   <!-- let บนสุดของหน้า layout เห็นด้วย: <title><?= title ?></title> ใน layouts/main.phs -->
 <h1><?= p.name ?></h1>
 <p><?= baht(p.price) ?></p>
 <?phs if p.stock > 0 { ?>

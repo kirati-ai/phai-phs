@@ -13,6 +13,7 @@ pub enum At {
     Text,
     Attr,
     Url,
+    UrlPart,
     Script,
 }
 
@@ -216,6 +217,7 @@ fn value_place(code: &Code, html: &mut Tokenizer, pos: Pos) -> Result<At> {
         Place::Text => At::Text,
         Place::Attr => At::Attr,
         Place::Url => At::Url,
+        Place::UrlPart => At::UrlPart,
         Place::Script => At::Script,
         Place::Refused(th, en) => return Err(Error::new(pos, th, en)),
     };
@@ -335,7 +337,7 @@ mod tests {
     #[test]
     fn each_value_knows_its_place() {
         let n = nodes("<a href=\"<?= u ?>\" title=\"<?= t ?>\"><?= x ?></a><script>var a = <?= j ?>;</script><img src=\"/i/<?= id ?>.png\">");
-        assert_eq!(n, vec!["T<a href=\"", "Url:u", "T\" title=\"", "Attr:t", "T\">", "Text:x", "T</a><script", "Nonce", "T>var a = ", "Script:j", "T;</script><img src=\"/i/", "Attr:id", "T.png\">"]);
+        assert_eq!(n, vec!["T<a href=\"", "Url:u", "T\" title=\"", "Attr:t", "T\">", "Text:x", "T</a><script", "Nonce", "T>var a = ", "Script:j", "T;</script><img src=\"/i/", "UrlPart:id", "T.png\">"]);
         assert_eq!(nodes("<p><?debug a ?></p>")[1], "DebugText:a");
     }
 

@@ -64,6 +64,7 @@ Rust is fast and safe, but writing a website in Rust directly is still hard for 
 
 ## 3. Performance results
 
+**Preliminary figures** (one round, an older measuring tool, a busy machine; all to be measured again once keep-alive is in: section 3.3)
 The same page to the byte, the same machine, the same measuring tool: PHS answers **1.5 to 2.2 times** as many requests as Apache + PHP 8.4 + OPcache,
 even though PHS reads the database on every request while PHP reads its data from an array OPcache keeps in memory, which is lighter work.
 
@@ -186,7 +187,7 @@ Mapped to OWASP Top 10 (2021) categories and CWE identifiers, for comparison wit
 
 | Layer | Threat | PHS mechanism | Reference |
 |---|---|---|---|
-| **Language (compile time)** | Cross-site scripting | The compiler analyses where every `<?= ?>` sits and escapes for that context: text, attribute, URL (refusing `javascript:` `data:` `vbscript:`), `<script>` (as JSON). A value placed in `on...=`, `style` or a tag name **fails the build**. Raw HTML only comes from a deliberate `Html::trusted` | A03, CWE-79 |
+| **Language (compile time)** | Cross-site scripting | The compiler analyses where every `<?= ?>` sits and escapes for that context: text, attribute, URL (refusing `javascript:` `data:` `vbscript:`; a value in the middle of an address is percent-encoded, so it cannot add parameters), `<script>` (as JSON). A value placed in `on...=`, `style` or a tag name **fails the build**. Raw HTML only comes from a deliberate `Html::trusted` | A03, CWE-79 |
 | | SQL injection | `.phs` pages cannot reach the database, values are passed as parameters, `phs audit` warns about every SQL built with `format!` | A03, CWE-89 |
 | | Memory errors | Rust prevents buffer overflows, use-after-free and data races at compile time; `unsafe` is forbidden throughout | CWE-119, CWE-416, CWE-362 |
 | **HTTP protocol** | HTTP request smuggling | A strict RFC 9112 reader: refuses Content-Length together with Transfer-Encoding, two Content-Lengths, unknown codings (501), folded headers and CR in headers | CWE-444 |

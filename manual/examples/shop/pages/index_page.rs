@@ -16,7 +16,7 @@ pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
     out.text(" รายการ</h1>\n<ul>\n")?;
      for p in items { 
     out.text("  <li><a href=\"/product/")?;
-    out.value(&( p.id ))?;
+    out.url_part(&( p.id ))?;
     out.text("\">")?;
     out.value(&( p.name ))?;
     out.text("</a> ")?;

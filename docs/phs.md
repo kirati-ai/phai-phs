@@ -29,9 +29,9 @@ mysite/
   src/site.rs                      ฟังก์ชันที่ทุกหน้าเห็น
 ```
 
-Studio เขียน `<หน้า>_page.rs` จาก `.phs` ตอน build (เหมือน `_ui.rs` ของฟอร์ม: ไม่แก้ในโค้ด)
+`phs build` (ตัว compile `phs-compile` ไม่ต้องมี Studio) เขียน `<หน้า>_page.rs` จาก `.phs` ตอน build และ Studio เรียกตัวเดียวกัน (เหมือน `_ui.rs` ของฟอร์ม: ไม่แก้ในโค้ด)
 
-## 2. แท็ก (6 แท็ก)
+## 2. แท็ก (7 แท็ก)
 
 | แท็ก | ทำอะไร |
 |---|---|
@@ -81,7 +81,8 @@ Studio เขียน `<หน้า>_page.rs` จาก `.phs` ตอน build
 |---|---|
 | ข้อความ | `& < > " '` เป็น entity |
 | ค่าของ attribute | เหมือนข้อความ; attribute ไม่มีเครื่องหมายคำพูดไม่ยอม build |
-| `href` `src` `action` `formaction` | เหมือนข้อความ และไม่ยอม `javascript:` `data:` `vbscript:` (ตอบเป็น `#`) |
+| ต้น `href` `src` `action` `formaction` (ทั้งที่อยู่: `href="<?= url ?>"`) | เหมือนข้อความ และไม่ยอม `javascript:` `data:` `vbscript:` (ตอบเป็น `#`) |
+| กลางที่อยู่ (`href="/search?q=<?= q ?>"`, `href="/p/<?= id ?>"`) | percent-encode ทุกตัวยกเว้น `A-Z a-z 0-9 - . _ ~` ค่าจึงเพิ่ม parameter หรือเปลี่ยน path ไม่ได้ (`a&admin=1` เป็น `a%26admin%3D1`); ที่อยู่ที่ประกอบเสร็จแล้วใน `.rs` วางไว้ต้น attribute |
 | `on...="..."` | ไม่ยอม build |
 | ใน `<script>` | เป็น JSON (`<` `>` `&` `'` backtick `$` `/` และ U+2028/2029 เป็น `\uXXXX`) เฉพาะในโค้ด: ในข้อความ, template, comment หรือ regex ของ JavaScript ไม่ยอม build; `<!--` ใน `<script>` ไม่ยอม build |
 | `srcset` `imagesrcset`, `href` ของ `<base>` | ไม่ยอม build |
@@ -118,6 +119,9 @@ pub fn post_buy(req: &Request, db: &Db, f: BuyForm) -> Result<Reply> {
 <html lang="th"><head><title><?= title ?> · ร้านไผ่</title></head>
 <body><nav>...</nav><?slot ?><footer>...</footer></body></html>
 ```
+
+`let` ที่อยู่บนสุดของหน้า (ก่อนเนื้อหาอื่น ไม่อยู่ใน `if` หรือ `for`) layout เห็นด้วย: `<?phs let title = "สินค้า"; ?>` ในหน้า
+คือ `<?= title ?>` ใน `<title>` ของ layout; หน้าที่ไม่ได้ตั้งชื่อที่ layout ใช้ build ไม่ผ่าน: error ชี้บรรทัดใน layout และบอกไฟล์ของหน้า (`layouts/main.phs:6:12 (phs: pages/index_page.rs ...)`)
 
 part รับค่าเป็น struct ของตัวเอง ประกาศใน `parts/card.rs`
 

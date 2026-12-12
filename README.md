@@ -64,6 +64,7 @@ Rust เร็วและปลอดภัย แต่การเขีย�
 
 ## 3. ผลการวัดประสิทธิภาพ
 
+**ตัวเลขเบื้องต้น** (รอบเดียว ตัววัดรุ่นเก่า เครื่องไม่ว่าง จะวัดใหม่ทั้งชุดเมื่อมี keep-alive: ข้อ 3.3)
 หน้าเดียวกันทุกไบต์ เครื่องเดียวกัน ตัววัดเดียวกัน PHS ตอบได้ **1.5 ถึง 2.2 เท่า** ของ Apache + PHP 8.4 + OPcache
 ทั้งที่ PHS อ่านฐานข้อมูลทุกคำขอ ส่วน PHP อ่านข้อมูลจาก array ที่ OPcache เก็บไว้ในหน่วยความจำ ซึ่งงานเบากว่า
 
@@ -186,7 +187,7 @@ pub fn load(req: &Request, db: &Db) -> Result<Page> {
 
 | ชั้น | ภัย | กลไกของภาษาไผ่ | อ้างอิง |
 |---|---|---|---|
-| **ภาษา (ตอน compile)** | Cross-site scripting | ตัว compile วิเคราะห์ตำแหน่งของทุก `<?= ?>` แล้ว escape ตามบริบท: ข้อความ, attribute, URL (ปฏิเสธ `javascript:` `data:` `vbscript:`), `<script>` (เป็น JSON) ค่าที่วางใน `on...=`, `style` หรือชื่อแท็ก **build ไม่ผ่าน** HTML ดิบต้องมาจาก `Html::trusted` ที่เขียนอย่างตั้งใจเท่านั้น | A03, CWE-79 |
+| **ภาษา (ตอน compile)** | Cross-site scripting | ตัว compile วิเคราะห์ตำแหน่งของทุก `<?= ?>` แล้ว escape ตามบริบท: ข้อความ, attribute, URL (ปฏิเสธ `javascript:` `data:` `vbscript:`; ค่ากลางที่อยู่ percent-encode จึงเพิ่ม parameter ไม่ได้), `<script>` (เป็น JSON) ค่าที่วางใน `on...=`, `style` หรือชื่อแท็ก **build ไม่ผ่าน** HTML ดิบต้องมาจาก `Html::trusted` ที่เขียนอย่างตั้งใจเท่านั้น | A03, CWE-79 |
 | | SQL injection | หน้า `.phs` เข้าถึงฐานข้อมูลไม่ได้, ค่าส่งเป็น parameter, `phs audit` เตือนทุก SQL ที่สร้างด้วย `format!` | A03, CWE-89 |
 | | ความผิดพลาดด้านหน่วยความจำ | Rust ป้องกัน buffer overflow, use-after-free และ data race ตั้งแต่ตอน compile, `unsafe` ถูกห้ามทั้งระบบ | CWE-119, CWE-416, CWE-362 |
 | **โปรโตคอล HTTP** | HTTP request smuggling | ตัวอ่านเข้มงวดตาม RFC 9112: ปฏิเสธ Content-Length คู่กับ Transfer-Encoding, Content-Length สองค่า, การเข้ารหัสที่ไม่รู้จัก (501), header พับบรรทัด และ CR ใน header | CWE-444 |
