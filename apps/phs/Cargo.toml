@@ -18,3 +18,7 @@ phs = { path = "../../crates/phs" }
 phai-tar = { path = "../../../phai-os/crates/phai-tar" }
 # Ed25519 and SHA-512 for signed .phsa (sign.rs), written from RFC 8032 and FIPS 180-4
 phai-crypto = { path = "../../../phai-os/crates/phai-crypto" }
+
+[dev-dependencies]
+# the firewall lines are checked by phai-fw's own reader
+phai-fw = { path = "../../../phai-os/crates/phai-fw" }

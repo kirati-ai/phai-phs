@@ -18,6 +18,7 @@ mod conf;
 mod phsa;
 mod serve;
 mod sign;
+mod status;
 
 use phs_compile::site::{self, Built};
 use phs_compile::Pos;
@@ -30,6 +31,8 @@ const USAGE: &str = "ภาษาไผ่ · PHS (Phai Hypertext Server)
   phs dev [DIR] [--listen ADDR]   รัน แก้แล้วเห็นผล / run, rebuilt on every change
   phs bench URL [--conns N] [--seconds S]   วัดคำขอต่อวินาที / requests per second
   phs pack [DIR] [--target T] [--program FILE] [--out FILE] [--sign NAME.key]   เว็บทั้งเว็บเป็นไฟล์ .phsa / the site as one .phsa
+  phs serve status [--config /etc/phs]   ใครถูกปฏิเสธ ใครยิงหนัก ถูกสแกนหาอะไร / refusals, who presses hardest, what is scanned for
+  phs firewall [--config /etc/phs]       บรรทัดสำหรับ /etc/phai/firewall.conf / the lines for phai-fw
   phs key new NAME [DIR]          กุญแจลงนาม .phsa (NAME.key เก็บไว้เอง, NAME.pub ไปไว้ที่ /etc/phs/keys/) / a signing key
   phs verify FILE.phsa [KEYS_DIR] ใครลงนาม / who signed it
   phs serve [--config /etc/phs] [--state /var/lib/phs] [--log /var/log/phs]   รันทุกเว็บของเครื่อง / run every site
@@ -104,6 +107,14 @@ fn main() -> ExitCode {
             }
             None => Err("phs verify FILE.phsa [KEYS_DIR]".into()),
         },
+        "serve" if rest.first().map(String::as_str) == Some("status") => serve::Engine::from_args(rest).and_then(|e| status::status(&e.log)),
+        "firewall" => serve::Engine::from_args(rest).and_then(|e| {
+            let mut files: Vec<PathBuf> = std::fs::read_dir(e.config.join("sites")).map_err(|er| format!("{}: {er}", e.config.join("sites").display()))?.flatten().map(|d| d.path()).filter(|p| p.extension().is_some_and(|x| x == "toml")).collect();
+            files.sort();
+            let sites: Vec<serve::SiteConf> = files.iter().filter_map(|f| serve::site_conf(f, &e.state).map_err(|er| eprintln!("phs: {er}")).ok()).collect();
+            print!("{}", status::firewall_lines(&sites));
+            Ok(())
+        }),
         "serve" => serve::Engine::from_args(rest).and_then(|e| serve::serve(&e, &std::sync::atomic::AtomicBool::new(false))),
         "--help" | "-h" | "help" => {
             print!("{USAGE}");
