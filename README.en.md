@@ -1,0 +1,266 @@
+<p align="center"><img src="docs/brand/logo/phs-logo-2d.svg" width="200" alt="ภาษาไผ่ · PHS"></p>
+
+<h1 align="center">ภาษาไผ่ · PHS</h1>
+
+<p align="center"><a href="README.md">ภาษาไทย</a> · <b>English</b></p>
+
+<p align="center"><b>Rust-fast. Bamboo-light.</b><br>
+2-8 ms median response per page · 18 MB of RAM for the site and its database together · one file on the server<br>
+<i>เร็วแบบ Rust · แข็งแรงและเบาแบบไผ่</i></p>
+
+<p align="center">A server-side language: one file is one page, save and refresh to see it, yet every page is compiled into a program before it goes live.</p>
+
+---
+
+## 1. What PHS is, and what the name means
+
+**PHS stands for Phai Hypertext Server.** Each word names what it does.
+
+| Word | Meaning |
+|---|---|
+| **Phai (ไผ่)** | The Phai family of software. ไผ่ (phai) is bamboo, a Thai plant that is light, strong and quick to grow, the qualities this language aims for. And **Phai is Thai with one letter changed**: software made by Thai people, Thai first, open to the whole world |
+| **Hypertext** | Documents that link to one another, that is HTML, the basic medium of the web. This language exists to make hypertext |
+| **Server** | It runs on the server side: pages are made on the server and finished HTML is sent to the browser |
+
+The same name runs through every layer: pages are `.phs` files, code in a page opens with the tag `<?phs ... ?>`,
+a site packed for the server is a `.phsa` file (PHS archive), and the tool is the command `phs`.
+Its Thai name is **ภาษาไผ่** (phasa phai, "the Phai language"), the web language of the Phai family.
+
+Technically, PHS is an **ahead-of-time compiled server-side template language that is translated into Rust**.
+Developers write pages as HTML with values and conditions in them; the PHS translator turns each page into Rust source
+(source-to-source translation), and the Rust compiler builds a single native program that is both the web server and the site.
+
+## 2. Background and rationale: why bring Rust to the web
+
+### 2.1 Common problems of server-side web development
+
+1. **Runtime interpretation overhead.** Most popular web languages translate or interpret the program while serving each request,
+   so they spend more CPU and memory than the work itself needs, and servers must grow as users grow.
+2. **Errors found in production.** A misspelt variable, a mismatched type or an unchecked empty value is
+   usually found when the first user opens that page, not when the developer writes it.
+3. **Security depends on the developer's memory.** The web's most common vulnerabilities, such as cross-site scripting (XSS),
+   cross-site request forgery (CSRF) and SQL injection, come from forgetting a single step, such as escaping a value before showing it.
+4. **Complex deployment.** The server needs an interpreter, extensions and layers of configuration to look after and update for the life of the system.
+
+### 2.2 The properties of Rust that answer them
+
+- **Compiled to machine code:** no interpretation while running, and no garbage collector pausing the program from time to time.
+- **Memory safety by design:** Rust's ownership system prevents buffer overflows,
+  use-after-free and data races at compile time, the cause of many severe vulnerabilities in server software.
+- **Strong static typing:** a value that may be absent must be declared as `Option` and every case handled,
+  so the compiler checks the whole program before it is used.
+
+### 2.3 The approach of PHS
+
+Rust is fast and safe, but writing a website in Rust directly is still hard for most people. PHS therefore **joins the
+"one file is one page" model web developers know with the Rust compiler**, and lets the language do the steps developers tend to forget:
+
+| What PHS does for you | Result |
+|---|---|
+| Analyses where each value sits in the page at compile time and escapes it for that context (context-aware escaping): text, attribute, URL, `<script>` | XSS does not come from forgetting, and a value placed somewhere dangerous fails the build |
+| Adds and checks a CSRF token in every form sent by POST | A form sent from another site is refused before it reaches the developer's code |
+| Keeps `.phs` pages for display only; reading and writing data lives in the `.rs` file beside each page, with values passed to SQL as parameters | Display is separated from logic (separation of concerns), and SQL injection becomes much less likely |
+| Builds every page, the web server and the Phai database (Phai SQL) into one program | No interpreter on the server; a site goes live as one file that can be signed |
+
+## 3. Performance results
+
+The same page to the byte, the same machine, the same measuring tool: PHS answers **1.5 to 2.2 times** as many requests as Apache + PHP 8.4 + OPcache,
+even though PHS reads the database on every request while PHP reads its data from an array OPcache keeps in memory, which is lighter work.
+
+**Pages served per second** (more is better)
+
+| Page measured | People at once | PHS | Apache + PHP 8.4 | PHS is faster by |
+|---|---:|---:|---:|---:|
+| Shop page `/products` (100 products, 19 KB) | 32 | **2,060** | 994 | **2.1×** |
+| Shop page `/products` | 8 | **1,430** | 909 | **1.6×** |
+| Home page `/` | 32 | **1,883** | 1,203 | **1.6×** |
+| Home page `/` | 8 | **2,019** | 1,246 | **1.6×** |
+
+How to read it: the first row means that with 32 people opening the shop page at the same time, all the time, PHS serves 2,060 pages a second
+and Apache + PHP serves 994, so PHS takes about twice as many people on the same machine.
+
+**What each person feels, and the resources used** (shop page, 32 people at once)
+
+| | PHS | Apache + PHP 8.4 |
+|---|---|---|
+| Usual wait for a page (half of all requests are faster, p50) | **8.1 ms** | 14.8-15.8 ms |
+| Wait at the slowest moments (99% of requests are faster, p99) | **58-70 ms** | 145-187 ms |
+| Failed answers | 0 | 0 |
+| Memory after the run | **18 MB** for the site and its built-in database | 25 + 74 MB (other sites were running too, so not directly comparable) |
+| What goes on the server | **one 4.9 MB file** (pages, shop and phai-sql together) | Apache, PHP, extensions, `.php` files |
+
+Each figure is the mean of 2 runs; every run is in [docs/bench.md](docs/bench.md).
+
+### 3.1 Why it is fast
+
+- **Nothing is translated while serving:** `.phs` becomes Rust and is compiled at build time, so each request runs machine code.
+- **Escaping is decided at compile time:** the compiler knows whether each value is in text, an attribute, a URL or `<script>`, and picks the escaping in advance.
+- **The database is inside the program:** phai-sql needs no trip to another process and no socket in between.
+- **Pages start going out before they are finished:** every 16 KB is sent at once, so a large page does not wait for its end.
+- **One program, nothing else to install:** no interpreter, no modules to load at start.
+
+### 3.2 How it was measured (repeatable)
+
+- **Machine:** DesktopServer, Windows 11, 2026-12-12 · both sides ran on the same machine as the measuring tool
+- **PHS:** the example [ร้านไผ่ (Raan Phai)](examples/raan-phai), built with `phs build --release`, run with every default, reading phai-sql on every request
+- **PHP:** Apache 2.4 + mod_php 8.4 + OPcache as already configured, nothing tuned; the same page written in PHP
+- **Tool:** `phs bench URL --conns N --seconds 8`, each side in turn, 2 rounds, a new connection for every request on both sides
+- **Identical output:** `/products` is 19,049 bytes on both sides
+
+### 3.3 Limits of the measurement
+
+Written here so that readers can judge for themselves.
+
+- **The machine was not idle:** other builds were running during the runs (about 36% CPU in total), so figures vary between rounds.
+- **That version of the tool waited for the server to close the connection before stopping the clock**, whereas a browser stops once the answer is complete, so the side that closes more slowly may have been at some disadvantage.
+  The tool has been fixed (2026-12-12): it stops at the length or the last chunk the answer's head gives, as browsers do; every figure will be measured again with it.
+- **No keep-alive yet:** every request opens a new connection; when PHS has keep-alive, both sides will be measured again.
+- **Not yet measured on Linux,** where PHS will really run.
+
+## 4. Benefits
+
+### 4.1 For developers
+
+- **Errors are found while writing:** the compiler points at the file and line in the `.phs` that is wrong, before any user sees it.
+- **No security steps to remember:** escaping, CSRF, safe cookies and per-user limits are the language's defaults.
+- **Quick to learn:** pages are HTML using only Rust's `if`, `for` and function calls; complex logic lives in `.rs` files that are tested apart from the pages.
+- **A short development loop:** `phs dev` rebuilds and refreshes the browser on every save.
+- **Simple deployment:** `phs pack` makes a single `.phsa` file; the server switches to the new version without dropping users.
+
+### 4.2 For users and organisations
+
+- **Few resources:** a site with its database uses about 18 MB of memory, so old or inexpensive machines serve more users, cutting hardware and energy costs.
+- **Fast answers:** no interpretation while running, and no pauses to collect garbage.
+- **A small attack surface:** no interpreter on the server, no shell to call, and on Linux each site lives inside its own wall (Landlock, seccomp).
+- **Data stays with its owner:** it works without outside services or an internet connection, and installs on any common Linux.
+
+## 5. A look at the language
+
+```html
+<?phs layout "main" ?>
+<h1>สินค้าทั้งหมด <?= thai_digits(products.len()) ?> รายการ</h1>
+<ul>
+<?phs for p in products { ?>
+  <li><a href="<?= p.url() ?>"><?= p.name ?></a> · <?= baht(p.price) ?></li>
+<?phs } ?>
+</ul>
+```
+
+A page (`products.phs`) is paired with its code (`products.rs`), just as a `.phf` form is paired with its `.rs` in สตูดิโอไผ่ · Phai Studio.
+The page shows values; the code fetches data and answers events.
+
+```rust
+pub fn load(req: &Request, db: &Db) -> Result<Page> {
+    Ok(Page { products: db.products(100)? })
+}
+```
+
+## 6. Security
+
+PHS treats security as a property of **the language and its runtime**, not a duty the developer must remember every time.
+This section sets out the threat model, the design principles, the defences at each layer, the evidence from testing, and the limits that remain.
+The plan in detail is in [docs/blueprint.md](docs/blueprint.md) section 6.1; how to report a vulnerability is in [SECURITY.md](SECURITY.md).
+
+### 6.1 Threat model
+
+| Element | Assumption |
+|---|---|
+| **Attacker** | On the internet, needs no account, can send requests of any form and in any number, and **has automated tools and AI as good as the developers'** |
+| **Assets** | The site's data (database, uploaded files, sessions), the server machine, other sites on the same machine, and users' browsers |
+| **Trust boundaries** | (1) network → HTTP/FastCGI readers, (2) user input → the site's pages and code, (3) the site's program → the operating system, (4) `.phsa` files → the server (supply chain) |
+| **Out of scope** | Anyone who already has root on the server, and physical attacks |
+
+### 6.2 Design principles
+
+1. **Secure by default:** every defence is on without configuration; turning one off must be written deliberately, can be searched for, and is reported by `phs audit` every time.
+2. **Defense in depth:** if one layer fails, the next still limits the damage: language → protocol → browser → operating system.
+3. **Least privilege:** each site runs as its own user, never root, and reaches only its own files.
+4. **Fail closed:** an ambiguous request is refused, not interpreted into passing.
+5. **Memory safety throughout:** every PHS crate and every site `phs new` creates declares `#![forbid(unsafe_code)]`.
+6. **Minimal outside dependencies:** no crates from outside; everything builds offline, reducing supply-chain risk.
+7. **No dynamic code execution:** no `eval`, no deserialising data back into objects (unserialize), and no loading libraries at run time.
+
+### 6.3 Defences by layer
+
+Mapped to OWASP Top 10 (2021) categories and CWE identifiers, for comparison with international standards.
+
+| Layer | Threat | PHS mechanism | Reference |
+|---|---|---|---|
+| **Language (compile time)** | Cross-site scripting | The compiler analyses where every `<?= ?>` sits and escapes for that context: text, attribute, URL (refusing `javascript:` `data:` `vbscript:`), `<script>` (as JSON). A value placed in `on...=`, `style` or a tag name **fails the build**. Raw HTML only comes from a deliberate `Html::trusted` | A03, CWE-79 |
+| | SQL injection | `.phs` pages cannot reach the database, values are passed as parameters, `phs audit` warns about every SQL built with `format!` | A03, CWE-89 |
+| | Memory errors | Rust prevents buffer overflows, use-after-free and data races at compile time; `unsafe` is forbidden throughout | CWE-119, CWE-416, CWE-362 |
+| **HTTP protocol** | HTTP request smuggling | A strict RFC 9112 reader: refuses Content-Length together with Transfer-Encoding, two Content-Lengths, unknown codings (501), folded headers and CR in headers | CWE-444 |
+| | Header injection | Header names and values from a page's code are stripped of control characters, and a page cannot set `Content-Length` or `Transfer-Encoding` itself | CWE-113 |
+| | Path traversal | URLs are decoded once; `..`, `\` and control characters are refused; files in `public/` are opened with `openat2(RESOLVE_BENEATH)` on Linux so the kernel guarantees they stay inside the folder; files whose names begin with a dot are never served | A01, CWE-22 |
+| | Open redirect | `Reply::redirect` accepts only addresses within the same site, refusing `//`, `\` and control characters; going to another site needs a deliberate `redirect_away` | A01, CWE-601 |
+| **Browser policy** | Cross-site request forgery | `Sec-Fetch-Site` and `Origin` are checked **before the body is read**, together with a double-submit token the compiler puts in every POST form; uploaded files are not written to disk before the token is valid | A01, CWE-352 |
+| | Clickjacking and injected scripts | `Content-Security-Policy` with a per-request nonce (the compiler adds it to every `<script>`), `frame-ancestors`, `X-Frame-Options`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, and HSTS over HTTPS | A05, CWE-1021 |
+| | Cookie theft | Cookies are `HttpOnly`, `SameSite=Lax`, `Secure` and named `__Host-` over HTTPS; `X-Forwarded-Proto` is trusted only from configured proxies | A05, CWE-1004 |
+| **Authentication** | Session fixation | `req.renew_session()` issues a new session after sign-in | A07, CWE-384 |
+| | Password storage | SHA-512-crypt, a random 16-byte salt, 100,000 rounds | A02, CWE-916 |
+| | Password guessing | Delays by user name and by address: after 3 failures, wait 1, 2, 4 ... seconds, up to 15 minutes. **No account lockout**, so it cannot be used to lock other people out | A07, CWE-307 |
+| **Availability** | Resource exhaustion | Request heads must arrive within 10 seconds, bodies at least 16 KB/s (against slowloris), one address may hold 32 connections at once (beyond that, 503) and 100 requests a second (beyond that, 429), counting tables capped at 100,000 entries, body size limits and 64 MiB per part, a page may run at most 30 seconds, and a page that panics answers 500 for that request only | CWE-400, CWE-770 |
+| **Operating system** | Privilege escalation and spreading after a breach | Each site walls itself in before its first request: **Landlock** (read only its own files and the system's libraries, write only its own data folder), **seccomp** (cannot start other programs) and `NO_NEW_PRIVS`; the data folder is 0700 and its files 0600, and the server will not start if the data folder is under `public/` | A01, CWE-250 |
+| **Supply chain** | Swapping or altering a site's program | `.phsa` files are signed with Ed25519 over the SHA-512 of the whole file; the server copies the file first, then checks and unpacks that copy (against time-of-check/time-of-use); hashes of the source and of the build are recorded for tracing | A08, CWE-494, CWE-367 |
+| **Detection** | Attacks nobody sees | Every refusal is one line in the log (status, reason, address, path, **never the query, form, cookie or token**), at most 20 lines a second; `phs serve status` sums up heavy senders and scanned paths; `phs firewall` writes rules for the system firewall | A09, CWE-778 |
+
+### 6.4 Evidence from testing
+
+- **Fuzzing:** `apps/phs-fuzz` feeds random input to the 8 readers that take data from outside (HTTP, FastCGI, multipart, path, escaping, the compiler, the configuration file, `.phsa`)
+  and checks the properties that must hold (for example, no resulting path contains `..`, and a served file is always inside `public/`). The first round, over **47 million inputs, found no faults**.
+- **Known attacks** are fired at a real server in automated tests: request smuggling, folded headers, 15 forms of path escape from `public/`, a 100 KB path, slowloris and floods from one address.
+- **The operating-system wall** was tested on Alpine Linux (kernel 6.18, Landlock ABI 7): running `/bin/sh`, reading `/etc/shadow`, writing `/etc/passwd`,
+  overwriting its own program, reading another site's files and writing `/tmp` were **all refused**, while the site's normal work all succeeded.
+- **Signing:** `phs serve` tests confirm that unsigned versions, and versions altered by even one byte, do not go live once the machine has keys.
+- **Faults found by testing and fixed:** header names a page could malform, an open redirect through `/\t/evil`, a signature version line that was not checked,
+  and 503 answers lost as connection resets when the queue was full. Each has a permanent test so it cannot return.
+
+### 6.5 Known limits
+
+We publish these so that users can weigh the risk themselves.
+
+- **The operating-system wall is on Linux only;** AppContainer and Job Objects are planned for Windows.
+- **No memory or process limits per site yet (rlimit),** and no limits yet on where a site may connect out to.
+- **A machine with no keys in `/etc/phs/keys/` still accepts unsigned `.phsa` files** (logging a warning each time), and the `phs` program itself is not yet signed.
+- **The first fuzzing round was short** (1 minute per reader); the target before a release is 2 hours per reader.
+- **No third-party audit yet.**
+
+### 6.6 Reporting a vulnerability
+
+Please report privately through **Report a vulnerability** on this repository's Security tab, not in a public issue. Details and our response times are in [SECURITY.md](SECURITY.md).
+Every confirmed vulnerability gets a test that attacks it before it is fixed, then a signed release.
+
+## 7. Getting started
+
+```
+phs new myshop          create a new site
+phs dev                 run it, see changes on save
+phs build --release     build into one program
+phs pack --sign         pack into a signed .phsa
+phs serve               run many sites on a server, switch versions without dropping users
+phs bench URL           measure speed yourself
+```
+
+**The PHS manual (คู่มือภาษาไผ่)**, in Phai Studio's help style and itself a PHS site (in Thai for now): `cd manual && phs dev`, then open http://127.0.0.1:8080 · source in [manual/](manual)
+
+Quick start: [docs/start.md](docs/start.md) · the language specification: [docs/phs.md](docs/phs.md) · example: [examples/raan-phai](examples/raan-phai) (these documents are in Thai)
+
+## 8. Status (2026-12-12)
+
+**Working:**
+- `.phs` translated to Rust with escaping by place
+- A server for both its own HTTP and FastCGI (behind nginx or Apache)
+- Sessions, CSRF, uploads
+- All seven security stages complete
+- Installing on Linux (`packaging/install.sh`)
+
+**Not yet:**
+- keep-alive
+- Streaming uploads to disk part by part
+- `.deb`, `.apk`, `.rpm` packages
+
+The whole plan: [docs/blueprint.md](docs/blueprint.md) · where the work stands: [HANDOFF.md](HANDOFF.md)
+
+---
+
+<p align="center">ภาษาไผ่ · PHS, made with Rust · MIT License (except the two files NOTICE names) · part of <b>Phai</b>: software that runs on our own machines and depends on no one</p>

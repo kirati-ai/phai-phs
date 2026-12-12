@@ -2,6 +2,8 @@
 
 <h1 align="center">ภาษาไผ่ · PHS</h1>
 
+<p align="center"><b>ภาษาไทย</b> · <a href="README.en.md">English</a></p>
+
 <p align="center"><b>เร็วแบบ Rust · แข็งแรงและเบาแบบไผ่</b><br>
 เวลาตอบกลาง 2-8 ms ต่อหน้า · ทั้งเว็บและฐานข้อมูลใช้ RAM 18 MB · ขึ้นเซิร์ฟเวอร์เป็นไฟล์เดียว<br>
 <i>Rust-fast. Bamboo-light.</i></p>
