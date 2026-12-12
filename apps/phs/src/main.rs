@@ -13,6 +13,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode, Stdio};
 use std::time::{Duration, Instant, SystemTime};
 
+mod conf;
+mod phsa;
+mod serve;
+
 use phs_compile::site::{self, Built};
 use phs_compile::Pos;
 
@@ -22,10 +26,20 @@ const USAGE: &str = "ภาษาไผ่ · PHS (Phai Hypertext Server)
   phs check [DIR]                 ตรวจหน้าอย่างเดียว / only check the pages
   phs dev [DIR] [--listen ADDR]   รัน แก้แล้วเห็นผล / run, rebuilt on every change
   phs bench URL [--conns N] [--seconds S]   วัดคำขอต่อวินาที / requests per second
+  phs pack [DIR] [--target T] [--program FILE] [--out FILE]   เว็บทั้งเว็บเป็นไฟล์ .phsa / the site as one .phsa
+  phs serve [--config /etc/phs] [--state /var/lib/phs] [--log /var/log/phs]   รันทุกเว็บของเครื่อง / run every site
 ";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // for phs's own tests of `phs serve`: this program acting as a site with only public/
+    if std::env::var_os("PHS_TEST_SITE").is_some() && args.first().is_some_and(|a| a == "--listen") {
+        fn none(_: usize, _: &mut phs::Request, _: &(), _: &mut phs::Answer) -> phs::Result<()> {
+            Err(phs::not_found())
+        }
+        phs::run(phs::Site { name: "test-site", routes: &[], call: none, open_db: || Ok(()) });
+        return ExitCode::SUCCESS;
+    }
     let Some(cmd) = args.first() else {
         eprint!("{USAGE}");
         return ExitCode::from(2);
@@ -59,6 +73,8 @@ fn main() -> ExitCode {
             Some(url) => bench(url, value("--conns").and_then(|v| v.parse().ok()).unwrap_or(16), value("--seconds").and_then(|v| v.parse().ok()).unwrap_or(10)),
             None => Err("phs bench http://HOST:PORT/PATH [--conns N] [--seconds S]".into()),
         },
+        "pack" => pack(&dir(&["--target", "--program", "--out"]), value("--target"), value("--program"), value("--out")),
+        "serve" => serve::Engine::from_args(rest).and_then(|e| serve::serve(&e, &std::sync::atomic::AtomicBool::new(false))),
         "--help" | "-h" | "help" => {
             print!("{USAGE}");
             Ok(())
@@ -159,6 +175,46 @@ fn build(root: &Path, release: bool) -> Result<Built, String> {
     cargo_build(root, &built, release)?;
     eprintln!("phs: build เสร็จใน {:.2} วินาที / built in {:.2} s", t.elapsed().as_secs_f64(), t.elapsed().as_secs_f64());
     Ok(built)
+}
+
+/// The site as one `.phsa`: built for release (for `--target`, e.g. x86_64-unknown-linux-musl),
+/// or the program given with `--program` as it is.
+fn pack(root: &Path, target: Option<String>, program: Option<String>, out: Option<String>) -> Result<(), String> {
+    let name = package_name(root)?;
+    let target_dir = root.join("target");
+    let (program, triple) = match program {
+        Some(p) => (PathBuf::from(p), target.clone()),
+        None => {
+            let built = generate(root, true)?;
+            let mut cmd = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
+            cmd.args(["build", "--offline", "--release", "--color=never"]).current_dir(root).stdout(Stdio::null()).stderr(Stdio::piped());
+            if let Some(t) = &target {
+                cmd.args(["--target", t]);
+            }
+            let o = cmd.output().map_err(|e| format!("phs: เรียก cargo ไม่ได้ / cannot run cargo: {e}"))?;
+            if !o.status.success() {
+                return Err(map_errors(&String::from_utf8_lossy(&o.stderr), &built));
+            }
+            let windows = target.as_deref().map_or(cfg!(windows), |t| t.contains("windows"));
+            let exe = if windows { format!("{name}.exe") } else { name.clone() };
+            let dir = match &target {
+                Some(t) => target_dir.join(t).join("release"),
+                None => target_dir.join("release"),
+            };
+            (dir.join(exe), target.clone())
+        }
+    };
+    let (arch, os) = match &triple {
+        Some(t) => phsa::arch_os(t),
+        None => (std::env::consts::ARCH.to_string(), std::env::consts::OS.to_string()),
+    };
+    let built = SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let info = phsa::Info { name: name.clone(), arch: arch.clone(), os: os.clone(), built };
+    let out = out.map(PathBuf::from).unwrap_or_else(|| target_dir.join(format!("{name}.phsa")));
+    let size = phsa::pack(root, &program, &info, &out)?;
+    phsa::read_info(&out)?; // read back: what was written opens
+    eprintln!("phs: {} ({:.1} MB, {arch}-{os})", out.display(), size as f64 / 1e6);
+    Ok(())
 }
 
 fn check(root: &Path) -> Result<(), String> {

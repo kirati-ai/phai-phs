@@ -13,3 +13,6 @@ path = "src/main.rs"
 
 [dependencies]
 phs-compile = { path = "../../crates/phs-compile" }
+# phs serve runs a site as phs's own tests do; .phsa is a ustar archive (POSIX, phai-tar)
+phs = { path = "../../crates/phs" }
+phai-tar = { path = "../../../phai-os/crates/phai-tar" }

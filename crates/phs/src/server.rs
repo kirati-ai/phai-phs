@@ -57,6 +57,11 @@ pub struct Config {
     pub session_idle: Duration,
     /// The most sessions kept at once (100,000); past it the one unused the longest goes.
     pub session_max: usize,
+    /// When this file appears, stop taking connections, finish those taken and end
+    /// (`phs serve` starts the new version of a site, then stops the old one this way).
+    pub stop_file: Option<PathBuf>,
+    /// The address is still held (by the version before): try again for this long.
+    pub bind_wait: Duration,
 }
 
 impl Default for Config {
@@ -75,6 +80,8 @@ impl Default for Config {
             fastcgi: false,
             session_idle: Duration::from_secs(2 * 3600),
             session_max: 100_000,
+            stop_file: None,
+            bind_wait: Duration::ZERO,
         }
     }
 }
@@ -97,6 +104,9 @@ impl Config {
         if std::env::var("PHS_FASTCGI").is_ok_and(|v| v == "1") {
             c.fastcgi = true;
         }
+        if let Ok(v) = std::env::var("PHS_STOP_FILE") {
+            c.stop_file = Some(v.into());
+        }
         let mut args = std::env::args().skip(1);
         while let Some(a) = args.next() {
             let mut value = |name: &str| args.next().ok_or(format!("{name} needs a value"));
@@ -107,7 +117,10 @@ impl Config {
                 "--page-limit" => c.page_limit = Duration::from_secs(value("--page-limit")?.parse().map_err(|_| "--page-limit takes seconds")?),
                 "--dev" => c.dev = true,
                 "--fastcgi" => c.fastcgi = true,
-                other => return Err(format!("unknown argument {other} (--listen ADDR --root DIR --threads N --page-limit SECONDS --dev --fastcgi)")),
+                "--stop-file" => c.stop_file = Some(value("--stop-file")?.into()),
+                "--bind-wait" => c.bind_wait = Duration::from_secs(value("--bind-wait")?.parse().map_err(|_| "--bind-wait takes seconds")?),
+                "--session-idle" => c.session_idle = Duration::from_secs(value("--session-idle")?.parse().map_err(|_| "--session-idle takes seconds")?),
+                other => return Err(format!("unknown argument {other} (--listen ADDR --root DIR --threads N --page-limit SECONDS --dev --fastcgi --stop-file FILE --bind-wait SECONDS --session-idle SECONDS)")),
             }
         }
         c.threads = c.threads.max(1);
@@ -314,7 +327,7 @@ struct Shared<D: 'static> {
 
 /// Starts serving `site` and returns at once.
 pub fn serve<D: 'static>(site: Site<D>, cfg: Config) -> io::Result<Server> {
-    let listener = TcpListener::bind(&cfg.listen)?;
+    let listener = bind(&cfg.listen, cfg.bind_wait)?;
     let addr = listener.local_addr()?;
     let (tx, rx) = sync_channel::<TcpStream>(cfg.queue);
     let stop = Arc::new(AtomicBool::new(false));
@@ -365,13 +378,27 @@ pub fn run<D: 'static>(site: Site<D>) {
     };
     let dev = cfg.dev;
     let fastcgi = cfg.fastcgi;
+    let stop_file = cfg.stop_file.clone();
+    let page_limit = cfg.page_limit + Duration::from_secs(1);
     match serve(site, cfg) {
         Ok(s) => {
             let how = if fastcgi { "fastcgi://" } else { "http://" };
             eprintln!("phs: {} at {how}{}/{}", site.name, s.addr, if dev { " (dev)" } else { "" });
-            loop {
-                std::thread::park();
+            let Some(stop_file) = stop_file else {
+                loop {
+                    std::thread::park();
+                }
+            };
+            while !stop_file.exists() {
+                std::thread::sleep(Duration::from_millis(50));
             }
+            s.stop();
+            let t = Instant::now();
+            while (s.busy.load(Ordering::SeqCst) > 0 || s.waiting.load(Ordering::SeqCst) > 0) && t.elapsed() < page_limit {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            eprintln!("phs: {} stopped ({} served)", site.name, s.served.load(Ordering::SeqCst));
+            std::process::exit(0);
         }
         Err(e) => {
             eprintln!("phs: cannot listen: {e}");
@@ -380,12 +407,34 @@ pub fn run<D: 'static>(site: Site<D>) {
     }
 }
 
+/// Binds, trying again while the address is held, for at most `wait`.
+fn bind(addr: &str, wait: Duration) -> io::Result<TcpListener> {
+    let until = Instant::now() + wait;
+    loop {
+        match TcpListener::bind(addr) {
+            Err(e) if e.kind() == io::ErrorKind::AddrInUse && Instant::now() < until => std::thread::sleep(Duration::from_millis(20)),
+            other => return other,
+        }
+    }
+}
+
 fn accept(listener: TcpListener, tx: SyncSender<TcpStream>, stop: Arc<AtomicBool>, fastcgi: bool, waiting: Arc<AtomicUsize>) {
     for conn in listener.incoming() {
-        if stop.load(Ordering::SeqCst) {
+        let stopping = stop.load(Ordering::SeqCst);
+        let Ok(conn) = conn else {
+            if stopping {
+                break;
+            }
+            continue;
+        };
+        if stopping {
+            // a real one taken just as the stop came (or the stop's own wake-up): answer it
+            waiting.fetch_add(1, Ordering::SeqCst);
+            if tx.try_send(conn).is_err() {
+                waiting.fetch_sub(1, Ordering::SeqCst);
+            }
             break;
         }
-        let Ok(conn) = conn else { continue };
         // counted before it is sent, so a thread never takes away more than was counted
         waiting.fetch_add(1, Ordering::SeqCst);
         match tx.try_send(conn) {

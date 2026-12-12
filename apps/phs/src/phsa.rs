@@ -1,0 +1,323 @@
+//! `site.phsa`: a whole site in one file, to copy to the machine that runs it (docs/blueprint.md
+//! 3.1). A ustar archive (POSIX, phai-tar), so any `tar tf` can look inside:
+//!
+//! - `phsa.toml`: `format = 1`, `name`, `arch` and `os` it runs on, `built` (seconds since 1970)
+//! - `site`: the site's program (`site.exe` when unpacked on Windows)
+//! - `public/...`: the site's files as they are
+//!
+//! Unpacking refuses whatever could land outside its folder (`..`, a leading `/`, `\`, links) and
+//! writes into a new folder that is renamed into place only when whole: a machine that stops
+//! half way leaves no half site.
+
+use std::fs;
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+
+use crate::conf::{quote, Conf};
+
+pub const FORMAT: i64 = 1;
+
+/// What `phsa.toml` says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Info {
+    pub name: String,
+    pub arch: String,
+    pub os: String,
+    pub built: i64,
+}
+
+impl Info {
+    /// Whether this machine can run it.
+    pub fn runs_here(&self) -> Result<(), String> {
+        if self.arch != std::env::consts::ARCH || self.os != std::env::consts::OS {
+            return Err(format!(
+                "{} ทำไว้สำหรับ {}-{} แต่เครื่องนี้เป็น {}-{}: build ใหม่ด้วย phs pack --target / built for {}-{}, this machine is {}-{}",
+                self.name,
+                self.arch,
+                self.os,
+                std::env::consts::ARCH,
+                std::env::consts::OS,
+                self.arch,
+                self.os,
+                std::env::consts::ARCH,
+                std::env::consts::OS
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// `x86_64-unknown-linux-musl` → (`x86_64`, `linux`).
+pub fn arch_os(target: &str) -> (String, String) {
+    let parts: Vec<&str> = target.split('-').collect();
+    let arch = parts.first().copied().unwrap_or("").to_string();
+    let os = ["linux", "windows", "macos", "freebsd", "netbsd", "openbsd"]
+        .into_iter()
+        .find(|o| parts.contains(o) || (*o == "macos" && parts.contains(&"darwin")))
+        .unwrap_or("")
+        .to_string();
+    (arch, os)
+}
+
+fn file_header(path: &str, size: u64, mode: u32) -> phai_tar::Header {
+    let mut h = phai_tar::Header::new(path.as_bytes().to_vec(), phai_tar::Kind::File);
+    h.size = size;
+    h.mode = mode;
+    h.mtime = now();
+    h
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Writes `out` from the site's program and its `public/`.
+pub fn pack(root: &Path, program: &Path, info: &Info, out: &Path) -> Result<u64, String> {
+    let tmp = out.with_extension("phsa.part");
+    let made = (|| -> io::Result<()> {
+        let f = io::BufWriter::new(fs::File::create(&tmp)?);
+        let mut w = phai_tar::Writer::new(f);
+        let toml = format!(
+            "# ภาษาไผ่ · PHS site archive\nformat = {FORMAT}\nname = {}\narch = {}\nos = {}\nbuilt = {}\n",
+            quote(&info.name),
+            quote(&info.arch),
+            quote(&info.os),
+            info.built
+        );
+        w.member(&file_header("phsa.toml", toml.len() as u64, 0o644), toml.as_bytes())?;
+        let bin = fs::read(program)?;
+        w.member(&file_header("site", bin.len() as u64, 0o755), &bin)?;
+        let public = root.join("public");
+        if public.is_dir() {
+            let mut files = Vec::new();
+            walk(&public, &mut files)?;
+            files.sort();
+            for f in files {
+                let rel = f.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+                let data = fs::read(&f)?;
+                w.member(&file_header(&rel, data.len() as u64, 0o644), &data).map_err(|e| io::Error::new(e.kind(), format!("{rel}: {e}")))?;
+            }
+        }
+        let mut f = w.finish()?;
+        f.flush()?;
+        f.into_inner().map_err(|e| e.into_error())?.sync_all()
+    })();
+    if let Err(e) = made {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("{}: {e}", out.display()));
+    }
+    fs::rename(&tmp, out).map_err(|e| format!("{}: {e}", out.display()))?;
+    Ok(fs::metadata(out).map(|m| m.len()).unwrap_or(0))
+}
+
+fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
+    for e in fs::read_dir(dir)? {
+        let e = e?;
+        let t = e.file_type()?;
+        if t.is_dir() {
+            walk(&e.path(), out)?;
+        } else if t.is_file() {
+            out.push(e.path());
+        }
+        // links are left out: what they point to may be anywhere
+    }
+    Ok(())
+}
+
+/// A member's name as a path under the folder, or why it may not be one.
+fn safe_name(raw: &[u8]) -> Result<PathBuf, String> {
+    let name = std::str::from_utf8(raw).map_err(|_| "a name that is not UTF-8".to_string())?;
+    let bad = name.is_empty()
+        || name.starts_with('/')
+        || name.contains('\\')
+        || name.contains('\0')
+        || name.contains(':')
+        || name.split('/').any(|p| p.is_empty() || p == "." || p == "..");
+    if bad {
+        return Err(format!("{name:?} อาจไปอยู่นอกโฟลเดอร์ / may land outside the folder"));
+    }
+    Ok(name.split('/').collect())
+}
+
+/// Reads only `phsa.toml`.
+pub fn read_info(phsa: &Path) -> Result<Info, String> {
+    let f = fs::File::open(phsa).map_err(|e| format!("{}: {e}", phsa.display()))?;
+    let mut r = phai_tar::Reader::new(io::BufReader::new(f));
+    let h = r.next_header().map_err(|e| format!("{}: {e}", phsa.display()))?.ok_or("ไฟล์ว่าง / an empty archive")?;
+    if h.path != b"phsa.toml" || h.size > 64 * 1024 {
+        return Err(format!("{}: ไม่ใช่ .phsa (ไม่มี phsa.toml ก่อน) / not a .phsa", phsa.display()));
+    }
+    let mut text = String::new();
+    r.read_to_string(&mut text).map_err(|e| e.to_string())?;
+    info_of(&text, &phsa.display().to_string())
+}
+
+fn info_of(text: &str, file: &str) -> Result<Info, String> {
+    let c = Conf::parse(text, file)?;
+    let format = c.int("format")?.unwrap_or(0);
+    if format < 1 || format > FORMAT {
+        return Err(format!("{file}: .phsa รุ่น {format} ใหม่กว่า phs นี้ (รู้จักถึงรุ่น {FORMAT}): อัปเดต phs / format {format} is newer than this phs"));
+    }
+    let need = |k: &str| c.str(k).and_then(|v| v.ok_or(format!("{file}: ไม่มี {k} / no {k}")));
+    Ok(Info { name: need("name")?, arch: need("arch")?, os: need("os")?, built: c.int("built")?.unwrap_or(0) })
+}
+
+/// Unpacks into `dest` (which must not exist), through a folder beside it.
+pub fn unpack(phsa: &Path, dest: &Path) -> Result<Info, String> {
+    let tmp = dest.with_extension("part");
+    let _ = fs::remove_dir_all(&tmp);
+    let done = unpack_into(phsa, &tmp);
+    match done {
+        Ok(info) => {
+            fs::rename(&tmp, dest).map_err(|e| format!("{}: {e}", dest.display()))?;
+            Ok(info)
+        }
+        Err(e) => {
+            let _ = fs::remove_dir_all(&tmp);
+            Err(e)
+        }
+    }
+}
+
+/// The site's program in an unpacked folder.
+pub fn program(dir: &Path) -> PathBuf {
+    dir.join(if cfg!(windows) { "site.exe" } else { "site" })
+}
+
+fn unpack_into(phsa: &Path, dir: &Path) -> Result<Info, String> {
+    let at = |e: &dyn std::fmt::Display| format!("{}: {e}", phsa.display());
+    fs::create_dir_all(dir).map_err(|e| at(&e))?;
+    let f = fs::File::open(phsa).map_err(|e| at(&e))?;
+    let mut r = phai_tar::Reader::new(io::BufReader::new(f));
+    let mut info = None;
+    let mut has_site = false;
+    let mut total = 0u64;
+    while let Some(h) = r.next_header().map_err(|e| at(&e))? {
+        let rel = safe_name(&h.path).map_err(|e| at(&e))?;
+        match h.kind {
+            phai_tar::Kind::Directory => {
+                fs::create_dir_all(dir.join(&rel)).map_err(|e| at(&e))?;
+                continue;
+            }
+            phai_tar::Kind::File => {}
+            _ => return Err(at(&format!("{} ไม่ใช่ไฟล์ธรรมดา (link) / not a plain file", rel.display()))),
+        }
+        total += h.size;
+        if total > 4 << 30 {
+            return Err(at(&"ใหญ่เกิน 4 GiB / over 4 GiB"));
+        }
+        let first = rel.components().next().map(|c| c.as_os_str().to_string_lossy().into_owned()).unwrap_or_default();
+        let target = match (first.as_str(), rel.components().count()) {
+            ("phsa.toml", 1) => {
+                let mut text = String::new();
+                (&mut r).take(64 * 1024).read_to_string(&mut text).map_err(|e| at(&e))?;
+                info = Some(info_of(&text, &phsa.display().to_string())?);
+                continue;
+            }
+            ("site", 1) => {
+                has_site = true;
+                program(dir)
+            }
+            ("public", n) if n > 1 => dir.join(&rel),
+            _ => return Err(at(&format!("{} ไม่ใช่ส่วนของ .phsa / not part of a .phsa", rel.display()))),
+        };
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent).map_err(|e| at(&e))?;
+        }
+        let mut out = fs::File::create(&target).map_err(|e| at(&e))?;
+        io::copy(&mut r, &mut out).map_err(|e| at(&e))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = if first == "site" { 0o755 } else { 0o644 };
+            fs::set_permissions(&target, fs::Permissions::from_mode(mode)).map_err(|e| at(&e))?;
+        }
+    }
+    let info = info.ok_or_else(|| at(&"ไม่มี phsa.toml / no phsa.toml"))?;
+    if !has_site {
+        return Err(at(&"ไม่มีโปรแกรมของเว็บ (site) / no site program"));
+    }
+    Ok(info)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("phs-phsa-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn packs_and_unpacks_whole() {
+        let d = scratch("whole");
+        let site = d.join("site");
+        fs::create_dir_all(site.join("public/รูป")).unwrap();
+        fs::write(site.join("public/site.css"), "body{}").unwrap();
+        fs::write(site.join("public/รูป/ไผ่.svg"), "<svg/>").unwrap();
+        fs::write(d.join("prog"), b"\x7fELF...").unwrap();
+        let info = Info { name: "ร้านไผ่".into(), arch: std::env::consts::ARCH.into(), os: std::env::consts::OS.into(), built: 1 };
+        let out = d.join("shop.phsa");
+        pack(&site, &d.join("prog"), &info, &out).unwrap();
+        assert_eq!(read_info(&out).unwrap(), info);
+        let to = d.join("run/1");
+        fs::create_dir_all(d.join("run")).unwrap();
+        assert_eq!(unpack(&out, &to).unwrap(), info);
+        assert_eq!(fs::read(program(&to)).unwrap(), b"\x7fELF...");
+        assert_eq!(fs::read_to_string(to.join("public/รูป/ไผ่.svg")).unwrap(), "<svg/>");
+        assert!(info.runs_here().is_ok());
+        let other = Info { arch: "riscv64".into(), ..info };
+        assert!(other.runs_here().unwrap_err().contains("riscv64"));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    fn raw_archive(members: &[(&str, phai_tar::Kind, &[u8])]) -> Vec<u8> {
+        let mut w = phai_tar::Writer::new(Vec::new());
+        for (name, kind, data) in members {
+            let mut h = phai_tar::Header::new(name.as_bytes().to_vec(), *kind);
+            h.size = data.len() as u64;
+            if *kind == phai_tar::Kind::Symlink {
+                h.size = 0;
+                h.link = b"/etc/passwd".to_vec();
+            }
+            w.member(&h, if *kind == phai_tar::Kind::Symlink { &[] } else { data }).unwrap();
+        }
+        w.finish().unwrap()
+    }
+
+    #[test]
+    fn refuses_what_could_land_elsewhere() {
+        let d = scratch("bad");
+        let toml = format!("format = 1\nname = \"x\"\narch = \"{}\"\nos = \"{}\"\n", std::env::consts::ARCH, std::env::consts::OS);
+        let ok: (&str, phai_tar::Kind, &[u8]) = ("phsa.toml", phai_tar::Kind::File, toml.as_bytes());
+        let site: (&str, phai_tar::Kind, &[u8]) = ("site", phai_tar::Kind::File, b"x");
+        let cases: Vec<Vec<(&str, phai_tar::Kind, &[u8])>> = vec![
+            vec![ok, site, ("public/../../evil", phai_tar::Kind::File, b"x")],
+            vec![ok, site, ("/etc/evil", phai_tar::Kind::File, b"x")],
+            vec![ok, site, ("public\\..\\evil", phai_tar::Kind::File, b"x")],
+            vec![ok, site, ("public/link", phai_tar::Kind::Symlink, b"")],
+            vec![ok, site, ("other/file", phai_tar::Kind::File, b"x")],
+            vec![ok, site, ("public/C:x", phai_tar::Kind::File, b"x")],
+            vec![ok],
+            vec![site],
+            vec![("phsa.toml", phai_tar::Kind::File, b"format = 9\nname = \"x\"\narch = \"a\"\nos = \"b\"\n"), site],
+        ];
+        for (i, members) in cases.iter().enumerate() {
+            let f = d.join(format!("{i}.phsa"));
+            fs::write(&f, raw_archive(members)).unwrap();
+            let to = d.join(format!("out{i}"));
+            assert!(unpack(&f, &to).is_err(), "case {i}");
+            assert!(!to.exists() && !to.with_extension("part").exists(), "case {i}: nothing left");
+        }
+        assert!(!d.parent().unwrap().join("evil").exists());
+        // cut short
+        let good = raw_archive(&[ok, site]);
+        let f = d.join("cut.phsa");
+        fs::write(&f, &good[..good.len() - 700]).unwrap();
+        assert!(unpack(&f, &d.join("cut")).is_err() && !d.join("cut").exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+}

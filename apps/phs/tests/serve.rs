@@ -1,0 +1,144 @@
+//! `phs serve` for real: a site packed, started, killed and brought back, a new version swapped in
+//! while it is being asked, a broken version refused, the settings removed.
+
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+const PHS: &str = env!("CARGO_BIN_EXE_phs");
+
+fn get(addr: &str, path: &str) -> Option<String> {
+    use std::io::{Read, Write};
+    let mut s = std::net::TcpStream::connect(addr).ok()?;
+    s.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
+    s.write_all(format!("GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").as_bytes()).ok()?;
+    let mut b = Vec::new();
+    s.read_to_end(&mut b).ok()?;
+    let t = String::from_utf8_lossy(&b).into_owned();
+    if !t.starts_with("HTTP/1.1 200") {
+        return None;
+    }
+    t.split("\r\n\r\n").nth(1).map(str::to_string)
+}
+
+fn until(what: &str, secs: u64, mut f: impl FnMut() -> bool) {
+    let t = Instant::now();
+    while !f() {
+        assert!(t.elapsed() < Duration::from_secs(secs), "never: {what}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn pack(site: &Path, version: &str, out: &Path) {
+    std::fs::write(site.join("public/version.txt"), version).unwrap();
+    let tmp = out.with_extension("new");
+    let st = Command::new(PHS).args(["pack"]).arg(site).args(["--program", PHS, "--out"]).arg(&tmp).status().unwrap();
+    assert!(st.success());
+    // copied in as one: a rename
+    std::fs::rename(&tmp, out).unwrap();
+}
+
+struct Kill(Child);
+impl Drop for Kill {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn free_port() -> String {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    l.local_addr().unwrap().to_string()
+}
+
+#[test]
+fn serve_keeps_a_site_running_through_crashes_and_new_versions() {
+    let root: PathBuf = std::env::temp_dir().join(format!("phs-serve-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let (conf, state, log, site) = (root.join("etc"), root.join("lib"), root.join("log"), root.join("src"));
+    for d in [conf.join("sites"), state.join("sites"), site.join("public")] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    std::fs::write(site.join("Cargo.toml"), "[package]\nname = \"t\"\n").unwrap();
+    let phsa = state.join("sites/t.phsa");
+    pack(&site, "1", &phsa);
+    let addr = free_port();
+    std::fs::write(conf.join("sites/t.toml"), format!("listen = \"{addr}\"\nthreads = 2\n")).unwrap();
+
+    let engine = Kill(
+        Command::new(PHS)
+            .arg("serve")
+            .arg("--config")
+            .arg(&conf)
+            .arg("--state")
+            .arg(&state)
+            .arg("--log")
+            .arg(&log)
+            .env("PHS_TEST_SITE", "1")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    until("version 1 served", 30, || get(&addr, "/version.txt").as_deref() == Some("1"));
+
+    // the site dies: it is started again
+    let run = std::fs::read_dir(state.join("run/t")).unwrap().flatten().find(|e| e.path().is_dir() && !e.path().to_string_lossy().ends_with(".part")).unwrap().path();
+    let exe = run.join(if cfg!(windows) { "site.exe" } else { "site" });
+    if cfg!(windows) {
+        Command::new("taskkill").args(["/F", "/IM", "site.exe"]).stdout(Stdio::null()).status().unwrap();
+    } else {
+        Command::new("pkill").arg("-f").arg(exe.to_str().unwrap()).status().unwrap();
+    }
+    until("down", 10, || get(&addr, "/version.txt").is_none());
+    until("back after a crash", 30, || get(&addr, "/version.txt").as_deref() == Some("1"));
+
+    // a new version while being asked all the time
+    let stop = Arc::new(AtomicBool::new(false));
+    let (ok, failed) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
+    let askers: Vec<_> = (0..4)
+        .map(|_| {
+            let (stop, ok, failed, addr) = (stop.clone(), ok.clone(), failed.clone(), addr.clone());
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::SeqCst) {
+                    match get(&addr, "/version.txt") {
+                        Some(_) => ok.fetch_add(1, Ordering::SeqCst),
+                        None => failed.fetch_add(1, Ordering::SeqCst),
+                    };
+                }
+            })
+        })
+        .collect();
+    std::thread::sleep(Duration::from_millis(500));
+    let t = Instant::now();
+    pack(&site, "2", &phsa);
+    until("version 2 served", 60, || get(&addr, "/version.txt").as_deref() == Some("2"));
+    let took = t.elapsed();
+    std::thread::sleep(Duration::from_millis(500));
+    stop.store(true, Ordering::SeqCst);
+    for a in askers {
+        a.join().unwrap();
+    }
+    let (ok, failed) = (ok.load(Ordering::SeqCst), failed.load(Ordering::SeqCst));
+    eprintln!("swap: {took:?}, {ok} answered, {failed} not answered while swapping");
+    assert!(ok > 50);
+
+    // a broken version: refused, version 2 goes on
+    std::fs::write(&phsa, b"not an archive").unwrap();
+    std::thread::sleep(Duration::from_secs(4));
+    assert_eq!(get(&addr, "/version.txt").as_deref(), Some("2"));
+    let text = std::fs::read_to_string(log.join("t.log")).unwrap();
+    assert!(text.contains("phsa"), "{text}");
+
+    // only one version's folder left
+    until("old folders gone", 30, || std::fs::read_dir(state.join("run/t")).unwrap().flatten().filter(|e| e.path().is_dir()).count() == 1);
+
+    // settings removed: the site stops
+    std::fs::remove_file(conf.join("sites/t.toml")).unwrap();
+    until("stopped", 40, || get(&addr, "/version.txt").is_none());
+    drop(engine);
+    eprintln!("swap: {took:?}, {ok} answered, {failed} not answered while swapping");
+    let _ = std::fs::remove_dir_all(&root);
+}
