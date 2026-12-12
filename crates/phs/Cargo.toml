@@ -9,14 +9,14 @@ description = "ภาษาไผ่ · PHS: what a site's pages run on - escapi
 
 [dependencies]
 # Phai's own HTTP/1.1 (RFC 9110/9112), phai-os's crate (docs/blueprint.md ร-ค)
-phai-http = { path = "../../../phai-os/crates/phai-http" }
+phai-http = { path = "../../crates/phai-http" }
 # SHA-256 for tokens on Windows, SHA-512-crypt for passwords: written from their specifications
-phai-crypto = { path = "../../../phai-os/crates/phai-crypto" }
+phai-crypto = { path = "../../crates/phai-crypto" }
 # random bytes from the kernel (getrandom(2), RtlGenRandom), never a weaker stand-in: phai-os's crate
-phai-sys = { path = "../../../phai-os/crates/phai-sys" }
+phai-sys = { path = "../../crates/phai-sys" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # public files opened beneath public/ with openat2 (RESOLVE_BENEATH, no links), phai-os's crate
-phai-beneath = { path = "../../../phai-os/crates/phai-beneath" }
+phai-beneath = { path = "../../crates/phai-beneath" }
 # the wall around a site's process: Landlock, seccomp, NO_NEW_PRIVS (p3)
-phai-box = { path = "../../../phai-os/crates/phai-box" }
+phai-box = { path = "../../crates/phai-box" }

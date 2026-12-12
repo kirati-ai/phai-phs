@@ -1,4 +1,6 @@
 /target
+# the fuzzer is a workspace of its own
+/apps/phs-fuzz/target
 # Agents' worktrees and local tool settings
 /.claude/
 # Kept on this computer only

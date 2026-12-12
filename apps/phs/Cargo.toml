@@ -15,10 +15,10 @@ path = "src/main.rs"
 phs-compile = { path = "../../crates/phs-compile" }
 # phs serve runs a site as phs's own tests do; .phsa is a ustar archive (POSIX, phai-tar)
 phs = { path = "../../crates/phs" }
-phai-tar = { path = "../../../phai-os/crates/phai-tar" }
+phai-tar = { path = "../../crates/phai-tar" }
 # Ed25519 and SHA-512 for signed .phsa (sign.rs), written from RFC 8032 and FIPS 180-4
-phai-crypto = { path = "../../../phai-os/crates/phai-crypto" }
+phai-crypto = { path = "../../crates/phai-crypto" }
 
 [dev-dependencies]
 # the firewall lines are checked by phai-fw's own reader
-phai-fw = { path = "../../../phai-os/crates/phai-fw" }
+phai-fw = { path = "../../crates/phai-fw" }
