@@ -9,8 +9,9 @@ use std::path::Path;
 use std::process::Command;
 
 const CRATES: [&str; 7] = ["phai-http", "phai-crypto", "phai-sys", "phai-beneath", "phai-box", "phai-tar", "phai-fw"];
-/// The one file changed on purpose (crates/FROM-PHAI-OS.md).
-const CHANGED_HERE: &str = "crates/phai-fw/src/tests.rs";
+/// The files changed here on purpose (crates/FROM-PHAI-OS.md): phai-fw's test of phai-os's CD file,
+/// and phai-http's keep-alive until phai-os takes it (then take it off this list).
+const CHANGED_HERE: [&str; 2] = ["crates/phai-fw/src/tests.rs", "crates/phai-http/src/lib.rs"];
 
 /// path -> blob id of every committed file under `crates/<c>` at HEAD.
 fn blobs(repo: &Path, c: &str) -> Option<BTreeMap<String, String>> {
@@ -43,7 +44,7 @@ fn the_copies_are_phai_os_s_latest() {
             eprintln!("{c}: git could not list it here or in phai-os: not compared");
             continue;
         };
-        let differ = |p: &&String| p.as_str() != CHANGED_HERE && theirs.get(*p) != ours.get(*p);
+        let differ = |p: &&String| !CHANGED_HERE.contains(&p.as_str()) && theirs.get(*p) != ours.get(*p);
         let changed: std::collections::BTreeSet<&String> = theirs.keys().chain(ours.keys()).filter(differ).collect();
         if !changed.is_empty() {
             behind.push(format!("{c} ({})", changed.iter().take(3).map(|s| s.as_str()).collect::<Vec<_>>().join(", ")));

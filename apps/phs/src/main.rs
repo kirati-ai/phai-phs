@@ -29,7 +29,7 @@ const USAGE: &str = "ภาษาไผ่ · PHS (Phai Hypertext Server)
   phs check [DIR]                 ตรวจหน้าอย่างเดียว / only check the pages
   phs audit [DIR]                 ตรวจความปลอดภัยของโค้ดเว็บ / check the site's code for what is unsafe
   phs dev [DIR] [--listen ADDR]   รัน แก้แล้วเห็นผล / run, rebuilt on every change
-  phs bench URL [--conns N] [--seconds S]   วัดคำขอต่อวินาที / requests per second
+  phs bench URL [--conns N] [--seconds S] [--keep]   วัดคำขอต่อวินาที (--keep: ถือการเชื่อมต่อไว้แบบเบราว์เซอร์) / requests per second (--keep: connections kept, as a browser does)
   phs export [DIR] [--out OUT]    ทุกหน้าเป็นไฟล์ .html เปิดได้โดยไม่ต้องมีเซิร์ฟเวอร์ / every page as plain .html files
   phs pack [DIR] [--target T] [--program FILE] [--out FILE] [--sign NAME.key]   เว็บทั้งเว็บเป็นไฟล์ .phsa / the site as one .phsa
   phs serve stop [--config /etc/phs]     ให้ทุกเว็บตอบที่ค้างให้จบแล้วหยุด / every site finishes its answers, then stops
@@ -81,8 +81,8 @@ fn main() -> ExitCode {
         "audit" => audit_cmd(&dir(&[])),
         "dev" => dev(&dir(&["--listen"]), &value("--listen").unwrap_or_else(|| "127.0.0.1:8080".into())),
         "bench" => match rest.first() {
-            Some(url) => bench(url, value("--conns").and_then(|v| v.parse().ok()).unwrap_or(16), value("--seconds").and_then(|v| v.parse().ok()).unwrap_or(10)),
-            None => Err("phs bench http://HOST:PORT/PATH [--conns N] [--seconds S]".into()),
+            Some(url) => bench(url, value("--conns").and_then(|v| v.parse().ok()).unwrap_or(16), value("--seconds").and_then(|v| v.parse().ok()).unwrap_or(10), rest.iter().any(|a| a == "--keep")),
+            None => Err("phs bench http://HOST:PORT/PATH [--conns N] [--seconds S] [--keep]".into()),
         },
         "export" => export(&dir(&["--out"]), value("--out").map(PathBuf::from)),
         "pack" => pack(&dir(&["--target", "--program", "--out", "--sign"]), value("--target"), value("--program"), value("--out"), value("--sign")),
@@ -441,14 +441,18 @@ fn read_answer(s: &mut impl std::io::Read, buf: &mut Vec<u8>) -> std::io::Result
     }
 }
 
-fn bench(url: &str, conns: usize, seconds: u64) -> Result<(), String> {
+/// `--keep`: each of the `conns` holds its connection for the next request, as a browser does
+/// (HTTP/1.1 keep-alive); one the server closes (it said `Connection: close`, or it let a quiet one
+/// go) is opened again, and a request that found its kept connection already closed is asked once
+/// more on a new one, as browsers do for a GET. Without it every request opens its own connection.
+fn bench(url: &str, conns: usize, seconds: u64, keep: bool) -> Result<(), String> {
     use std::io::Write;
     let rest = url.strip_prefix("http://").ok_or("phs bench: http:// only")?;
     let (host, path) = match rest.find('/') {
         Some(i) => (&rest[..i], &rest[i..]),
         None => (rest, "/"),
     };
-    let request = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+    let request = if keep { format!("GET {path} HTTP/1.1\r\nHost: {host}\r\n\r\n") } else { format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n") };
     let end = Instant::now() + Duration::from_secs(seconds);
     let workers: Vec<_> = (0..conns.max(1))
         .map(|_| {
@@ -458,22 +462,43 @@ fn bench(url: &str, conns: usize, seconds: u64) -> Result<(), String> {
                 let mut times = Vec::new();
                 let (mut errors, mut bytes) = (0u64, 0u64);
                 let mut buf = Vec::with_capacity(64 * 1024);
+                let mut held: Option<std::net::TcpStream> = None;
                 while Instant::now() < end {
                     let t = Instant::now();
-                    let ok = (|| -> std::io::Result<bool> {
-                        let mut s = std::net::TcpStream::connect(&host)?;
-                        s.set_read_timeout(Some(Duration::from_secs(10)))?;
+                    let ask = |held: &mut Option<std::net::TcpStream>, buf: &mut Vec<u8>| -> std::io::Result<()> {
+                        if held.is_none() {
+                            let s = std::net::TcpStream::connect(&host)?;
+                            s.set_read_timeout(Some(Duration::from_secs(10)))?;
+                            s.set_nodelay(true)?;
+                            *held = Some(s);
+                        }
+                        let s = held.as_mut().unwrap();
                         s.write_all(request.as_bytes())?;
                         buf.clear();
-                        read_answer(&mut s, &mut buf)?;
-                        Ok(buf.starts_with(b"HTTP/1.") && buf.get(9) == Some(&b'2'))
-                    })();
+                        read_answer(s, buf)
+                    };
+                    let reused = held.is_some();
+                    let mut got = ask(&mut held, &mut buf);
+                    if reused && (got.is_err() || buf.is_empty()) {
+                        held = None;
+                        got = ask(&mut held, &mut buf);
+                    }
+                    let ok = got.map(|()| buf.starts_with(b"HTTP/1.") && buf.get(9) == Some(&b'2'));
+                    let head_end = buf.windows(4).position(|w| w == b"\r\n\r\n").unwrap_or(buf.len());
+                    if !keep || !matches!(ok, Ok(true)) || String::from_utf8_lossy(&buf[..head_end]).to_ascii_lowercase().contains("\r\nconnection: close") {
+                        held = None;
+                    }
                     match ok {
                         Ok(true) => {
                             times.push(t.elapsed());
                             bytes += buf.len() as u64;
                         }
-                        _ => errors += 1,
+                        other => {
+                            if errors == 0 && std::env::var_os("PHS_BENCH_DEBUG").is_some() {
+                                eprintln!("first failure: {other:?} {:?}", String::from_utf8_lossy(&buf[..buf.len().min(120)]));
+                            }
+                            errors += 1
+                        }
                     }
                 }
                 (times, errors, bytes)

@@ -14,8 +14,11 @@ brought here so that phai-phs builds from one clone, without phai-os beside it (
 | phai-tar | `.phsa` archives (apps/phs) |
 | phai-fw | the firewall rules of `phs serve` (apps/phs) |
 
-The only change from phai-os: phai-fw's test that phai-os's CD `firewall.conf` matches the defaults is
-left out (that file is phai-os's).
+Changes from phai-os:
+- phai-fw's test that phai-os's CD `firewall.conf` matches the defaults is left out (that file is phai-os's).
+- phai-http keeps a connection for the next request (`Response::head_framed_kept`, 2026-12-12): made here
+  for PHS's keep-alive, to go back to phai-os (tell its session). Until phai-os has it, the script keeps
+  PHS's file and the test does not count it.
 
 **Keeping them in step.** phai-os is where they grow; a fix made here goes to phai-os too (tell its
 session). On a machine with phai-os beside phai-phs, `cargo test` tells by itself when phai-os has moved

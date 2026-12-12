@@ -3,8 +3,9 @@
 //! puts that in front of it (Apache today, Phai's own TLS 1.3 later).
 //!
 //! The server side reads one request with hard limits ([`Limits`]) and answers with a
-//! [`Response`]; every connection is closed after its answer (`Connection: close`, RFC 9112 9.6),
-//! which keeps a small server simple and is always allowed. The asking side ([`read_response`],
+//! [`Response`]; a connection is closed after its answer (`Connection: close`, RFC 9112 9.6),
+//! which keeps a small server simple and is always allowed, unless the server keeps it for the
+//! next request ([`Response::head_framed_kept`], RFC 9112 9.3: PHS, 2026-12-12). The asking side ([`read_response`],
 //! [`get`]) is for tests and for Phai machines asking each other.
 
 // a reader of text and bytes: no unsafe (docs/blueprint.md 2.8 rule 6)
@@ -639,6 +640,14 @@ impl Response {
     /// connection does), `None` (no body field). Always `Connection: close`, except a 101 (the
     /// connection goes on as the other protocol).
     pub fn head_framed(&self, now_unix: u64, body: Framing) -> Vec<u8> {
+        self.head_framed_kept(now_unix, body, false)
+    }
+
+    /// The same, the connection kept for the next request when `keep` (no `Connection: close`;
+    /// HTTP/1.1 keeps a connection unless one side says close, RFC 9112 9.3). A body framed by
+    /// `Close` ends only when the connection does, so it is never kept.
+    pub fn head_framed_kept(&self, now_unix: u64, body: Framing, keep: bool) -> Vec<u8> {
+        let keep = keep && !matches!(body, Framing::Close);
         let mut out = format!("HTTP/1.1 {} {}\r\n", self.status, reason(self.status)).into_bytes();
         let no_body = self.status == 204 || self.status == 304 || (100..200).contains(&self.status);
         let mut fields = vec![("Date".to_string(), date::imf_fixdate(now_unix))];
@@ -652,7 +661,7 @@ impl Response {
                 Framing::Close | Framing::None => {}
             }
         }
-        if self.status != 101 {
+        if self.status != 101 && !keep {
             fields.push(("Connection".to_string(), "close".to_string()));
         }
         for (n, v) in fields.iter().chain(self.headers.iter()) {

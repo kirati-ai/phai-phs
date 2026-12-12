@@ -64,7 +64,7 @@ Rust is fast and safe, but writing a website in Rust directly is still hard for 
 
 ## 3. Performance results
 
-**Preliminary figures** (one round, an older measuring tool, a busy machine; all to be measured again once keep-alive is in: section 3.3)
+**Preliminary figures** (one round, an older measuring tool, a busy machine; all to be measured again with keep-alive: section 3.3)
 The same page to the byte, the same machine, the same measuring tool: PHS answers **1.5 to 2.2 times** as many requests as Apache + PHP 8.4 + OPcache,
 even though PHS reads the database on every request while PHP reads its data from an array OPcache keeps in memory, which is lighter work.
 
@@ -115,7 +115,7 @@ Written here so that readers can judge for themselves.
 - **The machine was not idle:** other builds were running during the runs (about 36% CPU in total), so figures vary between rounds.
 - **That version of the tool waited for the server to close the connection before stopping the clock**, whereas a browser stops once the answer is complete, so the side that closes more slowly may have been at some disadvantage.
   The tool has been fixed (2026-12-12): it stops at the length or the last chunk the answer's head gives, as browsers do; every figure will be measured again with it.
-- **No keep-alive yet:** every request opens a new connection; when PHS has keep-alive, both sides will be measured again.
+- **This table closes the connection after every request:** PHS has keep-alive now (2026-12-12); figures for PHS alone are in docs/bench.md, and both sides will be measured again with keep-alive on an idle machine.
 - **Not yet measured on Linux,** where PHS will really run.
 
 ## 4. Benefits

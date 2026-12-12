@@ -632,3 +632,131 @@ fn one_address_cannot_take_the_site() {
     assert!(got[3..].iter().all(|c| *c == 429), "{got:?}");
     s.stop();
 }
+
+/// Asks on one connection, reading each answer off the same reader (keep-alive).
+struct Kept {
+    w: std::net::TcpStream,
+    r: std::io::BufReader<std::net::TcpStream>,
+}
+
+impl Kept {
+    fn open(a: &str) -> Kept {
+        let w = std::net::TcpStream::connect(a).unwrap();
+        w.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        Kept { r: std::io::BufReader::new(w.try_clone().unwrap()), w }
+    }
+    fn send(&mut self, raw: &str) {
+        use std::io::Write;
+        self.w.write_all(raw.as_bytes()).unwrap();
+    }
+    fn answer(&mut self) -> phai_http::Response {
+        phai_http::read_response(&mut self.r, false).unwrap()
+    }
+    /// The server closed its side: nothing more comes.
+    fn closed(&mut self) -> bool {
+        use std::io::Read;
+        let mut b = [0u8; 1];
+        matches!(self.r.read(&mut b), Ok(0) | Err(_))
+    }
+}
+
+const GET: &str = "GET / HTTP/1.1\r\nHost: t\r\n\r\n";
+
+#[test]
+fn keep_alive_answers_many_on_one_connection() {
+    let (s, a) = start(Config::default());
+    let mut c = Kept::open(&a);
+    for n in 0..3 {
+        c.send(GET);
+        let r = c.answer();
+        assert_eq!(r.status, 200, "request {n}");
+        assert!(r.header("connection").is_none(), "kept: {:?}", r.headers);
+        assert!(String::from_utf8_lossy(&r.body).contains("ไผ่ &amp;"));
+    }
+    // two at once (pipelined) come back in order
+    c.send(&format!("GET /p/1 HTTP/1.1\r\nHost: t\r\n\r\nGET /p/2 HTTP/1.1\r\nHost: t\r\n\r\n"));
+    assert_eq!(c.answer().body, b"1");
+    assert_eq!(c.answer().body, b"2");
+    // a request with a body leaves the connection where the next one starts
+    c.send("POST /buy HTTP/1.1\r\nHost: t\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 5\r\n\r\nqty=2");
+    let _ = c.answer();
+    c.send(GET);
+    assert_eq!(c.answer().status, 200, "after a body");
+    // a large page, in chunks, then another
+    c.send("GET /big HTTP/1.1\r\nHost: t\r\n\r\n");
+    assert!(c.answer().body.len() > 100_000);
+    c.send(GET);
+    assert_eq!(c.answer().status, 200);
+    // the asker says close: answered so, and closed
+    c.send("GET / HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n");
+    assert_eq!(c.answer().header("connection"), Some("close"));
+    assert!(c.closed());
+    // HTTP/1.0: closed after its answer
+    let mut c = Kept::open(&a);
+    c.send("GET / HTTP/1.0\r\n\r\n");
+    assert_eq!(c.answer().header("connection"), Some("close"));
+    assert!(c.closed());
+    s.stop();
+}
+
+#[test]
+fn keep_alive_has_ends() {
+    // at most this many requests on one connection
+    let (s, a) = start(Config { keep_alive_requests: 3, ..Config::default() });
+    let mut c = Kept::open(&a);
+    for n in 1..=3 {
+        c.send(GET);
+        let r = c.answer();
+        assert_eq!(r.header("connection"), if n == 3 { Some("close") } else { None }, "request {n}");
+    }
+    assert!(c.closed());
+    s.stop();
+    // a quiet connection ends after keep_alive
+    let (s, a) = start(Config { keep_alive: Duration::from_secs(1), ..Config::default() });
+    let mut c = Kept::open(&a);
+    c.send(GET);
+    assert_eq!(c.answer().status, 200);
+    let t = Instant::now();
+    assert!(c.closed());
+    assert!(t.elapsed() >= Duration::from_millis(800) && t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
+    s.stop();
+    // 0: never kept
+    let (s, a) = start(Config { keep_alive: Duration::ZERO, ..Config::default() });
+    let mut c = Kept::open(&a);
+    c.send(GET);
+    assert_eq!(c.answer().header("connection"), Some("close"));
+    s.stop();
+}
+
+#[test]
+fn a_kept_connection_never_keeps_others_out() {
+    // one thread: a visitor that keeps its connection and says nothing more
+    let (s, a) = start(Config { threads: 1, keep_alive: Duration::from_secs(30), ..Config::default() });
+    let mut quiet = Kept::open(&a);
+    quiet.send(GET);
+    assert!(quiet.answer().header("connection").is_none(), "kept");
+    // another comes: answered at once, and the quiet one is let go
+    let t = Instant::now();
+    assert_eq!(phai_http::get(&a, "/").unwrap().status, 200);
+    assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
+    assert!(quiet.closed());
+    s.stop();
+}
+
+#[test]
+fn a_kept_connection_does_not_go_around_the_rate() {
+    let (s, a) = start(Config { trust_proxy: Vec::new(), rate_per_ip: 1.0, burst_per_ip: 3.0, ..Config::default() });
+    let mut c = Kept::open(&a);
+    let mut got = Vec::new();
+    for _ in 0..6 {
+        c.send(GET);
+        let r = c.answer();
+        got.push(r.status);
+        if r.status == 429 {
+            break;
+        }
+    }
+    assert_eq!(got, [200, 200, 200, 429], "the same tokens as new connections");
+    assert!(c.closed());
+    s.stop();
+}

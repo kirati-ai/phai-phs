@@ -21,4 +21,9 @@ awk '
     { print }
 ' crates/phai-fw/src/tests.rs > crates/phai-fw/src/tests.rs.new
 mv crates/phai-fw/src/tests.rs.new crates/phai-fw/src/tests.rs
+# phai-http's keep-alive (head_framed_kept) is PHS's, waiting for phai-os: kept until phai-os has it
+if ! grep -q "fn head_framed_kept" crates/phai-http/src/lib.rs; then
+    git checkout HEAD -- crates/phai-http/src/lib.rs
+    echo "phai-http/src/lib.rs: phai-os has no keep-alive yet: PHS's own kept"
+fi
 echo "phai-os $(git -C "$OS" rev-parse --short "$REV"): copied; now cargo test --offline --workspace"

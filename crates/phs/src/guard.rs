@@ -55,6 +55,25 @@ impl Ticket {
     }
 }
 
+impl Ticket {
+    /// One more request on the connection this ticket holds (keep-alive): it takes a token from
+    /// its address's requests per second, as a new connection would, so keeping a connection
+    /// never goes around the limit. Not counted (exempt, FastCGI): always yes.
+    pub fn again(&self) -> Result<(), TurnedAway> {
+        let Some((door, ip)) = &self.door else { return Ok(()) };
+        let now = Instant::now();
+        let mut map = door.map.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(e) = map.get_mut(ip) else { return Ok(()) };
+        e.tokens = (e.tokens + now.duration_since(e.last).as_secs_f64() * door.rate).min(door.burst);
+        e.last = now;
+        if e.tokens < 1.0 {
+            return Err(TurnedAway::TooFast);
+        }
+        e.tokens -= 1.0;
+        Ok(())
+    }
+}
+
 impl Drop for Ticket {
     fn drop(&mut self) {
         if let Some((door, ip)) = self.door.take() {

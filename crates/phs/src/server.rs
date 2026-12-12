@@ -79,6 +79,12 @@ pub struct Config {
     /// Requests a second from one address after its first `burst` (100 and 200); more get 429.
     pub rate_per_ip: f64,
     pub burst_per_ip: f64,
+    /// How long a connection is kept for its next request (HTTP/1.1 keep-alive; 5 s, 0: never).
+    /// Given up when more connections wait than threads are free: a thread waiting on a quiet
+    /// visitor must not keep others out.
+    pub keep_alive: Duration,
+    /// The most requests on one connection (1,000); the last is answered `Connection: close`.
+    pub keep_alive_requests: usize,
 }
 
 /// `127.0.0.1,::1` or `none`, as `--trust-proxy` and `PHS_TRUST_PROXY` take it.
@@ -114,6 +120,8 @@ impl Default for Config {
             max_per_ip: 32,
             rate_per_ip: 100.0,
             burst_per_ip: 200.0,
+            keep_alive: Duration::from_secs(5),
+            keep_alive_requests: 1000,
         }
     }
 }
@@ -162,8 +170,9 @@ impl Config {
                     c.rate_per_ip = value("--rate-per-ip")?.parse().map_err(|_| "--rate-per-ip takes requests a second")?;
                     c.burst_per_ip = (c.rate_per_ip * 2.0).max(1.0);
                 }
+                "--keep-alive" => c.keep_alive = Duration::from_secs(value("--keep-alive")?.parse().map_err(|_| "--keep-alive takes seconds (0: never)")?),
                 "--session-idle" => c.session_idle = Duration::from_secs(value("--session-idle")?.parse().map_err(|_| "--session-idle takes seconds")?),
-                other => return Err(format!("unknown argument {other} (--listen ADDR --root DIR --threads N --page-limit SECONDS --dev --fastcgi --stop-file FILE --bind-wait SECONDS --session-idle SECONDS --max-body MB --trust-proxy IPS|none --max-per-ip N --rate-per-ip N)")),
+                other => return Err(format!("unknown argument {other} (--listen ADDR --root DIR --threads N --page-limit SECONDS --dev --fastcgi --stop-file FILE --bind-wait SECONDS --session-idle SECONDS --keep-alive SECONDS --max-body MB --trust-proxy IPS|none --max-per-ip N --rate-per-ip N)")),
             }
         }
         c.threads = c.threads.max(1);
@@ -335,6 +344,9 @@ fn send_file(wire: &mut dyn Wire, status: u16, fields: &[(String, String)], mut 
 /// HTTP/1.1 through phai-http: the length when known, chunks otherwise (`Close` for HTTP/1.0).
 struct HttpWire<'a> {
     w: BufWriter<&'a TcpStream>,
+    /// The connection is kept for the next request (no `Connection: close`); false once a body
+    /// is framed by the connection's end.
+    keep: bool,
     head_only: bool,
     minor: u8,
     chunked: bool,
@@ -354,6 +366,9 @@ impl Wire for HttpWire<'_> {
             None => phai_http::Framing::Close,
         };
         self.chunked = matches!(framing, phai_http::Framing::Chunked);
+        if matches!(framing, phai_http::Framing::Close) {
+            self.keep = false;
+        }
         let mut r = phai_http::Response::new(status);
         r.headers = crate::out::clean_fields(fields);
         if r.header("Server").is_none() {
@@ -363,7 +378,7 @@ impl Wire for HttpWire<'_> {
         if let Some(s) = self.slot {
             s.started.store(true, Ordering::SeqCst);
         }
-        self.w.write_all(&r.head_framed(now_unix(), framing))
+        self.w.write_all(&r.head_framed_kept(now_unix(), framing, self.keep))
     }
 
     fn body(&mut self, bytes: &[u8]) -> io::Result<()> {
@@ -441,6 +456,8 @@ struct Shared<D: 'static> {
     sessions: Arc<crate::secure::Sessions>,
     router: route::Router,
     backoff: Arc<crate::guard::Backoff>,
+    /// Set when the server stops: a kept connection waiting for its next request ends.
+    stop: Arc<AtomicBool>,
 }
 
 /// Starts serving `site` and returns at once.
@@ -483,6 +500,7 @@ pub fn serve<D: 'static>(site: Site<D>, cfg: Config) -> io::Result<Server> {
         }),
         router,
         backoff: Arc::new(crate::guard::Backoff::default()),
+        stop: stop.clone(),
     });
     for _ in 0..cfg.threads {
         start_worker(shared.clone());
@@ -657,7 +675,7 @@ fn worker<D: 'static>(shared: Arc<Shared<D>>, slot: Arc<Slot>) {
     let mut db: Option<D> = None;
     loop {
         // the ticket stays until the connection is done: its address's count goes down then
-        let (conn, _ticket) = {
+        let (conn, ticket) = {
             let rx = shared.rx.lock().unwrap();
             match rx.recv() {
                 Ok(c) => c,
@@ -675,7 +693,7 @@ fn worker<D: 'static>(shared: Arc<Shared<D>>, slot: Arc<Slot>) {
         slot.started.store(false, Ordering::SeqCst);
         *slot.conn.lock().unwrap() = conn.try_clone().ok();
         slot.busy_since.store(shared.epoch.elapsed().as_millis() as u64 + 1, Ordering::SeqCst);
-        handle(&shared, &conn, db.as_ref(), &slot);
+        handle(&shared, &conn, db.as_ref(), &slot, &ticket);
         shared.busy.fetch_sub(1, Ordering::SeqCst);
         slot.busy_since.store(0, Ordering::SeqCst);
         *slot.conn.lock().unwrap() = None;
@@ -751,7 +769,48 @@ impl Read for Paced<'_> {
     }
 }
 
-fn handle<D: 'static>(shared: &Shared<D>, conn: &TcpStream, db: Option<&D>, slot: &Slot) {
+/// Whether the asker lets the connection be kept: HTTP/1.1 without `Connection: close` (RFC 9112
+/// 9.3). HTTP/1.0 is always closed: its keep-alive is an old extension not worth a second way.
+fn asks_to_keep(http: &phai_http::Request) -> bool {
+    http.minor >= 1 && !http.header("connection").is_some_and(|v| v.split(',').any(|t| t.trim().eq_ignore_ascii_case("close")))
+}
+
+/// More connections wait for a thread than there are threads free: only then is a kept connection
+/// given up. "Anyone waiting" was not enough: a visitor opening its connection again made one wait
+/// for a moment, every thread finishing then let its own go, and those opened again in turn (32
+/// visitors on 44 threads: 15,732 connections closed in 5 s, 2026-12-12).
+fn crowded<D: 'static>(shared: &Shared<D>) -> bool {
+    let free = shared.cfg.threads.saturating_sub(shared.busy.load(Ordering::SeqCst));
+    shared.waiting.load(Ordering::SeqCst) > free
+}
+
+/// Waits for the next request on a kept connection: yes when its first byte is there (or was
+/// sent with the last one); no when the visitor closes, `keep_alive` passes, the server stops, or
+/// more connections wait than threads are free (this one is then given up, so a quiet visitor never
+/// keeps someone else out). Looks every 50 ms; reads nothing, so the head's own deadline starts
+/// with its first byte.
+fn next_request<R: Read, D: 'static>(shared: &Shared<D>, conn: &TcpStream, reader: &BufReader<R>) -> bool {
+    if !reader.buffer().is_empty() {
+        return true;
+    }
+    let until = Instant::now() + shared.cfg.keep_alive;
+    let mut one = [0u8; 1];
+    while Instant::now() < until {
+        if shared.stop.load(Ordering::SeqCst) || crowded(shared) {
+            return false;
+        }
+        let _ = conn.set_read_timeout(Some(Duration::from_millis(50)));
+        match conn.peek(&mut one) {
+            Ok(0) => return false,
+            Ok(_) => return true,
+            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut | io::ErrorKind::Interrupted) => {}
+            Err(_) => return false,
+        }
+    }
+    false
+}
+
+fn handle<D: 'static>(shared: &Shared<D>, conn: &TcpStream, db: Option<&D>, slot: &Slot, ticket: &crate::guard::Ticket) {
     let cfg = &shared.cfg;
     let _ = conn.set_read_timeout(Some(cfg.read_timeout));
     let _ = conn.set_write_timeout(Some(cfg.write_timeout));
@@ -760,40 +819,75 @@ fn handle<D: 'static>(shared: &Shared<D>, conn: &TcpStream, db: Option<&D>, slot
         return fastcgi_conn(shared, conn, db, slot);
     }
     let mut reader = BufReader::new(Paced { conn, until: Instant::now() + cfg.head_timeout, idle: cfg.read_timeout });
-    let mut http = match phai_http::read_request_head(&mut reader, &cfg.limits) {
-        Ok(Some(r)) => r,
-        Ok(None) => return,
-        Err(e) => {
-            let ip = conn.peer_addr().ok().map(|a| a.ip());
+    let mut count = 0usize;
+    loop {
+        count += 1;
+        if count > 1 {
+            // waiting is no page at work: the watcher does not count it
+            slot.started.store(false, Ordering::SeqCst);
+            slot.busy_since.store(0, Ordering::SeqCst);
+            if !next_request(shared, conn, &reader) {
+                return;
+            }
+            if ticket.again().is_err() {
+                // one more request than the address may send a second: as for a new connection
+                let ip = conn.peer_addr().ok().map(|a| a.ip());
+                crate::log::refused(429, why_text(crate::guard::TurnedAway::TooFast), ip, "");
+                let r = phai_http::Response::text(429, "429 ขอถี่เกินไป ช้าลงหน่อย (too many requests)\n").with("Retry-After", "1");
+                let _ = r.write_to(&mut &*conn, now_unix(), false);
+                return;
+            }
+            slot.busy_since.store(shared.epoch.elapsed().as_millis() as u64 + 1, Ordering::SeqCst);
+            let _ = conn.set_read_timeout(Some(cfg.read_timeout));
+            reader.get_mut().until = Instant::now() + cfg.head_timeout;
+        }
+        let mut http = match phai_http::read_request_head(&mut reader, &cfg.limits) {
+            Ok(Some(r)) => r,
+            Ok(None) => return,
+            Err(e) => {
+                let ip = conn.peer_addr().ok().map(|a| a.ip());
+                if let Some(r) = phai_http::error_response(&e) {
+                    crate::log::refused(r.status, "a broken or slow head", ip, "");
+                    let _ = r.write_to(&mut &*conn, now_unix(), false);
+                } else {
+                    crate::log::refused(0, "a broken or slow head", ip, "");
+                }
+                return;
+            }
+        };
+        // "it came over HTTPS" is believed only from a proxy that was set (blueprint 6.1, p1)
+        let peer = conn.peer_addr().map(|a| a.ip().to_canonical()).ok();
+        if !peer.is_some_and(|ip| cfg.trust_proxy.contains(&ip)) {
+            http.headers.retain(|(n, _)| !n.eq_ignore_ascii_case("x-forwarded-proto"));
+        }
+        // the body: 10 s, and its length at the slowest rate allowed (the limit's, when chunked)
+        let len = http.header("content-length").and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(cfg.limits.body as u64).min(cfg.limits.body as u64);
+        reader.get_mut().until = Instant::now() + Duration::from_secs(10) + Duration::from_secs(len / cfg.min_body_rate.max(1));
+        if let Err(e) = phai_http::read_request_body(&mut reader, &mut http, &cfg.limits) {
             if let Some(r) = phai_http::error_response(&e) {
-                crate::log::refused(r.status, "a broken or slow head", ip, "");
+                crate::log::refused(r.status, "a broken, large or slow body", peer, &http.path);
                 let _ = r.write_to(&mut &*conn, now_unix(), false);
             } else {
-                crate::log::refused(0, "a broken or slow head", ip, "");
+                crate::log::refused(0, "a broken, large or slow body", peer, &http.path);
             }
             return;
         }
-    };
-    // "it came over HTTPS" is believed only from a proxy that was set (blueprint 6.1, p1)
-    let peer = conn.peer_addr().map(|a| a.ip().to_canonical()).ok();
-    if !peer.is_some_and(|ip| cfg.trust_proxy.contains(&ip)) {
-        http.headers.retain(|(n, _)| !n.eq_ignore_ascii_case("x-forwarded-proto"));
-    }
-    // the body: 10 s, and its length at the slowest rate allowed (the limit's, when chunked)
-    let len = http.header("content-length").and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(cfg.limits.body as u64).min(cfg.limits.body as u64);
-    reader.get_mut().until = Instant::now() + Duration::from_secs(10) + Duration::from_secs(len / cfg.min_body_rate.max(1));
-    if let Err(e) = phai_http::read_request_body(&mut reader, &mut http, &cfg.limits) {
-        if let Some(r) = phai_http::error_response(&e) {
-            crate::log::refused(r.status, "a broken, large or slow body", peer, &http.path);
-            let _ = r.write_to(&mut &*conn, now_unix(), false);
-        } else {
-            crate::log::refused(0, "a broken, large or slow body", peer, &http.path);
+        // kept only when the asker lets it, the connection has not served its most, no more
+        // wait than threads are free, and the server is not stopping
+        let keep = !cfg.keep_alive.is_zero()
+            && count < cfg.keep_alive_requests
+            && asks_to_keep(&http)
+            && !crowded(shared)
+            && !shared.stop.load(Ordering::SeqCst);
+        let head_only = http.method == "HEAD";
+        let mut wire = HttpWire { w: BufWriter::new(conn), keep, head_only, minor: http.minor, chunked: false, started: false, slot: Some(slot) };
+        let whole = answer(shared, http, &mut wire, db, slot, peer);
+        // a page the watcher gave up on has had its 503: the connection is done
+        if !whole || !wire.keep || wire.w.flush().is_err() || slot.abandoned.load(Ordering::SeqCst) {
+            return;
         }
-        return;
+        shared.served.fetch_add(1, Ordering::Relaxed);
     }
-    let head_only = http.method == "HEAD";
-    let mut wire = HttpWire { w: BufWriter::new(conn), head_only, minor: http.minor, chunked: false, started: false, slot: Some(slot) };
-    answer(shared, http, &mut wire, db, slot, peer);
 }
 
 /// Both halves of a connection, for FastCGI's records both ways.
