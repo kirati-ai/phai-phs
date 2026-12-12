@@ -133,3 +133,10 @@ PHS อ่าน phai-sql ทุกคำขอ ขณะที่ PHP อ่า
 (phai-data มีตัวต่อ MySQL และ PostgreSQL, phai-zip ใน phai-office, phai-image, phai-xml, phai-json, phai-crypto, phai-mail, phai-directory)
 ตัดสินไม่ทำ: mod_php, ffi, com_dotnet, eval, unserialize, include ตอนรัน, FTP พร้อมแผนความเร็ว (keep-alive ก่อน) และระยะ ล1-ล10 (ล1 MySQL/PostgreSQL ก่อน เพราะบัญชีไผ่ใช้)
 ข้อ 1 เพิ่มคำตัดสินที่ 12
+
+**blueprint ข้อ 3.4 และ 3.5 (ใหม่ 2026-12-12)** เจ้านาย: "lib ต่างๆ ต้อง support กับ phai family มาก่อน", "release version อะไรดี", "ต้องมี logo ด้วย ... ชื่อภาษาไทยและอังกฤษ"
+- 3.4: ตรวจทุก repository ใน D:\Project.Rust ว่าใครใช้ PHP ทำอะไร: Phai Desk `PHP_Server` 174 ไฟล์ (PDO MySQL 450 จุด, preg ~160, curl_multi, openssl_sign, mail, zip)
+  เป็นผู้ใช้รายใหญ่สุด; กระดานชุมชนคนรัก Rust (phai-studio site/board.php) ย้ายได้ก่อนด้วยของที่มีแล้ว; ลำดับ ล ใหม่: ล1 MySQL, ล4, ล9, ล2, ล7, ล5
+- 3.5: ชื่อ ภาษาไผ่ · PHS (Phai Hypertext Server) ตามที่ตัดสินแล้ว; logo ร่าง `docs/brand/phs-mark.svg` (`<?` ที่ลำไผ่เป็นขา สีสนิม, ภาพเทียบ `phs-mark-preview.png`
+  วาดด้วย Edge headless เพราะ phai-icon ของ Studio รับแค่ไอคอนสีเดียว: logo สีของครอบครัวก็ไม่ผ่าน = งานของ Studio); เลขรุ่นเสนอ v0.1.0-preview.1 ตอนนี้ (ยังไม่ tag: รอเจ้านาย),
+  v0.1.0 เมื่อ ป1-ป4 + อ2 + ล1 + กระดานชุมชนรันจริง, v1.0.0 เมื่อบัญชีไผ่และ Phai Desk รันบน PHS; ใส่เป็น ร-ฉ ในข้อ 2 รอเจ้านาย
