@@ -6,7 +6,9 @@
 //! For TLS 1.3 (`phai-tls`): HMAC-SHA-256 and HKDF (RFC 2104, 5869), X25519 (RFC 7748),
 //! ChaCha20-Poly1305 (RFC 8439), AES-128/256 and GCM (FIPS 197, SP 800-38D).
 
-#![forbid(unsafe_code)]
+// `deny`, not `forbid`: the one place that needs `unsafe` is [`wipe`] (a volatile write the
+// compiler may not remove), allowed there alone; any other `unsafe` in the crate is an error.
+#![deny(unsafe_code)]
 
 pub mod aes;
 pub mod bignum;
@@ -23,14 +25,39 @@ pub mod sha512;
 pub mod shacrypt;
 pub mod x25519;
 
-/// Writes zeros over a secret that is no longer needed. Best effort without `unsafe`: the
-/// writes are passed to `black_box` and fenced so the compiler should not drop them as dead
-/// stores, but this is not the guarantee a volatile write gives, and copies made earlier (a
-/// `Vec` that grew, values moved on the stack) are not reached.
+/// Writes zeros over a secret that is no longer needed, with volatile writes the compiler must
+/// keep (see [`wipe`]). Copies made earlier (a `Vec` that grew and moved, values moved on the
+/// stack or held in registers) are not reached: wipe each buffer that held the secret.
 pub fn zeroize(buf: &mut [u8]) {
-    buf.fill(0);
-    std::hint::black_box(&mut *buf);
-    std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+    wipe(buf);
+}
+
+/// What [`wipe`] can clear: plain integers, for which zero is a valid value.
+pub(crate) trait Word: Copy {
+    const ZERO: Self;
+}
+impl Word for u8 {
+    const ZERO: u8 = 0;
+}
+impl Word for u32 {
+    const ZERO: u32 = 0;
+}
+impl Word for u64 {
+    const ZERO: u64 = 0;
+}
+
+/// Zeros over every element of `buf` (bytes, or the words of a key schedule, a hash state or a
+/// field element), one volatile write each, then a fence: the writes cannot be dropped as dead
+/// stores, even just before the buffer is freed or goes out of scope. The crate's only `unsafe`.
+#[allow(unsafe_code)]
+pub(crate) fn wipe<T: Word>(buf: &mut [T]) {
+    for x in buf.iter_mut() {
+        // SAFETY: `x` is a `&mut T` taken from a live, exclusively borrowed slice, so the pointer
+        // is non-null, aligned for `T` and valid for writes; `T: Word` is a plain integer
+        // (u8, u32, u64), which has no drop glue and for which zero is a valid value.
+        unsafe { core::ptr::write_volatile(x as *mut T, T::ZERO) };
+    }
+    core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::SeqCst);
 }
 
 /// SHA-256's constants K (FIPS 180-4, 4.2.2): the first 32 bits of the fractional parts of the
@@ -66,6 +93,14 @@ impl Default for Sha256 {
     }
 }
 
+/// The state and the buffered block may hold a secret (an HMAC key's pad, a password): wiped.
+impl Drop for Sha256 {
+    fn drop(&mut self) {
+        wipe(&mut self.h);
+        wipe(&mut self.block);
+    }
+}
+
 impl Sha256 {
     pub fn new() -> Sha256 {
         Sha256 { h: H0, block: [0; 64], used: 0, length: 0 }
@@ -88,8 +123,9 @@ impl Sha256 {
             if self.used < 64 {
                 return;
             }
-            let block = self.block;
+            let mut block = self.block;
             compress(&mut self.h, &block);
+            wipe(&mut block);
             self.used = 0;
         }
         let mut chunks = data.chunks_exact(64);
@@ -182,6 +218,49 @@ mod tests {
             }
         }
         lo
+    }
+
+    /// The wipe is a real one: volatile writes in one function, the only `unsafe` in the crate
+    /// (`deny` everywhere else, so a second use fails the build), and it clears bytes and words.
+    #[test]
+    fn the_wipe_is_volatile_and_the_only_unsafe() {
+        let mut b = [0xa5u8; 37];
+        zeroize(&mut b);
+        assert!(b.iter().all(|&x| x == 0));
+        let mut w = [u64::MAX; 5];
+        wipe(&mut w);
+        assert_eq!(w, [0; 5]);
+        let mut v = vec![7u32; 9];
+        wipe(&mut v);
+        assert!(v.iter().all(|&x| x == 0));
+        wipe::<u8>(&mut []);
+        let src = include_str!("lib.rs");
+        assert!(src.contains("#![deny(unsafe_code)]") && !src.contains(concat!("#![forbid(", "unsafe_code)]")));
+        assert!(src.contains("core::ptr::write_volatile") && src.contains("// SAFETY:"));
+        // the sources are read where they are: a test program run on another machine (Alpine-Phai) has none
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let Ok(files) = std::fs::read_dir(dir) else { return };
+        let mut allows = 0;
+        for e in files {
+            let text = std::fs::read_to_string(e.unwrap().path()).unwrap();
+            allows += text.matches(concat!("#[allow(", "unsafe_code)]")).count();
+        }
+        assert_eq!(allows, 1, "one function may use unsafe: wipe");
+    }
+
+    /// Wiping the buffers before they are returned must not touch what is returned: the keyed
+    /// functions give the same answers twice in a row, as their known-answer tests check.
+    #[test]
+    fn wiping_leaves_the_answers_alone() {
+        let k = [9u8; 32];
+        assert_eq!(mac::hmac_sha256(&k, b"m"), mac::hmac_sha256(&k, b"m"));
+        assert_eq!(mac::hmac(mac::Hash::Sha256, &k, b"m"), mac::hmac_sha256(&k, b"m").to_vec());
+        assert_eq!(mac::hkdf_expand(&k, b"i", 45).len(), 45);
+        assert_eq!(ed25519::sign(&k, b"m"), ed25519::sign(&k, b"m"));
+        assert_eq!(x25519::public(&k), x25519::public(&k));
+        assert_eq!(p256::sign(&k, &k), p256::sign(&k, &k));
+        let s = chacha::seal(&k, &[1; 12], b"a", b"plain");
+        assert_eq!(chacha::open(&k, &[1; 12], b"a", &s).as_deref(), Some(&b"plain"[..]));
     }
 
     #[test]

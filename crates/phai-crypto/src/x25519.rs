@@ -45,7 +45,13 @@ pub fn x25519(k: &[u8; 32], u: &[u8; 32]) -> [u8; 32] {
     }
     cswap(swap, &mut x2, &mut x3);
     cswap(swap, &mut z2, &mut z3);
-    x2.mul(z2.invert()).to_bytes()
+    let out = x2.mul(z2.invert()).to_bytes();
+    // the copy of the private key, and the ladder that follows its bits
+    crate::zeroize(&mut k);
+    for f in [&mut x2, &mut z2, &mut x3, &mut z3] {
+        crate::wipe(&mut f.0);
+    }
+    out
 }
 
 /// The shared secret of X25519 key agreement (RFC 7748 6.1), or None when it is all zeros: the

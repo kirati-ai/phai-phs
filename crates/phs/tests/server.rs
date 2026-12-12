@@ -421,6 +421,7 @@ fn csrf_and_sessions() {
 /// page, what the page does not keep is gone after the request.
 #[test]
 fn uploads_reach_the_page_and_do_not_pile_up() {
+    let _one = FOLDER.lock().unwrap_or_else(|e| e.into_inner());
     let (s, a) = start(Config::default());
     let t = phs::secure::token();
     let ck = format!("phs_csrf={t}");
@@ -905,5 +906,326 @@ fn stuck_pages_do_not_start_threads_without_end() {
     let r = phai_http::read_response(&mut std::io::BufReader::new(&c), false).unwrap();
     assert_eq!(r.status, 200);
     assert_eq!(phai_http::get(&a, "/").unwrap().status, 200);
+    s.stop();
+}
+
+/// The tests that count the files in the uploads folder (one process, one folder) take turns.
+static FOLDER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn files_waiting() -> usize {
+    std::fs::read_dir(phs::upload::folder()).map(|r| r.count()).unwrap_or(0)
+}
+
+/// Waits (at most 10 s) until `ok`.
+fn soon(ok: impl Fn() -> bool) -> bool {
+    let t = Instant::now();
+    while !ok() {
+        if t.elapsed() > Duration::from_secs(10) {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    true
+}
+
+/// A multipart body with the boundary `B0und`.
+fn multipart(parts: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut b = Vec::new();
+    for (head, data) in parts {
+        b.extend_from_slice(format!("--B0und\r\n{head}\r\n\r\n").as_bytes());
+        b.extend_from_slice(data);
+        b.extend_from_slice(b"\r\n");
+    }
+    b.extend_from_slice(b"--B0und--\r\n");
+    b
+}
+
+const TOKEN_FIELD: &str = "Content-Disposition: form-data; name=\"_csrf\"";
+
+fn file_part(name: &str) -> String {
+    format!("Content-Disposition: form-data; name=\"{name}\"; filename=\"{name}.bin\"")
+}
+
+/// The head of a multipart POST to /upload with the visitor's cookie (and `extra` fields).
+fn upload_head(t: &str, framing: &str, extra: &str) -> String {
+    format!("POST /upload HTTP/1.1\r\nHost: t\r\nCookie: phs_csrf={t}\r\nContent-Type: multipart/form-data; boundary=B0und\r\n{framing}{extra}\r\n")
+}
+
+/// `body` as chunks of `size` bytes.
+fn chunked(body: &[u8], size: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    for c in body.chunks(size) {
+        out.extend_from_slice(format!("{:x}\r\n", c.len()).as_bytes());
+        out.extend_from_slice(c);
+        out.extend_from_slice(b"\r\n");
+    }
+    out.extend_from_slice(b"0\r\n\r\n");
+    out
+}
+
+/// Sends `head` and `body` on a new connection from another thread (the server may answer and
+/// close before the body is all sent) and reads the answer.
+fn send_raw(a: &str, head: String, body: Vec<u8>) -> std::io::Result<phai_http::Response> {
+    use std::io::Write;
+    let c = std::net::TcpStream::connect(a)?;
+    c.set_read_timeout(Some(Duration::from_secs(20)))?;
+    let w = c.try_clone()?;
+    let sender = std::thread::spawn(move || {
+        let mut w = w;
+        let _ = w.write_all(head.as_bytes()).and_then(|_| w.write_all(&body));
+    });
+    let r = phai_http::read_response(&mut std::io::BufReader::new(&c), false).map_err(|e| std::io::Error::other(e.to_string()));
+    drop(c);
+    let _ = sender.join();
+    r
+}
+
+/// A 20 MiB file with --max-body at 1 MiB: read off the connection as it comes, straight to disk
+/// (a body read whole would be refused past 1 MiB), with Content-Length and chunked; the
+/// connection goes on after each.
+#[test]
+fn a_large_upload_is_streamed_and_the_connection_goes_on() {
+    let _one = FOLDER.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, a) = start(Config::default());
+    assert_eq!(Config::default().limits.body, 1 << 20);
+    let t = phs::secure::token();
+    let data: Vec<u8> = (0..20u32 << 20).map(|i| (i % 253) as u8).collect();
+    let body = multipart(&[(TOKEN_FIELD, t.as_bytes()), ("Content-Disposition: form-data; name=\"note\"", b"big"), (&file_part("f"), &data)]);
+    let before = files_waiting();
+    let mut c = Kept::open(&a);
+    c.send(&upload_head(&t, &format!("Content-Length: {}\r\n", body.len()), ""));
+    {
+        use std::io::Write;
+        c.w.write_all(&body).unwrap();
+    }
+    let r = c.answer();
+    assert_eq!((r.status, String::from_utf8_lossy(&r.body).into_owned()), (200, format!("big|1|f:f.bin:{}", data.len())));
+    assert!(r.header("connection").is_none(), "kept after an upload: {:?}", r.headers);
+    c.send(GET);
+    assert_eq!(c.answer().status, 200, "the next request on the same connection");
+    // chunked, in pieces of every kind of size
+    c.send(&upload_head(&t, "Transfer-Encoding: chunked\r\n", ""));
+    {
+        use std::io::Write;
+        c.w.write_all(&chunked(&body, 70_001)).unwrap();
+    }
+    let r = c.answer();
+    assert_eq!((r.status, String::from_utf8_lossy(&r.body).into_owned()), (200, format!("big|1|f:f.bin:{}", data.len())));
+    c.send(GET);
+    assert_eq!(c.answer().status, 200);
+    assert!(soon(|| files_waiting() == before), "the files not kept are gone");
+    s.stop();
+}
+
+/// A file part reaches the disk while it comes; the sender stops halfway and closes: its file goes.
+#[test]
+fn a_sender_that_stops_mid_file_leaves_nothing() {
+    use std::io::Write;
+    let _one = FOLDER.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, a) = start(Config::default());
+    let t = phs::secure::token();
+    let body = multipart(&[(TOKEN_FIELD, t.as_bytes()), (&file_part("f"), &vec![7u8; 10 << 20])]);
+    let before = files_waiting();
+    let mut c = std::net::TcpStream::connect(&a).unwrap();
+    c.write_all(upload_head(&t, &format!("Content-Length: {}\r\n", body.len()), "").as_bytes()).unwrap();
+    c.write_all(&body[..2 << 20]).unwrap();
+    assert!(soon(|| files_waiting() > before), "the file is on disk before its body is all here");
+    drop(c);
+    assert!(soon(|| files_waiting() == before), "a file cut short is deleted");
+    assert_eq!(phai_http::get(&a, "/").unwrap().status, 200, "the thread goes on");
+    s.stop();
+}
+
+/// Past a limit: 413, no file remains; the text fields have --max-body's limit; 0: no uploads.
+#[test]
+fn uploads_past_their_limits() {
+    let _one = FOLDER.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, a) = start(Config { max_upload: 1 << 20, ..Config::default() });
+    let t = phs::secure::token();
+    let before = files_waiting();
+    let big = multipart(&[(TOKEN_FIELD, t.as_bytes()), (&file_part("f"), &vec![1u8; 2 << 20])]);
+    // said in Content-Length: refused before a byte is read
+    let r = send_raw(&a, upload_head(&t, &format!("Content-Length: {}\r\n", big.len()), ""), Vec::new()).unwrap();
+    assert_eq!((r.status, r.header("connection")), (413, Some("close")));
+    // chunked: found while it comes, the half-written file deleted
+    let r = send_raw(&a, upload_head(&t, "Transfer-Encoding: chunked\r\n", ""), chunked(&big, 16_384)).unwrap();
+    assert_eq!(r.status, 413);
+    assert!(soon(|| files_waiting() == before), "no file remains");
+    // a text field over --max-body (1 MiB): it would be held in memory
+    let field = multipart(&[(TOKEN_FIELD, t.as_bytes()), ("Content-Disposition: form-data; name=\"note\"", &vec![b'a'; (1 << 20) + 10])]);
+    let r = send_raw(&a, upload_head(&t, "Transfer-Encoding: chunked\r\n", ""), chunked(&field, 65_536)).unwrap();
+    assert_eq!(r.status, 413);
+    // within the limit: taken
+    let small = multipart(&[(TOKEN_FIELD, t.as_bytes()), (&file_part("f"), &vec![1u8; 1000])]);
+    let r = send_raw(&a, upload_head(&t, &format!("Content-Length: {}\r\n", small.len()), ""), small.clone()).unwrap();
+    assert_eq!(String::from_utf8_lossy(&r.body), "|1|f:f.bin:1000");
+    s.stop();
+    let (s, a) = start(Config { max_upload: 0, ..Config::default() });
+    let r = send_raw(&a, upload_head(&t, &format!("Content-Length: {}\r\n", small.len()), ""), small).unwrap();
+    assert_eq!(r.status, 413, "0: no uploads");
+    assert!(soon(|| files_waiting() == before));
+    s.stop();
+}
+
+/// The token may come after the file (which waits in a temporary file); a wrong token, or none,
+/// keeps no file: 403 and nothing left. `X-CSRF-Token` as for any post.
+#[test]
+fn a_forged_upload_keeps_no_file() {
+    let _one = FOLDER.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, a) = start(Config::default());
+    let t = phs::secure::token();
+    let before = files_waiting();
+    let file = file_part("f");
+    let data = vec![3u8; 300_000];
+    let send = |parts: &[(&str, &[u8])], extra: &str| {
+        let b = multipart(parts);
+        send_raw(&a, upload_head(&t, &format!("Content-Length: {}\r\n", b.len()), extra), b).unwrap()
+    };
+    let r = send(&[(&file, &data), (TOKEN_FIELD, t.as_bytes())], "");
+    assert_eq!((r.status, String::from_utf8_lossy(&r.body).into_owned()), (200, "|1|f:f.bin:300000".to_string()), "the token after the file");
+    let wrong = phs::secure::token();
+    for (parts, extra) in [
+        (vec![(file.as_str(), data.as_slice()), (TOKEN_FIELD, wrong.as_bytes())], ""),
+        (vec![(TOKEN_FIELD, wrong.as_bytes()), (file.as_str(), data.as_slice())], ""),
+        (vec![(file.as_str(), data.as_slice())], ""),
+        (vec![(TOKEN_FIELD, t.as_bytes()), (file.as_str(), data.as_slice())], "X-CSRF-Token: 0000\r\n"),
+    ] {
+        let r = send(&parts, extra);
+        assert_eq!(r.status, 403, "{extra}");
+        assert_eq!(files_waiting(), before, "a forged form left a file");
+    }
+    let r = send(&[(&file, &data)], &format!("X-CSRF-Token: {t}\r\n"));
+    assert_eq!(String::from_utf8_lossy(&r.body), "|1|f:f.bin:300000", "the token in the header");
+    // another site: refused on the head, before its body is read
+    let r = send(&[(TOKEN_FIELD, t.as_bytes()), (&file, &data)], "Sec-Fetch-Site: cross-site\r\n");
+    assert_eq!(r.status, 403);
+    // no page takes it: its files are read off, never written
+    let b = multipart(&[(&file, &data)]);
+    let r = send_raw(&a, format!("POST /nothing HTTP/1.1\r\nHost: t\r\nContent-Type: multipart/form-data; boundary=B0und\r\nContent-Length: {}\r\n\r\n", b.len()), b).unwrap();
+    assert_eq!(r.status, 404);
+    assert!(soon(|| files_waiting() == before));
+    s.stop();
+}
+
+/// What looks like the boundary inside a file is the file's: the bytes come back as they were.
+#[test]
+fn a_boundary_look_alike_inside_a_file_is_data() {
+    let _one = FOLDER.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, a) = start(Config::default());
+    let t = phs::secure::token();
+    let mut data = b"--B0und\r\n--B0un\r\n\r\n--B0unx\r\n-B0und--\r\n\r\n-B0und-\r--B0und\n--B0und".to_vec();
+    data.extend(std::iter::repeat_n(b"\r\n--B0un".as_slice(), 20_000).flatten());
+    let b = multipart(&[(TOKEN_FIELD, t.as_bytes()), ("Content-Disposition: form-data; name=\"keep\"; filename=\"look.bin\"", &data)]);
+    let r = send_raw(&a, upload_head(&t, "Transfer-Encoding: chunked\r\n", ""), chunked(&b, 4093)).unwrap();
+    assert_eq!(String::from_utf8_lossy(&r.body), format!("|1|keep:look.bin:{}", data.len()));
+    let kept = std::env::temp_dir().join(format!("phs-kept-{}", std::process::id())).join("look.bin");
+    assert_eq!(std::fs::read(&kept).unwrap(), data);
+    let _ = std::fs::remove_file(kept);
+    s.stop();
+}
+
+/// FastCGI: a multipart body in STDIN records is read as it comes too (3 MiB past --max-body's
+/// 1 MiB), and the connection goes on.
+#[test]
+fn fastcgi_streams_uploads() {
+    use phs::fastcgi::{read_response, request_bytes};
+    use std::io::{BufReader, Write};
+    let _one = FOLDER.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, addr) = start(Config { fastcgi: true, ..Config::default() });
+    let conn = std::net::TcpStream::connect(&addr).unwrap();
+    conn.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    let mut r = BufReader::new(conn.try_clone().unwrap());
+    let mut w = conn;
+    let t = phs::secure::token();
+    let cookie = format!("phs_csrf={t}");
+    let body = multipart(&[(TOKEN_FIELD, t.as_bytes()), (&file_part("f"), &vec![9u8; 3 << 20])]);
+    let len = body.len().to_string();
+    let p = [
+        ("REQUEST_METHOD", "POST"),
+        ("REQUEST_URI", "/upload"),
+        ("SERVER_PROTOCOL", "HTTP/1.1"),
+        ("HTTP_HOST", "t"),
+        ("HTTP_COOKIE", cookie.as_str()),
+        ("CONTENT_TYPE", "multipart/form-data; boundary=B0und"),
+        ("CONTENT_LENGTH", len.as_str()),
+    ];
+    let before = files_waiting();
+    w.write_all(&request_bytes(1, true, &p, &body)).unwrap();
+    let (status, _, got) = read_response(&mut r, 1).unwrap();
+    assert_eq!((status, String::from_utf8_lossy(&got).into_owned()), (200, format!("|1|f:f.bin:{}", 3 << 20)));
+    w.write_all(&request_bytes(2, true, &[("REQUEST_METHOD", "GET"), ("REQUEST_URI", "/"), ("HTTP_HOST", "t")], b"")).unwrap();
+    assert_eq!(read_response(&mut r, 2).unwrap().0, 200, "the connection goes on");
+    assert!(soon(|| files_waiting() == before));
+    s.stop();
+}
+
+/// Reading an upload is not the page's time: one that takes longer than `page_limit` but keeps
+/// `min_body_rate` is taken; one slower than the rate is ended, and its file goes.
+#[test]
+fn an_upload_is_held_to_its_pace_not_to_the_page_limit() {
+    use std::io::{Read, Write};
+    let _one = FOLDER.lock().unwrap_or_else(|e| e.into_inner());
+    let cfg = || Config { page_limit: Duration::from_secs(1), body_grace: Duration::from_secs(1), min_body_rate: 64 * 1024, ..Config::default() };
+    let (s, a) = start(cfg());
+    let t = phs::secure::token();
+    let before = files_waiting();
+    let body = multipart(&[(TOKEN_FIELD, t.as_bytes()), (&file_part("f"), &vec![5u8; 600_000])]);
+    // about 200 KB/s for 3 s: past the page's 1 s, within the pace
+    let mut c = Kept::open(&a);
+    c.send(&upload_head(&t, &format!("Content-Length: {}\r\n", body.len()), ""));
+    let t0 = Instant::now();
+    for piece in body.chunks(40_000) {
+        c.w.write_all(piece).unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let r = c.answer();
+    assert!(t0.elapsed() > Duration::from_secs(2), "{:?}", t0.elapsed());
+    assert_eq!((r.status, String::from_utf8_lossy(&r.body).into_owned()), (200, "|1|f:f.bin:600000".to_string()));
+    assert_eq!(s.replaced.load(std::sync::atomic::Ordering::SeqCst), 0, "the watch left it alone");
+    c.send(GET);
+    assert_eq!(c.answer().status, 200, "and the connection goes on");
+    // 10 bytes a second: ended once past the grace and the rate, its file deleted
+    let mut c = std::net::TcpStream::connect(&a).unwrap();
+    c.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+    c.write_all(upload_head(&t, &format!("Content-Length: {}\r\n", body.len()), "").as_bytes()).unwrap();
+    c.write_all(&body[..2000]).unwrap();
+    let t0 = Instant::now();
+    let mut ended = false;
+    let mut b = [0u8; 256];
+    while !ended && t0.elapsed() < Duration::from_secs(8) {
+        if c.write_all(&body[2000..2001]).is_err() {
+            ended = true;
+        }
+        match c.read(&mut b) {
+            Ok(0) => ended = true,
+            Err(e) if !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => ended = true,
+            _ => {}
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(ended && t0.elapsed() < Duration::from_secs(4), "a sender below the rate is ended: {:?}", t0.elapsed());
+    assert!(soon(|| files_waiting() == before), "its file is gone");
+    s.stop();
+}
+
+/// The uploads folder unusable (a file where it should be): 500 and the connection closed, nothing
+/// left; once it is usable again, uploads work.
+#[test]
+fn an_upload_that_cannot_be_stored_answers_500() {
+    let _one = FOLDER.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, a) = start(Config::default());
+    let t = phs::secure::token();
+    let folder = phs::upload::folder();
+    assert!(soon(|| files_waiting() == 0), "the other tests left nothing");
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::write(&folder, b"not a folder").unwrap();
+    let body = multipart(&[(TOKEN_FIELD, t.as_bytes()), (&file_part("f"), &vec![1u8; 200_000])]);
+    let r = send_raw(&a, upload_head(&t, &format!("Content-Length: {}\r\n", body.len()), ""), body.clone());
+    std::fs::remove_file(&folder).unwrap();
+    let r = r.unwrap();
+    assert_eq!((r.status, r.header("connection")), (500, Some("close")), "{}", String::from_utf8_lossy(&r.body));
+    assert_eq!(files_waiting(), 0);
+    let r = send_raw(&a, upload_head(&t, &format!("Content-Length: {}\r\n", body.len()), ""), body).unwrap();
+    assert_eq!(String::from_utf8_lossy(&r.body), "|1|f:f.bin:200000");
     s.stop();
 }

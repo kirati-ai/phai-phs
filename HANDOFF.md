@@ -339,3 +339,18 @@ phai-os แก้ในสำเนาของเรา (crates/FROM-PHAI-OS.md
 **ยังไม่ทำ:** multipart แบบไหล (body ยังอยู่ใน RAM ไม่เกิน `--max-body`); ล้างความลับใน RAM แบบแน่นอน (phai-crypto ห้าม unsafe: เป็นการตัดสินใจ
 ของเจ้านาย); ส่วน Linux (seccomp, landlock, โฟลเดอร์ของ root) compile ผ่านแต่ยังไม่รันบน Alpine-Phai; สลับลิงก์ระหว่างสองครั้งที่ดู
 (phai-beneath นอก Linux); netlink ใน seccomp ต้องลอง getaddrinfo บน phai-os; สถานะเกิน 999 ใน phai-http
+
+## 2026-12-12 (ต่อ): ส่วนที่เหลือของรอบ v2/v3 ทำแล้ว (phai-phs's session)
+
+เจ้านาย: "แล้วทำไมไม่ทำ" ถึงรายการ "ยังไม่ทำ" ข้างบน ทั้งหมดทำแล้ว:
+- อัปโหลดแบบไหล: ไฟล์อ่านจาก socket ทีละ 64 KiB ลงดิสก์ทันที (HTTP ทั้ง Content-Length และ chunked, FastCGI STDIN); ไฟล์ก่อน token รอใน
+  ไฟล์ชั่วคราว ลบทิ้งถ้า token ผิดหรือไม่มา; `--max-upload` / `max_upload` (64 MiB, 0 = ไม่รับ); เวลาอ่าน body ไม่นับใน page_limit แต่ต้องได้
+  ความเร็วขั้นต่ำ (`body_grace` + ที่ได้แล้ว / `min_body_rate`); ดิสก์เขียนไม่ได้ตอบ 500 ไม่เหลือไฟล์; token ถูกที่มาหลังไฟล์ตอนนี้รับ
+- phai-crypto ล้างความลับจริง: `wipe` (write_volatile) ฟังก์ชันเดียวที่ `allow(unsafe_code)` ใต้ `deny(unsafe_code)`
+- phai-beneath บน Windows: ถือโฟลเดอร์ไว้แล้วถามที่อยู่จริง (GetFinalPathNameByHandleW): junction ที่สลับเข้ามาระหว่างนั้นถูกปฏิเสธ
+- phai-http: สถานะนอก 100-599 ส่งเป็น 500; ตัว compile: เฉพาะฟอร์ม post จำว่า action ไปเว็บอื่น
+- **บน Alpine-Phai (เปิด VM เองแล้วปิดแล้ว):** phai-box 7 (เพิ่ม `the_network_still_finds_names_without_netlink`: netlink EPERM, getaddrinfo
+  ยังหาชื่อได้), `phai-box-try` ปฏิเสธครบ 11 ทาง, phai-beneath 4, phai-crypto 51, phs 58 + server 34 + wall 1, phs-cli 25 (รวม
+  `data_folder_only_under_roots_folders`) ผ่านทั้งหมด; เทสต์ `serve` ครบวงจรต้องมี cargo บนเครื่อง จึงรันบน Windows (ผ่าน)
+- ยังเหลือตามธรรมชาติ (เขียนใน doc ของ crate): hard link ออกนอก root (RESOLVE_BENEATH ก็ไม่กัน), ตัวแปรชั่วคราวของเลขใหญ่ใน ed25519/ecdsa;
+  การแก้ใน crates ของ phai-os ทั้งหมดต้องส่งกลับให้ session ของ phai-os (crates/FROM-PHAI-OS.md)

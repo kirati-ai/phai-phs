@@ -64,17 +64,24 @@ impl Request {
     }
 
     /// [`Request::new`] for a request that changes something: with `gate` (the visitor's CSRF
-    /// token) a multipart form writes no file unless its `_csrf` field came first and is right.
+    /// token) a multipart form keeps no file unless its token is right (`upload::Gate`).
     pub(crate) fn new_gated(http: phai_http::Request, path: String, dev: bool, gate: Option<&str>) -> Request {
-        let query = http.query_pairs();
         let mut form = http.form();
         let mut uploads = Vec::new();
         if let Some(b) = http.header("content-type").and_then(crate::upload::boundary) {
-            if let Some((fields, files)) = crate::upload::parse_gated(&http.body, &b, &crate::upload::folder(), gate) {
+            let gate = gate.map_or(crate::upload::Gate::Open, |t| crate::upload::Gate::new(Some(t), http.header("x-csrf-token")));
+            if let Ok((fields, files)) = crate::upload::parse_stream(&mut &http.body[..], &b, &crate::upload::folder(), gate, &crate::upload::Caps::NONE) {
                 form = fields;
                 uploads = files;
             }
         }
+        Request::new_with_parts(http, path, dev, form, uploads)
+    }
+
+    /// A request whose form was read already: a multipart body read off the connection as it
+    /// came (`upload::parse_stream`), so `http.body` is empty.
+    pub(crate) fn new_with_parts(http: phai_http::Request, path: String, dev: bool, form: Vec<(String, String)>, uploads: Vec<crate::upload::Upload>) -> Request {
+        let query = http.query_pairs();
         let set = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         let https = crate::secure::is_https(&http);
         let csrf = match http.cookie(&crate::secure::cookie_name(crate::secure::CSRF_COOKIE, https)).filter(|c| crate::secure::is_token(c)) {

@@ -95,9 +95,11 @@ pub struct SiteConf {
     /// Connections at once and requests a second from one address (32 and 100).
     pub max_per_ip: Option<i64>,
     pub rate_per_ip: Option<i64>,
+    /// The most a multipart upload may hold, in megabytes (64; 0: no uploads): `--max-upload`.
+    pub max_upload: Option<i64>,
 }
 
-const SITE_KEYS: [&str; 15] = ["name", "package", "allow_rollback", "phsa", "listen", "fastcgi", "user", "threads", "page_limit", "session_idle", "data", "trust_proxy", "wall", "max_per_ip", "rate_per_ip"];
+const SITE_KEYS: [&str; 16] = ["name", "package", "allow_rollback", "phsa", "listen", "fastcgi", "user", "threads", "page_limit", "session_idle", "data", "trust_proxy", "wall", "max_per_ip", "rate_per_ip", "max_upload"];
 
 pub fn site_conf(file: &Path, state: &Path) -> Result<SiteConf, String> {
     let text = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
@@ -127,6 +129,7 @@ pub fn site_conf(file: &Path, state: &Path) -> Result<SiteConf, String> {
         wall: c.str("wall")?,
         max_per_ip: c.int("max_per_ip")?,
         rate_per_ip: c.int("rate_per_ip")?,
+        max_upload: c.int("max_upload")?,
     })
 }
 
@@ -372,6 +375,9 @@ impl Site {
         }
         if let Some(n) = c.rate_per_ip {
             cmd.arg("--rate-per-ip").arg(n.max(1).to_string());
+        }
+        if let Some(n) = c.max_upload {
+            cmd.arg("--max-upload").arg(n.max(0).to_string());
         }
         cmd.current_dir(&c.data).env("PHS_DATA", &c.data).env("PHS_WALL", c.wall.as_deref().unwrap_or("1")).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         #[cfg(unix)]

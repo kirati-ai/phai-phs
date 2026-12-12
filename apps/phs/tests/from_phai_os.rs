@@ -11,7 +11,7 @@ use std::process::Command;
 const CRATES: [&str; 7] = ["phai-http", "phai-crypto", "phai-sys", "phai-beneath", "phai-box", "phai-tar", "phai-fw"];
 /// The files changed here on purpose (crates/FROM-PHAI-OS.md): phai-fw's test of phai-os's CD file,
 /// and phai-http's keep-alive until phai-os takes it (then take it off this list).
-const CHANGED_HERE: [&str; 12] = [
+const CHANGED_HERE: [&str; 19] = [
     "crates/phai-fw/src/tests.rs",
     "crates/phai-http/src/lib.rs",
     "crates/phai-crypto/src/aes.rs",
@@ -19,6 +19,13 @@ const CHANGED_HERE: [&str; 12] = [
     "crates/phai-crypto/src/lib.rs",
     "crates/phai-crypto/src/rsa.rs",
     "crates/phai-crypto/src/x25519.rs",
+    "crates/phai-crypto/src/chacha.rs",
+    "crates/phai-crypto/src/cmac.rs",
+    "crates/phai-crypto/src/ed25519.rs",
+    "crates/phai-crypto/src/mac.rs",
+    "crates/phai-crypto/src/p256.rs",
+    "crates/phai-crypto/src/sha512.rs",
+    "crates/phai-crypto/src/shacrypt.rs",
     "crates/phai-box/src/seccomp.rs",
     "crates/phai-box/src/landlock.rs",
     "crates/phai-box/src/windows.rs",

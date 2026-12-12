@@ -146,37 +146,59 @@ pub enum Refused {
     Role(u16, u8),
 }
 
-/// Reads one whole request: BEGIN_REQUEST, its PARAMS, its STDIN. Management records
-/// (GET_VALUES) are answered on the way. One request at a time on a connection (no multiplexing,
-/// as nginx and Apache send).
+/// Answers a management record (id 0): GET_VALUES, anything else UNKNOWN_TYPE.
+fn manage<W: Write>(conn: &mut W, rec: &Record) -> io::Result<()> {
+    if rec.kind != GET_VALUES {
+        return write_record(conn, UNKNOWN_TYPE, 0, &[rec.kind, 0, 0, 0, 0, 0, 0, 0]);
+    }
+    let asked = read_pairs(&rec.content).unwrap_or_default();
+    let mut answer: Vec<(&str, &str)> = Vec::new();
+    for (n, _) in &asked {
+        match n.as_str() {
+            "FCGI_MAX_CONNS" => answer.push(("FCGI_MAX_CONNS", "1024")),
+            "FCGI_MAX_REQS" => answer.push(("FCGI_MAX_REQS", "1024")),
+            "FCGI_MPXS_CONNS" => answer.push(("FCGI_MPXS_CONNS", "0")),
+            _ => {}
+        }
+    }
+    write_record(conn, GET_VALUES_RESULT, 0, &write_pairs(&answer))?;
+    conn.flush()
+}
+
+/// Reads one whole request: BEGIN_REQUEST, its PARAMS, its STDIN (at most `max_body`, in
+/// memory). Management records (GET_VALUES) are answered on the way. One request at a time on a
+/// connection (no multiplexing, as nginx and Apache send).
 pub fn read_request<S: Read + Write>(conn: &mut S, max_body: usize, max_params: usize) -> Result<Option<Incoming>, Refused> {
+    let Some(mut inc) = read_head(conn, max_params)? else { return Ok(None) };
+    let mut body = Vec::new();
+    let mut stdin = Stdin::new(conn, inc.id);
+    let mut piece = [0u8; 8192];
+    loop {
+        let n = stdin.read(&mut piece).map_err(Refused::Gone)?;
+        if n == 0 {
+            break;
+        }
+        if body.len() + n > max_body {
+            return Err(Refused::TooLarge(inc.id, inc.keep));
+        }
+        body.extend_from_slice(&piece[..n]);
+    }
+    inc.request.body = body;
+    Ok(Some(inc))
+}
+
+/// Reads a request up to its body: BEGIN_REQUEST and its PARAMS, to the empty PARAMS record. The
+/// body follows in STDIN records: [`Stdin`] reads it as it comes (`request.body` is empty).
+pub fn read_head<S: Read + Write>(conn: &mut S, max_params: usize) -> Result<Option<Incoming>, Refused> {
     let mut id = None;
     let mut keep = false;
     let mut params = Vec::new();
-    let mut params_done = false;
-    let mut body = Vec::new();
     loop {
         let Some(rec) = read_record(conn).map_err(Refused::Gone)? else {
             return if id.is_none() { Ok(None) } else { Err(Refused::Gone(io::ErrorKind::UnexpectedEof.into())) };
         };
         match rec.kind {
-            GET_VALUES if rec.id == 0 => {
-                let asked = read_pairs(&rec.content).unwrap_or_default();
-                let mut answer: Vec<(&str, &str)> = Vec::new();
-                for (n, _) in &asked {
-                    match n.as_str() {
-                        "FCGI_MAX_CONNS" => answer.push(("FCGI_MAX_CONNS", "1024")),
-                        "FCGI_MAX_REQS" => answer.push(("FCGI_MAX_REQS", "1024")),
-                        "FCGI_MPXS_CONNS" => answer.push(("FCGI_MPXS_CONNS", "0")),
-                        _ => {}
-                    }
-                }
-                write_record(conn, GET_VALUES_RESULT, 0, &write_pairs(&answer)).map_err(Refused::Gone)?;
-                conn.flush().map_err(Refused::Gone)?;
-            }
-            k if rec.id == 0 => {
-                write_record(conn, UNKNOWN_TYPE, 0, &[k, 0, 0, 0, 0, 0, 0, 0]).map_err(Refused::Gone)?;
-            }
+            _ if rec.id == 0 => manage(conn, &rec).map_err(Refused::Gone)?,
             BEGIN_REQUEST => {
                 if let Some(current) = id {
                     // a second request while one is being read: no multiplexing
@@ -195,31 +217,71 @@ pub fn read_request<S: Read + Write>(conn: &mut S, max_body: usize, max_params: 
             ABORT_REQUEST if Some(rec.id) == id => return Err(Refused::Gone(io::ErrorKind::ConnectionAborted.into())),
             PARAMS if Some(rec.id) == id => {
                 if rec.content.is_empty() {
-                    params_done = true;
-                } else {
-                    if params.len() + rec.content.len() > max_params {
-                        return Err(Refused::TooLarge(rec.id, keep));
-                    }
-                    params.extend_from_slice(&rec.content);
-                }
-            }
-            STDIN if Some(rec.id) == id => {
-                if rec.content.is_empty() {
-                    if !params_done {
-                        return Err(Refused::Gone(io::Error::new(io::ErrorKind::InvalidData, "FastCGI: STDIN before PARAMS ended")));
-                    }
                     let pairs = read_pairs(&params).ok_or_else(|| Refused::Gone(io::Error::new(io::ErrorKind::InvalidData, "FastCGI: bad PARAMS")))?;
-                    let id = id.unwrap();
+                    let id = rec.id;
                     let remote = pairs.iter().find(|(k, _)| k == "REMOTE_ADDR").and_then(|(_, v)| v.trim().parse().ok());
-                    return Ok(Some(Incoming { id, keep, request: to_request(&pairs, body), remote }));
+                    return Ok(Some(Incoming { id, keep, request: to_request(&pairs, Vec::new()), remote }));
                 }
-                if body.len() + rec.content.len() > max_body {
+                if params.len() + rec.content.len() > max_params {
                     return Err(Refused::TooLarge(rec.id, keep));
                 }
-                body.extend_from_slice(&rec.content);
+                params.extend_from_slice(&rec.content);
             }
-            DATA => {}
-            _ => {} // a record of another request id: dropped
+            STDIN if Some(rec.id) == id => return Err(Refused::Gone(io::Error::new(io::ErrorKind::InvalidData, "FastCGI: STDIN before PARAMS ended"))),
+            _ => {} // DATA, or a record of another request id: dropped
+        }
+    }
+}
+
+/// A request's body as it comes, in its STDIN records, to the empty one. Management records on
+/// the way are answered, another request's records dropped; ABORT_REQUEST, or the connection
+/// ending first, is an error, never a short body taken as whole.
+pub struct Stdin<'a, S: Read + Write> {
+    conn: &'a mut S,
+    id: u16,
+    rec: Vec<u8>,
+    at: usize,
+    done: bool,
+}
+
+impl<'a, S: Read + Write> Stdin<'a, S> {
+    pub fn new(conn: &'a mut S, id: u16) -> Self {
+        Stdin { conn, id, rec: Vec::new(), at: 0, done: false }
+    }
+
+    /// The empty STDIN record came: the next request starts on the connection.
+    pub fn done(&self) -> bool {
+        self.done
+    }
+}
+
+impl<S: Read + Write> Read for Stdin<'_, S> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        loop {
+            if self.at < self.rec.len() {
+                let n = buf.len().min(self.rec.len() - self.at);
+                buf[..n].copy_from_slice(&self.rec[self.at..self.at + n]);
+                self.at += n;
+                return Ok(n);
+            }
+            if self.done {
+                return Ok(0);
+            }
+            let rec = read_record(self.conn)?.ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))?;
+            match rec.kind {
+                _ if rec.id == 0 => manage(self.conn, &rec)?,
+                STDIN if rec.id == self.id => {
+                    self.done = rec.content.is_empty();
+                    self.rec = rec.content;
+                    self.at = 0;
+                }
+                ABORT_REQUEST if rec.id == self.id => return Err(io::ErrorKind::ConnectionAborted.into()),
+                BEGIN_REQUEST if rec.id != self.id => end_request(self.conn, rec.id, 0, CANT_MPX_CONN)?,
+                _ => {}
+            }
         }
     }
 }

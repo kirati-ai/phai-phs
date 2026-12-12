@@ -72,8 +72,10 @@ pub struct Config {
     /// The whole head of a request must come within this (10 s): a visitor who sends a byte
     /// now and then (slowloris) no longer holds a thread for ever (p5).
     pub head_timeout: Duration,
-    /// The body must come at least this fast, after 10 s of grace (16 KB/s).
+    /// The body must come at least this fast, after `body_grace` (16 KB/s).
     pub min_body_rate: u64,
+    /// The grace before `min_body_rate` holds (10 s).
+    pub body_grace: Duration,
     /// Connections open at once from one address (32); more get 503. 0: no limit (the rate holds).
     /// Behind a trusted proxy: requests under way at once from each visitor it names.
     pub max_per_ip: usize,
@@ -87,6 +89,10 @@ pub struct Config {
     pub keep_alive: Duration,
     /// The most requests on one connection (1,000); the last is answered `Connection: close`.
     pub keep_alive_requests: usize,
+    /// The most a `multipart/form-data` body may hold, files and all (64 MiB; 0: no uploads).
+    /// It is read as it comes, the files straight to disk: only its text fields are held in
+    /// memory, within `limits.body` (`--max-body`), which every other body is read whole within.
+    pub max_upload: u64,
 }
 
 /// `127.0.0.1,::1` or `none`, as `--trust-proxy` and `PHS_TRUST_PROXY` take it.
@@ -119,11 +125,13 @@ impl Default for Config {
             trust_proxy: vec![std::net::Ipv4Addr::LOCALHOST.into(), std::net::Ipv6Addr::LOCALHOST.into()],
             head_timeout: Duration::from_secs(10),
             min_body_rate: 16 * 1024,
+            body_grace: Duration::from_secs(10),
             max_per_ip: 32,
             rate_per_ip: 100.0,
             burst_per_ip: 200.0,
             keep_alive: Duration::from_secs(5),
             keep_alive_requests: 1000,
+            max_upload: 64 << 20,
         }
     }
 }
@@ -166,6 +174,7 @@ impl Config {
                 "--stop-file" => c.stop_file = Some(value("--stop-file")?.into()),
                 "--bind-wait" => c.bind_wait = Duration::from_secs(value("--bind-wait")?.parse().map_err(|_| "--bind-wait takes seconds")?),
                 "--max-body" => c.limits.body = value("--max-body")?.parse::<usize>().map_err(|_| "--max-body takes megabytes")?.max(1) << 20,
+                "--max-upload" => c.max_upload = value("--max-upload")?.parse::<u64>().map_err(|_| "--max-upload takes megabytes (0: no uploads)")?.saturating_mul(1 << 20),
                 "--trust-proxy" => c.trust_proxy = parse_trust(&value("--trust-proxy")?)?,
                 "--max-per-ip" => c.max_per_ip = value("--max-per-ip")?.parse().map_err(|_| "--max-per-ip takes a number (0: no limit)")?,
                 "--rate-per-ip" => {
@@ -174,7 +183,7 @@ impl Config {
                 }
                 "--keep-alive" => c.keep_alive = Duration::from_secs(value("--keep-alive")?.parse().map_err(|_| "--keep-alive takes seconds (0: never)")?),
                 "--session-idle" => c.session_idle = Duration::from_secs(value("--session-idle")?.parse().map_err(|_| "--session-idle takes seconds")?),
-                other => return Err(format!("unknown argument {other} (--listen ADDR --root DIR --threads N --page-limit SECONDS --dev --fastcgi --stop-file FILE --bind-wait SECONDS --session-idle SECONDS --keep-alive SECONDS --max-body MB --trust-proxy IPS|none --max-per-ip N --rate-per-ip N)")),
+                other => return Err(format!("unknown argument {other} (--listen ADDR --root DIR --threads N --page-limit SECONDS --dev --fastcgi --stop-file FILE --bind-wait SECONDS --session-idle SECONDS --keep-alive SECONDS --max-body MB --max-upload MB --trust-proxy IPS|none --max-per-ip N --rate-per-ip N)")),
             }
         }
         c.threads = c.threads.max(1);
@@ -538,6 +547,8 @@ struct Shared<D: 'static> {
     /// Threads not started in place of stuck ones (past the most stuck at once): one is started
     /// when a stuck one ends.
     owed: AtomicUsize,
+    /// Connections answered and to be closed gently (see [`closer`]).
+    closer: SyncSender<(TcpStream, u16)>,
 }
 
 /// Starts serving `site` and returns at once.
@@ -584,6 +595,7 @@ pub fn serve<D: 'static>(site: Site<D>, cfg: Config) -> io::Result<Server> {
         door: door.clone(),
         stuck: AtomicUsize::new(0),
         owed: AtomicUsize::new(0),
+        closer: closer(),
     });
     for _ in 0..cfg.threads {
         start_worker(shared.clone());
@@ -597,7 +609,8 @@ pub fn serve<D: 'static>(site: Site<D>, cfg: Config) -> io::Result<Server> {
         let stop = stop.clone();
         let fastcgi = cfg.fastcgi;
         let waiting = waiting.clone();
-        std::thread::Builder::new().name("phs-accept".into()).spawn(move || accept(listener, tx, stop, fastcgi, waiting, door))?;
+        let closer = shared.closer.clone();
+        std::thread::Builder::new().name("phs-accept".into()).spawn(move || accept(listener, tx, stop, fastcgi, waiting, door, closer))?;
     }
     Ok(Server { addr, stop, served, replaced, waiting, busy })
 }
@@ -659,14 +672,17 @@ fn bind(addr: &str, wait: Duration) -> io::Result<TcpListener> {
 /// Answers the connections turned away (every thread busy, the queue full) off the accept loop:
 /// 503, the sending side closed, then what the visitor sent read off (at most 64 KB or one
 /// second), so the answer is not lost to a reset (a socket closed with unread data resets).
-/// Its own queue has an end: past it a connection is dropped as it is.
+/// Status 0: answered already (an upload refused while it came), only closed so. Its own queue
+/// has an end: past it a connection is dropped as it is.
 fn closer() -> SyncSender<(TcpStream, u16)> {
     let (tx, rx) = sync_channel::<(TcpStream, u16)>(256);
     let _ = std::thread::Builder::new().name("phs-closer".into()).spawn(move || {
         for (conn, status) in rx {
             let _ = conn.set_write_timeout(Some(Duration::from_secs(1)));
             let _ = conn.set_read_timeout(Some(Duration::from_millis(200)));
-            let _ = (&conn).write_all(&turned_away(status).to_bytes(now_unix(), false));
+            if status != 0 {
+                let _ = (&conn).write_all(&turned_away(status).to_bytes(now_unix(), false));
+            }
             let _ = conn.shutdown(std::net::Shutdown::Write);
             let t = Instant::now();
             let mut buf = [0u8; 8192];
@@ -682,8 +698,7 @@ fn closer() -> SyncSender<(TcpStream, u16)> {
     tx
 }
 
-fn accept(listener: TcpListener, tx: SyncSender<(TcpStream, crate::guard::Ticket)>, stop: Arc<AtomicBool>, fastcgi: bool, waiting: Arc<AtomicUsize>, door: Arc<crate::guard::Door>) {
-    let turned_away = closer();
+fn accept(listener: TcpListener, tx: SyncSender<(TcpStream, crate::guard::Ticket)>, stop: Arc<AtomicBool>, fastcgi: bool, waiting: Arc<AtomicUsize>, door: Arc<crate::guard::Door>, turned_away: SyncSender<(TcpStream, u16)>) {
     for conn in listener.incoming() {
         let stopping = stop.load(Ordering::SeqCst);
         let Ok(conn) = conn else {
@@ -1036,10 +1051,46 @@ fn handle<D: 'static>(shared: &Shared<D>, conn: &TcpStream, db: &mut Option<D>, 
             Some(Ok(t)) => Some(t),
             None => None,
         };
-        // the body: 10 s, and its length at the slowest rate allowed (the limit's, when chunked)
-        let len = http.header("content-length").and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(cfg.limits.body as u64).min(cfg.limits.body as u64);
-        reader.get_mut().until = Instant::now() + Duration::from_secs(10) + Duration::from_secs(len / cfg.min_body_rate.max(1));
-        if let Err(e) = phai_http::read_request_body(&mut reader, &mut http, &cfg.limits) {
+        // the body: 10 s, and its length at the slowest rate allowed (the limit's, when chunked).
+        // A multipart form is read as it comes, its files straight to disk (`stream_form`);
+        // any other body whole, within --max-body
+        let pace = |n: u64| Instant::now() + cfg.body_grace + Duration::from_secs(n / cfg.min_body_rate.max(1));
+        let mut form = None;
+        let mut body_read = true;
+        let framing = phai_http::request_framing(&http);
+        if let (Some(b), Ok(f @ (phai_http::Framing::Length(_) | phai_http::Framing::Chunked))) = (http.header("content-type").and_then(crate::upload::boundary), &framing) {
+            let got = match *f {
+                phai_http::Framing::Length(n) => {
+                    reader.get_mut().until = pace(n.min(cfg.max_upload));
+                    stream_form(shared, slot, &http, &b, &mut Framed::new(&mut reader, Some(n)), Some(n), visitor)
+                }
+                _ => {
+                    reader.get_mut().until = pace(cfg.max_upload);
+                    stream_form(shared, slot, &http, &b, &mut Framed::new(phai_http::Chunked::new(&mut reader), None), None, visitor)
+                }
+            };
+            match got {
+                Streamed::Parts(p, ended) => {
+                    form = Some(p);
+                    body_read = ended;
+                }
+                Streamed::Refused(r) => {
+                    // the rest of the body is still on the way: answer, then close gently
+                    let mut wire = HttpWire { w: BufWriter::new(conn), keep: false, head_only: http.method == "HEAD", minor: http.minor, chunked: false, started: false, slot: Some(slot) };
+                    let _ = send_reply(&mut wire, r, &cfg.root);
+                    drop(wire);
+                    if let Ok(c) = conn.try_clone() {
+                        let _ = shared.closer.try_send((c, 0));
+                    }
+                    return;
+                }
+                Streamed::Gone => return,
+            }
+        } else if let Err(e) = {
+            let len = http.header("content-length").and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(cfg.limits.body as u64).min(cfg.limits.body as u64);
+            reader.get_mut().until = pace(len);
+            phai_http::read_request_body(&mut reader, &mut http, &cfg.limits)
+        } {
             if let Some(r) = phai_http::error_response(&e) {
                 crate::log::refused(r.status, "a broken, large or slow body", visitor, &http.path);
                 say(r);
@@ -1049,15 +1100,17 @@ fn handle<D: 'static>(shared: &Shared<D>, conn: &TcpStream, db: &mut Option<D>, 
             return;
         }
         // kept only when the asker lets it, the connection has not served its most, no more
-        // wait than threads are free, and the server is not stopping
+        // wait than threads are free, the server is not stopping, and a streamed body was read to
+        // its very end (else the next request would begin inside it)
         let keep = !cfg.keep_alive.is_zero()
+            && body_read
             && count < cfg.keep_alive_requests
             && asks_to_keep(&http)
             && !crowded(shared)
             && !shared.stop.load(Ordering::SeqCst);
         let head_only = http.method == "HEAD";
         let mut wire = HttpWire { w: BufWriter::new(conn), keep, head_only, minor: http.minor, chunked: false, started: false, slot: Some(slot) };
-        let whole = answer(shared, http, &mut wire, ensure_db(shared, db), slot, visitor);
+        let whole = answer(shared, http, form, &mut wire, ensure_db(shared, db), slot, visitor);
         after_panic(slot, db);
         // a page the watcher gave up on has had its 503: the connection is done
         if !whole || !wire.keep || wire.w.flush().is_err() || slot.given_up() {
@@ -1103,7 +1156,7 @@ fn fastcgi_conn<D: 'static>(shared: &Shared<D>, conn: &TcpStream, db: &mut Optio
                 return;
             }
         }
-        match fastcgi::read_request(&mut d, cfg.limits.body, cfg.limits.header_bytes * 4) {
+        match fastcgi::read_head(&mut d, cfg.limits.header_bytes * 4) {
             Ok(None) => return,
             Ok(Some(mut inc)) => {
                 if !first {
@@ -1111,7 +1164,7 @@ fn fastcgi_conn<D: 'static>(shared: &Shared<D>, conn: &TcpStream, db: &mut Optio
                 }
                 first = false;
                 let head_only = inc.request.method == "HEAD";
-                let keep = inc.keep;
+                let mut keep = inc.keep;
                 // REMOTE_ADDR is the visitor as the web server saw it; when that is a proxy the
                 // site trusts (another one in front of it), the visitor is in X-Forwarded-For
                 let proxied = inc.remote.is_some_and(|ip| cfg.trust_proxy.contains(&ip.to_canonical()));
@@ -1122,18 +1175,59 @@ fn fastcgi_conn<D: 'static>(shared: &Shared<D>, conn: &TcpStream, db: &mut Optio
                 // the web server's connection was let by at the door: each visitor is counted
                 // here, request by request (v3 HIGH-01)
                 let visit = visitor.map(|v| shared.door.admit(v));
+                if let Some(Err(why)) = visit {
+                    let status = if why == crate::guard::TurnedAway::TooFast { 429 } else { 503 };
+                    crate::log::refused(status, why_text(why), visitor, &inc.request.path);
+                    let mut r = text_reply(status, if status == 429 { "ขอถี่เกินไป ช้าลงหน่อย (too many requests)" } else { "ไม่ว่าง ลองใหม่อีกครู่ (busy, try again shortly)" });
+                    r.fields.push(("Retry-After".into(), if status == 429 { "1" } else { "2" }.into()));
+                    // its body read off (never into a form, never a file), up to --max-body: past
+                    // that the connection ends
+                    let mut stdin = fastcgi::Stdin::new(&mut d, inc.id);
+                    let drained = io::copy(&mut (&mut stdin).take(cfg.limits.body as u64 + 1), &mut io::sink()).is_ok() && stdin.done();
+                    let sent = send_reply(&mut fastcgi::FcgiWire::new(&mut d.w, inc.id, head_only), r, &cfg.root).is_ok();
+                    if d.w.flush().is_err() || !sent || !drained || !keep {
+                        return;
+                    }
+                    shared.served.fetch_add(1, Ordering::Relaxed);
+                    continue;
+                }
+                // the body, in STDIN records: a multipart form read as it comes, its files
+                // straight to disk (`stream_form`); any other body whole, within --max-body
+                let mut form = None;
+                if let Some(b) = inc.request.header("content-type").and_then(crate::upload::boundary) {
+                    let declared = inc.request.header("content-length").and_then(|v| v.trim().parse::<u64>().ok());
+                    let got = {
+                        let mut body = Framed::new(fastcgi::Stdin::new(&mut d, inc.id), None);
+                        stream_form(shared, slot, &inc.request, &b, &mut body, declared, visitor)
+                    };
+                    match got {
+                        Streamed::Parts(p, ended) => {
+                            form = Some(p);
+                            keep &= ended;
+                        }
+                        Streamed::Refused(r) => {
+                            let _ = send_reply(&mut fastcgi::FcgiWire::new(&mut d.w, inc.id, head_only), r, &cfg.root);
+                            let _ = d.w.flush();
+                            return;
+                        }
+                        Streamed::Gone => return,
+                    }
+                } else {
+                    let mut body = Vec::new();
+                    match fastcgi::Stdin::new(&mut d, inc.id).take(cfg.limits.body as u64 + 1).read_to_end(&mut body) {
+                        Err(_) => return,
+                        Ok(n) if n > cfg.limits.body => {
+                            // the rest of the body is still on the way: answer, then end the connection
+                            let _ = send_reply(&mut fastcgi::FcgiWire::new(&mut d.w, inc.id, false), text_reply(413, "ส่งมาใหญ่เกินไป (too large)"), &cfg.root);
+                            let _ = d.w.flush();
+                            return;
+                        }
+                        Ok(_) => inc.request.body = body,
+                    }
+                }
                 let whole = {
                     let mut wire = fastcgi::FcgiWire::new(&mut d.w, inc.id, head_only);
-                    match visit {
-                        Some(Err(why)) => {
-                            let status = if why == crate::guard::TurnedAway::TooFast { 429 } else { 503 };
-                            crate::log::refused(status, why_text(why), visitor, &inc.request.path);
-                            let mut r = text_reply(status, if status == 429 { "ขอถี่เกินไป ช้าลงหน่อย (too many requests)" } else { "ไม่ว่าง ลองใหม่อีกครู่ (busy, try again shortly)" });
-                            r.fields.push(("Retry-After".into(), if status == 429 { "1" } else { "2" }.into()));
-                            send_reply(&mut wire, r, &cfg.root).is_ok()
-                        }
-                        _ => answer(shared, inc.request, &mut wire, ensure_db(shared, db), slot, visitor),
-                    }
+                    answer(shared, inc.request, form, &mut wire, ensure_db(shared, db), slot, visitor)
                 };
                 after_panic(slot, db);
                 if d.w.flush().is_err() || !whole || !keep {
@@ -1163,9 +1257,145 @@ fn text_reply(status: u16, th: &str) -> Reply {
     r
 }
 
-/// Answers one request on any wire. `false` when the answer was cut short (the connection must
-/// end, so the other side does not take a half page for a whole one).
-fn answer<D: 'static>(shared: &Shared<D>, http: phai_http::Request, wire: &mut dyn Wire, db: Option<&D>, slot: &Slot, ip: Option<std::net::IpAddr>) -> bool {
+/// What [`stream_form`] came to.
+enum Streamed {
+    /// The form, and whether its body was read to its very end (else the connection must end).
+    Parts(crate::upload::Form, bool),
+    /// Refused before or while it was read: this answer, then the connection ends.
+    Refused(Reply),
+    /// The sender went away, or a time limit passed: no answer.
+    Gone,
+}
+
+/// A body that says when it ended: `Ok(0)` only where its framing ends it. With `left` (its
+/// `Content-Length`) the connection ending before is an error, where `take` would give a short
+/// body as whole; chunks and FCGI_STDIN say so themselves. With `pace` (when it began, the grace,
+/// the slowest rate allowed) it must keep coming: by `grace + got / rate` after it began it must
+/// have sent `got` bytes, else it is ended (TimedOut). This, not the page's time limit, holds a
+/// slow sender, so a large upload that keeps pace may take longer than a page may.
+struct Framed<R> {
+    r: R,
+    left: Option<u64>,
+    ended: bool,
+    pace: Option<(Instant, Duration, u64)>,
+    got: u64,
+}
+
+impl<R> Framed<R> {
+    fn new(r: R, left: Option<u64>) -> Framed<R> {
+        Framed { r, left, ended: false, pace: None, got: 0 }
+    }
+}
+
+impl<R: Read> Read for Framed<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        let want = match self.left {
+            Some(0) => {
+                self.ended = true;
+                return Ok(0);
+            }
+            Some(l) => buf.len().min(l.min(usize::MAX as u64) as usize),
+            None => buf.len(),
+        };
+        if let Some((from, grace, rate)) = self.pace {
+            if Instant::now() > from + grace + Duration::from_secs_f64(self.got as f64 / rate.max(1) as f64) {
+                return Err(io::Error::new(io::ErrorKind::TimedOut, "the body came too slowly"));
+            }
+        }
+        let n = self.r.read(&mut buf[..want])?;
+        self.got += n as u64;
+        match &mut self.left {
+            Some(_) if n == 0 => Err(io::Error::new(io::ErrorKind::UnexpectedEof, "the connection ended inside the body")),
+            Some(l) => {
+                *l -= n as u64;
+                Ok(n)
+            }
+            None => {
+                self.ended |= n == 0;
+                Ok(n)
+            }
+        }
+    }
+}
+
+/// Whether a multipart form's files may stay, from its head alone, as [`answer`] will check it:
+/// no page takes the request (404, 308, 400): none is written; a route open to others, or a
+/// request that changes nothing: all; else by the visitor's CSRF token ([`crate::upload::Gate`]).
+/// `Err`: the head is refused already (another site, another origin).
+fn upload_gate<D: 'static>(shared: &Shared<D>, http: &phai_http::Request) -> std::result::Result<crate::upload::Gate, (crate::secure::Refusal, &'static str)> {
+    use crate::upload::Gate;
+    let found = route::decode_path(&http.path)
+        .filter(|p| String::from_utf8_lossy(&phai_http::url::percent_decode(http.path.as_bytes())) == p.as_str())
+        .and_then(|p| shared.router.find(&p));
+    let Some((i, _)) = found else { return Ok(Gate::Shut) };
+    let r = &shared.site.routes[i];
+    match http.method.as_str() {
+        "POST" | "PUT" | "PATCH" | "DELETE" if !r.open => {}
+        "GET" | "HEAD" | "OPTIONS" | "POST" | "PUT" | "PATCH" | "DELETE" => return Ok(Gate::Open),
+        _ => return Ok(Gate::Shut), // 501
+    }
+    match crate::secure::check_origin(http) {
+        Ok(token) => Ok(Gate::new(Some(&token), http.header("x-csrf-token"))),
+        Err(crate::secure::Refusal::NoToken) => Ok(Gate::Shut),
+        Err(why) => Err((why, r.file)),
+    }
+}
+
+/// A multipart form read off the connection as it comes ([`crate::upload::parse_stream`]): the
+/// thread holds a piece of it at a time, whatever the files' size. The head is checked first, so a
+/// request from another site is refused before a byte of its body is read, and a file is written
+/// only where it may stay (`upload_gate`). `declared`: the length the head gave, refused at once
+/// past `max_upload`.
+fn stream_form<D: 'static, R: Read>(shared: &Shared<D>, slot: &Slot, http: &phai_http::Request, boundary: &str, body: &mut Framed<R>, declared: Option<u64>, ip: Option<std::net::IpAddr>) -> Streamed {
+    let cfg = &shared.cfg;
+    let too_large = || {
+        crate::log::refused(413, "an upload too large", ip, &http.path);
+        Streamed::Refused(text_reply(413, "ส่งมาใหญ่เกินไป (too large)"))
+    };
+    if cfg.max_upload == 0 || declared.is_some_and(|n| n > cfg.max_upload) {
+        return too_large();
+    }
+    let gate = match upload_gate(shared, http) {
+        Ok(g) => g,
+        Err((why, file)) => {
+            crate::log::refused(403, why.en(), ip, &format!("{} ({file})", http.path));
+            return Streamed::Refused(refusal(why, Vec::new()));
+        }
+    };
+    let caps = crate::upload::Caps { total: cfg.max_upload, field: cfg.limits.body, fields: cfg.limits.body };
+    // reading the body is no page at work: the watch leaves it to its own pace (`Framed`), and
+    // the page's clock starts when the page does
+    if !slot.finish() {
+        return Streamed::Gone;
+    }
+    body.pace = Some((Instant::now(), cfg.body_grace, cfg.min_body_rate));
+    let got = crate::upload::parse_stream(body, boundary, &crate::upload::folder(), gate, &caps);
+    slot.begin(since(shared));
+    match got {
+        Ok(form) => Streamed::Parts(form, true),
+        Err(crate::upload::StreamError::TooLarge) => too_large(),
+        // not a form: an empty one, as a form read whole gives (the connection ends unless the
+        // body was read to its end)
+        Err(crate::upload::StreamError::Malformed) => Streamed::Parts((Vec::new(), Vec::new()), body.ended),
+        Err(crate::upload::StreamError::Io(e)) => {
+            crate::log::refused(0, &format!("an upload cut short ({e})"), ip, &http.path);
+            Streamed::Gone
+        }
+        // what was written is deleted already (each file an Upload): the visitor hears why
+        Err(crate::upload::StreamError::Disk(e)) => {
+            eprintln!("phs: {}: an upload could not be written to {}: {e}", http.path, crate::upload::folder().display());
+            Streamed::Refused(text_reply(500, "เก็บไฟล์ที่ส่งมาไม่ได้ (the upload could not be stored)"))
+        }
+    }
+}
+
+/// Answers one request on any wire; `form`: its multipart form, read already. `false` when the
+/// answer was cut short (the connection must end, so the other side does not take a half page for
+/// a whole one).
+fn answer<D: 'static>(shared: &Shared<D>, http: phai_http::Request, form: Option<crate::upload::Form>, wire: &mut dyn Wire, db: Option<&D>, slot: &Slot, ip: Option<std::net::IpAddr>) -> bool {
     let cfg = &shared.cfg;
     let plain = |wire: &mut dyn Wire, status: u16, th: &str| send_reply(wire, text_reply(status, th), &cfg.root).is_ok();
     if !matches!(http.method.as_str(), "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS") {
@@ -1228,7 +1458,10 @@ fn answer<D: 'static>(shared: &Shared<D>, http: phai_http::Request, wire: &mut d
             Err(_) => gate = Some(crate::secure::token()),
         }
     }
-    let mut req = Request::new_gated(http, path, cfg.dev, gate.as_deref());
+    let mut req = match form {
+        Some((fields, files)) => Request::new_with_parts(http, path, cfg.dev, fields, files),
+        None => Request::new_gated(http, path, cfg.dev, gate.as_deref()),
+    };
     req.params = params;
     req.sessions = Some(shared.sessions.clone());
     req.ip = ip;

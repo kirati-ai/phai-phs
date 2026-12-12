@@ -356,6 +356,17 @@ mod tests {
         out.csrf_for_action(&req).unwrap();
         out.csrf_for_action(&req).unwrap();
         assert_eq!(out.into_string().matches("name=\"_csrf\"").count(), 2);
+        // what the compiler writes now: a get form's action is a plain URL (out.url), only a post
+        // form's is remembered, and its field reads it. Get then post (whose action value sat in
+        // an `if` that did not run), and post then get: each post form keeps its own token.
+        let mut out = Out::memory();
+        out.url("https://search.example/").unwrap(); // <form action="<?= away ?>"> (get)
+        out.csrf_for_action(&req).unwrap(); // <form method=post action="<?phs if x { ?><?= a ?><?phs } ?>/x">
+        out.form_action("/mine").unwrap(); // <form method=post action="<?= a ?>">
+        out.csrf_for_action(&req).unwrap();
+        out.url("https://search.example/").unwrap(); // a get form after
+        out.csrf_for_action(&req).unwrap(); // and a post form again, its action value not run
+        assert_eq!(out.into_string().matches("name=\"_csrf\"").count(), 3);
         let mut out = Out::memory();
         for v in ["https://evil.example/x", "//evil", "/\\evil", "/ok?a=1&b=2", "javascript:x"] {
             out.local_url(v).unwrap();

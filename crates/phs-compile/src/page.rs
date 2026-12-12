@@ -79,6 +79,8 @@ pub fn parse(src: &str, kind: FileKind) -> Result<Page> {
     let mut only_lets_so_far = true;
     let mut blocks: Vec<Block> = Vec::new();
     let mut slots = 0;
+    // the `action` values (At::FormAction) of the form whose start tag has not ended yet
+    let mut actions: Vec<usize> = Vec::new();
     for item in items {
         let in_match = blocks.last().is_some_and(|b| b.kind == BlockKind::Match);
         match item.piece {
@@ -94,6 +96,25 @@ pub fn parse(src: &str, kind: FileKind) -> Result<Page> {
                 }
                 html.feed(&t, item.pos);
                 let mut marks: Vec<(usize, Node)> = html.post_forms.iter().map(|&(a, from_value)| (a, Node::Csrf(from_value))).collect();
+                // The action values (`<?= ?>` at the start of `action`, even one inside an `if`)
+                // belong to the first form whose start tag ends here. A post form's are
+                // remembered (`out.form_action`) and its field reads them (`csrf_for_action`), so
+                // the field is left out when one led elsewhere; any other form's are plain URLs:
+                // the flag is one post form's alone, and a get form sent elsewhere never takes the
+                // token from a later post form (nor a post form's token go where an action in an
+                // `if` led: its field read only the action's static start before).
+                if let Some(&post) = html.forms_ended.first() {
+                    if post && !actions.is_empty() {
+                        if let Some((_, Node::Csrf(from_value))) = marks.first_mut() {
+                            *from_value = true;
+                        }
+                    }
+                    for i in actions.drain(..) {
+                        if let (false, Node::Value { at, .. } | Node::Debug { at, .. }) = (post, &mut nodes[i]) {
+                            *at = At::Url;
+                        }
+                    }
+                }
                 marks.extend(html.scripts.iter().map(|&a| (a, Node::Nonce)));
                 marks.sort_by_key(|(a, _)| *a);
                 let mut from = 0;
@@ -108,12 +129,18 @@ pub fn parse(src: &str, kind: FileKind) -> Result<Page> {
                 no_arms(in_match, item.pos)?;
                 only_lets_so_far = false;
                 let at = value_place(&code, &mut html, item.pos)?;
+                if at == At::FormAction {
+                    actions.push(nodes.len());
+                }
                 nodes.push(Node::Value { code, at });
             }
             Piece::Debug(code) => {
                 no_arms(in_match, item.pos)?;
                 only_lets_so_far = false;
                 let at = value_place(&code, &mut html, item.pos)?;
+                if at == At::FormAction {
+                    actions.push(nodes.len());
+                }
                 nodes.push(Node::Debug { code, at });
             }
             Piece::Raw(code) => {
@@ -436,6 +463,30 @@ mod tests {
         for src in ["<script src=\"<?= u ?>\"></script>", "<script src=\"/js/<?= u ?>.js\"></script>", "<svg><script href=\"<?= u ?>\"></script></svg>"] {
             assert!(err(src).en.contains("<script src>"), "{src}");
         }
+    }
+
+    /// Only a post form's own action is remembered for its CSRF field: a get form's action
+    /// elsewhere set the runtime flag and left it set, so a later post form whose action value
+    /// sat in an `if` that did not run lost its token (403). Both orders, and the `if` case.
+    #[test]
+    fn only_a_post_forms_action_is_remembered() {
+        let get = "<form action=\"<?= away ?>\">g</form>";
+        let post = "<form method=post action=\"<?phs if x { ?><?= a ?><?phs } ?>/x\">p</form>";
+        for (src, want) in [(format!("{get}{post}"), ["Url:away", "FormAction:a"]), (format!("{post}{get}"), ["FormAction:a", "Url:away"])] {
+            let n = nodes(&src);
+            let values: Vec<&String> = n.iter().filter(|v| v.starts_with("Url:") || v.starts_with("FormAction:")).collect();
+            assert_eq!(values, want, "{src}: {n:?}");
+            // the post form's field reads its own action, even one in an `if`
+            assert_eq!(n.iter().filter(|v| v.starts_with("Csrf")).cloned().collect::<Vec<_>>(), ["CsrfFor"], "{src}");
+        }
+        // get in any spelling, a method after the action, a debug value, a dialog: never remembered
+        assert_eq!(nodes("<form action=\"<?= a ?>\" method=GET>x</form>")[1], "Url:a");
+        assert_eq!(nodes("<form action=\"<?= a ?>\" method=dialog>x</form>")[1], "Url:a");
+        assert_eq!(nodes("<form action=\"<?= a ?>\" method=post>x</form>")[1], "FormAction:a");
+        assert_eq!(nodes("<form action=\"<?debug a ?>\">x</form>")[1], "DebugUrl:a");
+        // each form decided at its own end, many in one text
+        let n = nodes("<form action=\"<?= a ?>\"></form><form method=post action=\"<?= b ?>\"></form><form action=\"<?= c ?>\"></form>");
+        assert_eq!(n.iter().filter(|v| v.contains(':')).cloned().collect::<Vec<_>>(), ["Url:a", "FormAction:b", "Url:c"]);
     }
 
     #[test]

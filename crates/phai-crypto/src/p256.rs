@@ -296,12 +296,12 @@ fn reduce_n(x: &L) -> L {
 /// The public key (uncompressed SEC 1 point, 65 bytes) of a private scalar, or None for a
 /// scalar outside 1..n-1.
 pub fn public_key(private: &[u8; 32]) -> Option<[u8; 65]> {
-    let d = from_be(private);
-    if is_zero(&d) || !lt(&d, &N) {
-        return None;
-    }
+    let mut d = from_be(private);
+    let ok = !is_zero(&d) && lt(&d, &N);
     let c = Curve::new();
-    let (x, y) = c.affine(&c.mul(&d, &c.g()))?;
+    let point = if ok { c.affine(&c.mul(&d, &c.g())) } else { None };
+    crate::wipe(&mut d);
+    let (x, y) = point?;
     let mut out = [0u8; 65];
     out[0] = 4;
     out[1..33].copy_from_slice(&to_be(&x));
@@ -310,21 +310,31 @@ pub fn public_key(private: &[u8; 32]) -> Option<[u8; 65]> {
 }
 
 /// RFC 6979 3.2: the nonce k for the private key `x` and the message hash `h1` (SHA-256).
+/// The generator's K and V, and the messages holding the private key, are wiped.
 pub fn rfc6979_k(private: &[u8; 32], h1: &[u8; 32]) -> [u8; 32] {
     let h1o = to_be(&reduce_n(&from_be(h1))); // bits2octets
     let mut v = [1u8; 32];
     let mut k = [0u8; 32];
-    k = hmac_sha256(&k, &[&v[..], &[0], private, &h1o].concat());
+    let mut m = [&v[..], &[0], private, &h1o].concat();
+    k = hmac_sha256(&k, &m);
+    crate::zeroize(&mut m);
     v = hmac_sha256(&k, &v);
-    k = hmac_sha256(&k, &[&v[..], &[1], private, &h1o].concat());
+    let mut m = [&v[..], &[1], private, &h1o].concat();
+    k = hmac_sha256(&k, &m);
+    crate::zeroize(&mut m);
     v = hmac_sha256(&k, &v);
     loop {
         v = hmac_sha256(&k, &v);
         let t = from_be(&v);
         if !is_zero(&t) && lt(&t, &N) {
-            return v;
+            let out = v;
+            crate::zeroize(&mut k);
+            crate::zeroize(&mut v);
+            return out;
         }
-        k = hmac_sha256(&k, &[&v[..], &[0]].concat());
+        let mut m = [&v[..], &[0]].concat();
+        k = hmac_sha256(&k, &m);
+        crate::zeroize(&mut m);
         v = hmac_sha256(&k, &v);
     }
 }
@@ -332,30 +342,46 @@ pub fn rfc6979_k(private: &[u8; 32], h1: &[u8; 32]) -> [u8; 32] {
 /// ECDSA signature (r, s) of the SHA-256 hash `h` with the private scalar `private`
 /// (FIPS 186-5 6.4.1; k from RFC 6979). None for a private key outside 1..n-1.
 pub fn sign(private: &[u8; 32], h: &[u8; 32]) -> Option<([u8; 32], [u8; 32])> {
-    let d = from_be(private);
+    let mut d = from_be(private);
     if is_zero(&d) || !lt(&d, &N) {
+        crate::wipe(&mut d);
         return None;
     }
     let c = Curve::new();
     let n = Mont::new(N);
     let z = reduce_n(&from_be(h));
     let mut kb = rfc6979_k(private, h);
+    // the private scalar d and the nonce k (whoever learns k learns d) are wiped on every way out
+    let wipe_all = |d: &mut L, k: &mut L, kb: &mut [u8; 32], km: &mut L| {
+        crate::wipe(d);
+        crate::wipe(k);
+        crate::wipe(km);
+        crate::zeroize(kb);
+    };
     loop {
-        let k = from_be(&kb);
-        let (x, _) = c.affine(&c.mul(&k, &c.g()))?;
+        let mut k = from_be(&kb);
+        let Some((x, _)) = c.affine(&c.mul(&k, &c.g())) else {
+            wipe_all(&mut d, &mut k, &mut kb, &mut [0; 4]);
+            return None;
+        };
         let r = reduce_n(&x);
         if !is_zero(&r) {
             // s = k^-1 (z + r d) mod n, in Montgomery form
-            let km = n.to(&k);
+            let mut km = n.to(&k);
             let rd = n.mul(&n.to(&r), &n.to(&d));
             let sum = n.add(&n.to(&z), &rd);
             let s = n.from(&n.mul(&n.inv(&km), &sum));
             if !is_zero(&s) {
+                wipe_all(&mut d, &mut k, &mut kb, &mut km);
                 return Some((to_be(&r), to_be(&s)));
             }
+            crate::wipe(&mut km);
         }
+        crate::wipe(&mut k);
         // r or s of zero: astronomically unlikely; the next value of the RFC 6979 generator
-        kb = hmac_sha256(&kb, b"phai-p256-retry");
+        let next = hmac_sha256(&kb, b"phai-p256-retry");
+        crate::zeroize(&mut kb);
+        kb = next;
     }
 }
 

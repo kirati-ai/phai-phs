@@ -360,7 +360,7 @@ fn hash_mod_l(parts: &[&[u8]]) -> [u8; 32] {
 
 /// What a 32-byte secret seed expands to (5.1.5): the clamped scalar, the prefix, the public key.
 fn expand(seed: &[u8; 32], c: &Consts) -> ([u8; 32], [u8; 32], [u8; 32]) {
-    let h = Sha512::digest(seed);
+    let mut h = Sha512::digest(seed);
     let mut s = [0u8; 32];
     s.copy_from_slice(&h[..32]);
     s[0] &= 248;
@@ -368,23 +368,31 @@ fn expand(seed: &[u8; 32], c: &Consts) -> ([u8; 32], [u8; 32], [u8; 32]) {
     s[31] |= 64;
     let mut prefix = [0u8; 32];
     prefix.copy_from_slice(&h[32..]);
+    crate::zeroize(&mut h);
     let a = base(c).mul(&s, c).encode();
     (s, prefix, a)
 }
 
 /// The public key of a secret seed (5.1.5).
 pub fn public_key(seed: &[u8; 32]) -> [u8; 32] {
-    expand(seed, &consts()).2
+    let (mut s, mut prefix, a) = expand(seed, &consts());
+    crate::zeroize(&mut s);
+    crate::zeroize(&mut prefix);
+    a
 }
 
 /// The signature of `msg` with the secret `seed` (5.1.6).
 pub fn sign(seed: &[u8; 32], msg: &[u8]) -> [u8; 64] {
     let c = consts();
-    let (s, prefix, a) = expand(seed, &c);
-    let r = hash_mod_l(&[&prefix, msg]);
+    let (mut s, mut prefix, a) = expand(seed, &c);
+    let mut r = hash_mod_l(&[&prefix, msg]);
+    crate::zeroize(&mut prefix);
     let big_r = base(&c).mul(&r, &c).encode();
     let k = hash_mod_l(&[&big_r, &a, msg]);
     let big_s = mul_add(&k, &s, &r);
+    // the secret scalar and the nonce r (whoever learns r learns s) are wiped
+    crate::zeroize(&mut s);
+    crate::zeroize(&mut r);
     let mut sig = [0u8; 64];
     sig[..32].copy_from_slice(&big_r);
     sig[32..].copy_from_slice(&big_s);

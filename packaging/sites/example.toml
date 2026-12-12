@@ -15,3 +15,4 @@ fastcgi = true              # answer nginx/Apache as php-fpm does (false: plain 
 #                            #   so each visitor keeps its own limits; from anyone else the field is removed
 # max_per_ip = 32            # connections at once per address (IPv6: per /64); 0 = no limit
 # rate_per_ip = 100          # requests a second per address; 0 = no limit (each limit on its own)
+# max_upload = 64            # megabytes a multipart upload may hold, files and all (read to disk as it comes); 0 = no uploads

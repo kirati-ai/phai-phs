@@ -16,11 +16,28 @@
 //!   (no openat2): ENOSYS, and nothing is opened (never a weaker open in its place).
 //! - The checks are the calling thread's: a thread that became a person (setfsuid) is checked
 //!   as that person, ACLs included.
-//! - Elsewhere than Linux (Windows, for the tests and the preview) the same calls work on joined
-//!   paths, with a weaker guard: each part on the way is looked at first and a link (an NTFS
-//!   junction too) refused with ELOOP's number, the file itself opened without following a link
-//!   at its end (Windows), and the way looked at again after the open. A part swapped for a link
-//!   and back between the two looks is not seen: no share is served from there (PHAI-BENEATH-01).
+//! - Elsewhere than Linux the same calls work on joined paths. Each part on the way is looked
+//!   at first and a link (an NTFS junction too) refused with ELOOP's number.
+//! - On Windows the gap between that look and the open is closed too (PHAI-BENEATH-01): the
+//!   folder holding the name (the folder itself, to list it) is opened and held, the junction
+//!   itself when it is one (FILE_FLAG_OPEN_REPARSE_POINT: refused, ELOOP), and the system is asked
+//!   where that handle really is (GetFinalPathNameByHandleW, every junction on the way followed);
+//!   unless that is the share's own real path or beneath it (compared part by part, without
+//!   case, `\\?\` and `\\?\UNC\` made one with `C:` and `\\server\share`), EXDEV's number.
+//!   The call then works on that real path while the handle lives: the handle has no
+//!   FILE_SHARE_DELETE, and Windows renames or removes neither that folder nor any above it
+//!   while it is open, so no part can be swapped until the call is done (a test swaps one at
+//!   that very moment, and tries again once the folder is held). A file opened is checked the same
+//!   way, from its own handle, without following a link at its end. What is left: a hard link
+//!   to a file outside, made by someone who may write in the share and can reach that file (its
+//!   real path is the link's own, inside), as Linux's RESOLVE_BENEATH does not refuse hard links
+//!   either; and names are folded with Unicode's lower case, not NTFS's own table (a name that
+//!   differs only there is refused, never let out), so in a folder marked case-sensitive a
+//!   sibling named as the share in another case would pass: the share's parent must be the
+//!   administrator's alone.
+//! - Elsewhere again (not Linux, not Windows: macOS for a preview) only the looks before and
+//!   after: a part swapped for a link and back between the two is not seen; no share is served
+//!   from there.
 
 use std::ffi::OsString;
 use std::fs::{File, Metadata, ReadDir};
@@ -87,7 +104,6 @@ fn split(rel: &Path) -> io::Result<(PathBuf, OsString)> {
     Ok((if p.is_empty() { PathBuf::from(".") } else { p.iter().collect() }, last))
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 /// The share's own entry, for where a name is needed: "." in the folder itself.
 fn split_or_self(rel: &Path) -> io::Result<(PathBuf, OsString)> {
     if plain(rel)?.is_empty() {
@@ -255,7 +271,7 @@ fn no_link(root: &Path, rel: &Path, last: bool) -> io::Result<PathBuf> {
         }
         at.push(part);
         match std::fs::symlink_metadata(&at) {
-            Ok(m) if m.file_type().is_symlink() => return Err(io::Error::from_raw_os_error(40)),
+            Ok(m) if m.file_type().is_symlink() => return Err(io::Error::from_raw_os_error(ELOOP)),
             Ok(_) => {}
             Err(e) if e.kind() == io::ErrorKind::NotFound => break,
             Err(e) => return Err(e),
@@ -271,13 +287,160 @@ fn options() -> std::fs::OpenOptions {
     #[allow(unused_mut)]
     let mut o = std::fs::OpenOptions::new();
     #[cfg(windows)]
-    std::os::windows::fs::OpenOptionsExt::custom_flags(&mut o, 0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
+    std::os::windows::fs::OpenOptionsExt::custom_flags(&mut o, win::OPEN_REPARSE_POINT);
     o
+}
+
+/// ELOOP's and EXDEV's numbers, as Linux says them.
+#[cfg(not(target_os = "linux"))]
+const ELOOP: i32 = 40;
+#[cfg(not(target_os = "linux"))]
+const EXDEV: i32 = 18;
+
+// Where a test steps in between the look and the open (to swap a folder for a junction there).
+#[cfg(all(test, not(target_os = "linux")))]
+thread_local! {
+    static BETWEEN: std::cell::RefCell<std::collections::VecDeque<Box<dyn FnOnce()>>> = Default::default();
+}
+
+#[cfg(not(target_os = "linux"))]
+fn between() {
+    #[cfg(test)]
+    if let Some(f) = BETWEEN.with(|b| b.borrow_mut().pop_front()) {
+        f();
+    }
+}
+
+/// Windows: where an open handle really is, and folders held so they cannot be swapped.
+#[cfg(windows)]
+mod win {
+    use std::ffi::{c_void, OsString};
+    use std::fs::File;
+    use std::io;
+    use std::os::windows::ffi::OsStringExt;
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+    use std::path::{Component, Path, PathBuf, Prefix};
+
+    pub const OPEN_REPARSE_POINT: u32 = 0x0020_0000; // FILE_FLAG_OPEN_REPARSE_POINT
+    const BACKUP_SEMANTICS: u32 = 0x0200_0000; // FILE_FLAG_BACKUP_SEMANTICS: a folder's handle
+    const SHARE_READ_WRITE: u32 = 0x1 | 0x2; // FILE_SHARE_READ | FILE_SHARE_WRITE, not DELETE
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        // fileapi.h; flags 0: FILE_NAME_NORMALIZED | VOLUME_NAME_DOS
+        fn GetFinalPathNameByHandleW(file: *mut c_void, path: *mut u16, len: u32, flags: u32) -> u32;
+    }
+
+    /// The path the system itself gives for an open handle (every junction and link on the way
+    /// already followed), as `\\?\C:\...` or `\\?\UNC\server\share\...`.
+    pub fn final_path(f: &File) -> io::Result<PathBuf> {
+        let mut buf = vec![0u16; 512];
+        loop {
+            // SAFETY: an open handle that lives through the call and a buffer of `buf.len()`
+            // UTF-16 units, its length given; the function writes at most that many
+            let n = unsafe { GetFinalPathNameByHandleW(f.as_raw_handle(), buf.as_mut_ptr(), buf.len() as u32, 0) } as usize;
+            if n == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            if n < buf.len() {
+                return Ok(PathBuf::from(OsString::from_wide(&buf[..n])));
+            }
+            if buf.len() >= 1 << 16 {
+                return Err(io::Error::from_raw_os_error(36)); // ENAMETOOLONG's number
+            }
+            buf.resize(n + 1, 0); // n: the length needed, its NUL counted
+        }
+    }
+
+    /// A path's parts to compare: the `\\?\` and `\\?\UNC\` prefixes made one with `C:` and
+    /// `\\server\share`, each part folded to lower case (NTFS names compare without case).
+    pub fn parts(p: &Path) -> Vec<String> {
+        let mut v = Vec::new();
+        for c in p.components() {
+            match c {
+                Component::Prefix(x) => v.push(match x.kind() {
+                    Prefix::VerbatimDisk(d) | Prefix::Disk(d) => format!("{}:", (d as char).to_ascii_lowercase()),
+                    Prefix::VerbatimUNC(a, b) | Prefix::UNC(a, b) => format!("\\\\{}\\{}", a.to_string_lossy(), b.to_string_lossy()).to_lowercase(),
+                    _ => x.as_os_str().to_string_lossy().to_lowercase(),
+                }),
+                Component::RootDir | Component::CurDir => {}
+                Component::ParentDir => v.push("..".into()),
+                Component::Normal(n) => v.push(n.to_string_lossy().to_lowercase()),
+            }
+        }
+        v
+    }
+
+    /// Whether `p` is `root` or beneath it, part by part (C:\share is not beneath C:\sha).
+    pub fn inside(root: &Path, p: &Path) -> bool {
+        let (r, p) = (parts(root), parts(p));
+        p.len() >= r.len() && p[..r.len()] == r[..]
+    }
+
+    /// The share's own folder as the system names it (the administrator's links followed).
+    pub fn real_root(root: &Path) -> io::Result<PathBuf> {
+        std::fs::canonicalize(root)
+    }
+
+    /// Where `f` really is, refused with EXDEV unless beneath the share's real folder.
+    pub fn check(root: &Path, f: &File) -> io::Result<PathBuf> {
+        let (r, real) = (real_root(root)?, final_path(f)?);
+        if inside(&r, &real) { Ok(real) } else { Err(io::Error::from_raw_os_error(super::EXDEV)) }
+    }
+
+    /// A folder opened and held: the junction itself when it is one, read access (so its share
+    /// mode counts) and no FILE_SHARE_DELETE, so while the handle lives the folder cannot be
+    /// renamed or removed, and Windows renames no folder above it either (it refuses to move a
+    /// folder with something open beneath it).
+    pub fn hold_dir(p: &Path) -> io::Result<File> {
+        std::fs::OpenOptions::new().read(true).share_mode(SHARE_READ_WRITE).custom_flags(BACKUP_SEMANTICS | OPEN_REPARSE_POINT).open(p)
+    }
+}
+
+/// The folder `up` (relative; "." the share) found with no link on the way, and the path to
+/// work on in it. On Windows the folder is opened and held first: no link at its end, its real
+/// path (the system's own, from the handle) beneath the share's (EXDEV otherwise), and that real
+/// path is what is returned, unchanging while the handle lives. Elsewhere the joined path, after
+/// the look.
+#[cfg(not(target_os = "linux"))]
+fn held(root: &Path, up: &Path) -> io::Result<(Option<File>, PathBuf)> {
+    let p = if plain(up)?.is_empty() { root.to_path_buf() } else { no_link(root, up, true)? };
+    between(); // the look done, the open to come: where a part may be swapped for a junction
+    #[cfg(windows)]
+    {
+        let f = win::hold_dir(&p)?;
+        let m = f.metadata()?;
+        if m.file_type().is_symlink() {
+            return Err(io::Error::from_raw_os_error(ELOOP));
+        }
+        if !m.is_dir() {
+            return Err(io::Error::from_raw_os_error(20)); // ENOTDIR's number
+        }
+        let real = win::check(root, &f)?;
+        between(); // held: a swap now is refused by the system
+        Ok((Some(f), real))
+    }
+    #[cfg(not(windows))]
+    {
+        Ok((None, p))
+    }
+}
+
+/// `held` for the folder holding `rel`, and `rel`'s own path in it (the folder itself for the
+/// share, which has no name above it).
+#[cfg(not(target_os = "linux"))]
+fn held_name(root: &Path, rel: &Path) -> io::Result<(Option<File>, PathBuf)> {
+    let (up, name) = split_or_self(rel)?;
+    let (f, dir) = held(root, &up)?;
+    Ok((f, if name == "." { dir } else { dir.join(name) }))
 }
 
 #[cfg(not(target_os = "linux"))]
 pub fn open(root: &Path, rel: &Path, how: How) -> io::Result<File> {
-    let p = no_link(root, rel, true)?;
+    no_link(root, rel, true)?;
+    // the folder it is in held (on Windows): a file is made or emptied only where it should be
+    let (_dir, p) = held_name(root, rel)?;
     let f = if how.path_only || how.dir {
         let m = std::fs::metadata(&p)?;
         if how.dir && !m.is_dir() {
@@ -292,10 +455,13 @@ pub fn open(root: &Path, rel: &Path, how: How) -> io::Result<File> {
     } else {
         options().read(how.read || !how.write).write(how.write).truncate(how.truncate && how.write).create_new(how.create_new).open(&p)?
     };
-    // what was opened is no link, and the way to it still has none
+    // what was opened is no link, and it is where the system says, beneath the share (Windows);
+    // the way to it still has no link
     if f.metadata()?.file_type().is_symlink() {
-        return Err(io::Error::from_raw_os_error(40));
+        return Err(io::Error::from_raw_os_error(ELOOP));
     }
+    #[cfg(windows)]
+    win::check(root, &f)?;
     no_link(root, rel, true)?;
     Ok(f)
 }
@@ -308,7 +474,13 @@ pub fn stat(root: &Path, rel: &Path) -> io::Result<Metadata> {
 
 #[cfg(not(target_os = "linux"))]
 pub fn stat(root: &Path, rel: &Path) -> io::Result<Metadata> {
-    std::fs::symlink_metadata(no_link(root, rel, true)?)
+    no_link(root, rel, true)?;
+    let (_dir, p) = held_name(root, rel)?;
+    let m = std::fs::symlink_metadata(p)?;
+    if m.file_type().is_symlink() {
+        return Err(io::Error::from_raw_os_error(ELOOP));
+    }
+    Ok(m)
 }
 
 /// A folder's entries being read (without `.` and `..`), as read_dir gives them.
@@ -343,7 +515,9 @@ pub fn list(root: &Path, rel: &Path) -> io::Result<List> {
 
 #[cfg(not(target_os = "linux"))]
 pub fn list(root: &Path, rel: &Path) -> io::Result<List> {
-    Ok(List { entries: std::fs::read_dir(no_link(root, rel, true)?)?, _dir: None })
+    // the folder itself held while it is read (Windows)
+    let (dir, p) = held(root, rel)?;
+    Ok(List { entries: std::fs::read_dir(p)?, _dir: dir })
 }
 
 /// The folder `rel` made, with `mode`.
@@ -355,8 +529,9 @@ pub fn mkdir(root: &Path, rel: &Path, mode: u32) -> io::Result<()> {
 
 #[cfg(not(target_os = "linux"))]
 pub fn mkdir(root: &Path, rel: &Path, _mode: u32) -> io::Result<()> {
-    split(rel)?;
-    std::fs::create_dir(no_link(root, rel, false)?)
+    let (up, name) = split(rel)?;
+    let (_dir, p) = held(root, &up)?;
+    std::fs::create_dir(p.join(name))
 }
 
 /// `rel` removed: a file, or (`dir`) an empty folder.
@@ -368,9 +543,10 @@ pub fn remove(root: &Path, rel: &Path, dir: bool) -> io::Result<()> {
 
 #[cfg(not(target_os = "linux"))]
 pub fn remove(root: &Path, rel: &Path, dir: bool) -> io::Result<()> {
-    split(rel)?;
+    let (up, name) = split(rel)?;
+    let (_held, p) = held(root, &up)?;
     // a link at the end is taken away itself, as unlinkat does
-    let p = no_link(root, rel, false)?;
+    let p = p.join(name);
     if dir { std::fs::remove_dir(p) } else { std::fs::remove_file(p) }
 }
 
@@ -385,9 +561,9 @@ pub fn rename(root: &Path, from: &Path, to: &Path) -> io::Result<()> {
 
 #[cfg(not(target_os = "linux"))]
 pub fn rename(root: &Path, from: &Path, to: &Path) -> io::Result<()> {
-    split(from)?;
-    split(to)?;
-    std::fs::rename(no_link(root, from, false)?, no_link(root, to, false)?)
+    let ((ua, a), (ub, b)) = (split(from)?, split(to)?);
+    let ((_ha, pa), (_hb, pb)) = (held(root, &ua)?, held(root, &ub)?);
+    std::fs::rename(pa.join(a), pb.join(b))
 }
 
 /// The last access and last write times of `rel` (seconds and nanoseconds since 1970; None: left
@@ -409,7 +585,8 @@ pub fn set_times(root: &Path, rel: &Path, accessed: Option<(i64, i64)>, modified
     if let Some(m) = modified {
         t = t.set_modified(at(m));
     }
-    let p = no_link(root, rel, true)?;
+    no_link(root, rel, true)?;
+    let (_dir, p) = held_name(root, rel)?;
     // a folder opens for its times only with backup semantics on Windows: left as it is there
     match options().write(true).open(&p) {
         Ok(f) => f.set_times(t),
@@ -432,7 +609,7 @@ pub fn may(root: &Path, rel: &Path, mode: i32) -> bool {
 
 #[cfg(not(target_os = "linux"))]
 pub fn may(root: &Path, rel: &Path, _mode: i32) -> bool {
-    no_link(root, rel, true).is_ok_and(|p| p.exists())
+    stat(root, rel).is_ok()
 }
 
 /// Whether the person may take `rel` out of its folder: write and go into the folder it is in.

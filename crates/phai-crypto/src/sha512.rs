@@ -58,6 +58,14 @@ pub fn sha384(data: &[u8]) -> [u8; 48] {
     full[..48].try_into().unwrap_or([0; 48])
 }
 
+/// The state and the buffered block may hold a secret (a seed, a password): wiped.
+impl Drop for Sha512 {
+    fn drop(&mut self) {
+        crate::wipe(&mut self.h);
+        crate::wipe(&mut self.block);
+    }
+}
+
 impl Sha512 {
     pub fn new() -> Sha512 {
         Sha512 { h: H0, block: [0; 128], used: 0, length: 0 }
@@ -82,8 +90,9 @@ impl Sha512 {
             self.used += take;
             data = &data[take..];
             if self.used == 128 {
-                let b = self.block;
+                let mut b = self.block;
                 self.compress(&b);
+                crate::wipe(&mut b);
                 self.used = 0;
             }
         }

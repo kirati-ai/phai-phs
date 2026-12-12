@@ -164,3 +164,119 @@ fn no_junction_leads_out() {
     assert!(open(&root, Path::new("Docs-real/รายงาน.txt"), How::READ).is_ok());
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// The gap PHAI-BENEATH-01 left: a folder on the way swapped for a junction between the look
+/// and the open, and back after. Each call is made with the swap done at that very moment
+/// (`between`): the folder is opened by the system (the junction followed, as a part on the way
+/// is), its real path from the handle is outside the share, so it is refused with EXDEV and
+/// nothing outside is read, made, emptied, moved or taken away.
+#[cfg(windows)]
+#[test]
+fn a_junction_swapped_in_between_is_seen() {
+    let d = std::env::temp_dir().join(format!("phai-beneath-swap-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    let root = d.join("share");
+    std::fs::create_dir_all(root.join("A").join("B")).unwrap();
+    std::fs::write(root.join("A").join("B").join("in.txt"), "inside").unwrap();
+    std::fs::create_dir_all(d.join("evil").join("B")).unwrap();
+    std::fs::write(d.join("evil").join("B").join("in.txt"), "outside").unwrap();
+    let junction = |at: &Path, to: &Path| {
+        let ok = std::process::Command::new("cmd").arg("/C").arg("mklink").arg("/J").arg(at).arg(to).stdout(std::process::Stdio::null()).status().unwrap().success();
+        assert!(ok, "mklink /J {}", at.display());
+    };
+    let (a, real, evil) = (root.join("A"), root.join("A-real"), d.join("evil"));
+    // the next look-then-open finds A swapped for a junction to evil, as an attacker would do it
+    let swap_next = || {
+        let (a, real, evil) = (a.clone(), real.clone(), evil.clone());
+        BETWEEN.with(|b| {
+            b.borrow_mut().push_back(Box::new(move || {
+                std::fs::rename(&a, &real).unwrap();
+                junction(&a, &evil);
+            }))
+        });
+    };
+    // and swapped back after
+    let back = || {
+        BETWEEN.with(|b| b.borrow_mut().clear());
+        if std::fs::symlink_metadata(&a).is_ok_and(|m| m.file_type().is_symlink()) {
+            std::fs::remove_dir(&a).unwrap();
+            std::fs::rename(&real, &a).unwrap();
+        }
+    };
+    let exdev = |r: io::Result<()>| {
+        let e = r.unwrap_err();
+        assert_eq!(e.raw_os_error(), Some(18), "{e}");
+    };
+
+    swap_next();
+    exdev(open(&root, Path::new("A/B/in.txt"), How::READ).map(drop));
+    back();
+    swap_next();
+    exdev(open(&root, Path::new("A/B/in.txt"), How { truncate: true, ..How::WRITE }).map(drop));
+    back();
+    swap_next();
+    exdev(open(&root, Path::new("A/B/new.txt"), How::create_new(0o644)).map(drop));
+    back();
+    swap_next();
+    exdev(stat(&root, Path::new("A/B/in.txt")).map(drop));
+    back();
+    swap_next();
+    exdev(list(&root, Path::new("A/B")).map(drop));
+    back();
+    swap_next();
+    exdev(mkdir(&root, Path::new("A/B/made"), 0o755));
+    back();
+    swap_next();
+    exdev(remove(&root, Path::new("A/B/in.txt"), false));
+    back();
+    swap_next();
+    exdev(rename(&root, Path::new("A/B/in.txt"), Path::new("taken.txt")));
+    back();
+    swap_next();
+    exdev(set_times(&root, Path::new("A/B/in.txt"), None, Some((0, 0))));
+    back();
+    swap_next();
+    assert!(!may(&root, Path::new("A/B/in.txt"), R_OK));
+    back();
+    let outside: Vec<_> = std::fs::read_dir(evil.join("B")).unwrap().flatten().map(|e| e.file_name()).collect();
+    assert_eq!(outside, [std::ffi::OsString::from("in.txt")], "nothing made or moved outside");
+    assert_eq!(std::fs::read_to_string(evil.join("B").join("in.txt")).unwrap(), "outside", "nothing emptied outside");
+    assert!(std::fs::metadata(evil.join("B").join("in.txt")).unwrap().modified().unwrap() > std::time::UNIX_EPOCH);
+
+    // once the folder is held, the swap itself is refused by Windows: the folder and the
+    // folders above it cannot be renamed while the handle lives, and the call goes on inside
+    let tried = std::rc::Rc::new(std::cell::Cell::new(None));
+    {
+        let (a, real, tried) = (a.clone(), real.clone(), tried.clone());
+        BETWEEN.with(|b| {
+            let mut b = b.borrow_mut();
+            b.push_back(Box::new(|| {})); // the look done, A/B not yet opened
+            b.push_back(Box::new(move || tried.set(Some(std::fs::rename(&a, &real).is_ok())))); // A/B held
+        });
+    }
+    let mut s = String::new();
+    std::io::Read::read_to_string(&mut open(&root, Path::new("A/B/in.txt"), How::READ).unwrap(), &mut s).unwrap();
+    back();
+    assert_eq!((s.as_str(), tried.get()), ("inside", Some(false)), "a held folder's parent was renamed");
+    assert!(a.join("B").join("in.txt").exists());
+    // and what is beneath still works as before
+    mkdir(&root, Path::new("A/B/made"), 0o755).unwrap();
+    rename(&root, Path::new("A/B/made"), Path::new("A/made2")).unwrap();
+    remove(&root, Path::new("A/made2"), true).unwrap();
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// The real path is compared part by part and without case: a share's sibling with a longer
+/// name is not inside it, the `\\?\` form is the same as the plain one.
+#[cfg(windows)]
+#[test]
+fn inside_is_part_by_part() {
+    use win::inside;
+    assert!(inside(Path::new(r"\\?\C:\Srv\Share"), Path::new(r"C:\srv\share\a.txt")));
+    assert!(inside(Path::new(r"\\?\C:\Srv\Share"), Path::new(r"\\?\c:\SRV\SHARE")));
+    assert!(!inside(Path::new(r"\\?\C:\Srv\Share"), Path::new(r"\\?\C:\Srv\Share2\a.txt")));
+    assert!(!inside(Path::new(r"\\?\C:\Srv\Share"), Path::new(r"\\?\D:\Srv\Share\a.txt")));
+    assert!(!inside(Path::new(r"\\?\C:\Srv\Share"), Path::new(r"\\?\C:\Srv")));
+    assert!(inside(Path::new(r"\\?\UNC\host\s\dir"), Path::new(r"\\host\S\dir\x")));
+    assert!(inside(Path::new(r"\\?\C:\"), Path::new(r"\\?\C:\anything")));
+}

@@ -70,17 +70,24 @@ impl Digest {
 pub fn hmac(h: Hash, key: &[u8], data: &[u8]) -> Vec<u8> {
     let mut k = vec![0u8; h.block()];
     if key.len() > k.len() {
-        let d = h.digest(key);
+        let mut d = h.digest(key);
         k[..d.len()].copy_from_slice(&d);
+        crate::zeroize(&mut d);
     } else {
         k[..key.len()].copy_from_slice(key);
     }
+    // the key and its two pads are wiped before they are freed (the hashes wipe their own state)
+    let mut ipad: Vec<u8> = k.iter().map(|b| b ^ 0x36).collect();
+    let mut opad: Vec<u8> = k.iter().map(|b| b ^ 0x5c).collect();
+    crate::zeroize(&mut k);
     let mut inner = Digest::new(h);
-    inner.update(&k.iter().map(|b| b ^ 0x36).collect::<Vec<u8>>());
+    inner.update(&ipad);
+    crate::zeroize(&mut ipad);
     inner.update(data);
     let ih = inner.finish();
     let mut outer = Digest::new(h);
-    outer.update(&k.iter().map(|b| b ^ 0x5c).collect::<Vec<u8>>());
+    outer.update(&opad);
+    crate::zeroize(&mut opad);
     outer.update(&ih);
     outer.finish()
 }
@@ -96,17 +103,23 @@ pub fn hkdf_extract_with(h: Hash, salt: &[u8], ikm: &[u8]) -> Vec<u8> {
 
 /// HKDF-Expand with the hash `h`: `len` bytes (at most 255 blocks).
 pub fn hkdf_expand_with(h: Hash, prk: &[u8], info: &[u8], len: usize) -> Vec<u8> {
-    let mut out = Vec::with_capacity(len);
+    let mut out = Vec::with_capacity(len + h.len()); // room for the last block: never moved
     let mut t: Vec<u8> = Vec::new();
     let mut i = 1u8;
     while out.len() < len && i != 0 {
         let mut m = t.clone();
         m.extend_from_slice(info);
         m.push(i);
+        crate::zeroize(&mut t);
         t = hmac(h, prk, &m);
+        crate::zeroize(&mut m);
         out.extend_from_slice(&t);
         i = i.wrapping_add(1);
     }
+    crate::zeroize(&mut t);
+    // the bytes past `len` are key material too
+    let cut = len.min(out.len());
+    crate::zeroize(&mut out[cut..]);
     out.truncate(len);
     out
 }
@@ -115,16 +128,24 @@ pub fn hkdf_expand_with(h: Hash, prk: &[u8], info: &[u8], len: usize) -> Vec<u8>
 pub fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
     let mut k = [0u8; 64];
     if key.len() > 64 {
-        k[..32].copy_from_slice(&Sha256::digest(key));
+        let mut d = Sha256::digest(key);
+        k[..32].copy_from_slice(&d);
+        crate::zeroize(&mut d);
     } else {
         k[..key.len()].copy_from_slice(key);
     }
+    // the key and its two pads are wiped (the hashes wipe their own state when dropped)
+    let mut ipad = k.map(|b| b ^ 0x36);
+    let mut opad = k.map(|b| b ^ 0x5c);
+    crate::zeroize(&mut k);
     let mut inner = Sha256::new();
-    inner.update(&k.map(|b| b ^ 0x36));
+    inner.update(&ipad);
+    crate::zeroize(&mut ipad);
     inner.update(data);
     let ih = inner.finish();
     let mut outer = Sha256::new();
-    outer.update(&k.map(|b| b ^ 0x5c));
+    outer.update(&opad);
+    crate::zeroize(&mut opad);
     outer.update(&ih);
     outer.finish()
 }
@@ -136,17 +157,22 @@ pub fn hkdf_extract(salt: &[u8], ikm: &[u8]) -> [u8; 32] {
 
 /// HKDF-Expand (RFC 5869 2.3): `len` bytes (at most 255 x 32) from a pseudorandom key and `info`.
 pub fn hkdf_expand(prk: &[u8], info: &[u8], len: usize) -> Vec<u8> {
-    let mut out = Vec::with_capacity(len);
+    let mut out = Vec::with_capacity(len + 32); // room for the last block: never moved
     let mut t: Vec<u8> = Vec::new();
     let mut i = 1u8;
     while out.len() < len && i != 0 {
         let mut m = t.clone();
         m.extend_from_slice(info);
         m.push(i);
+        crate::zeroize(&mut t);
         t = hmac_sha256(prk, &m).to_vec();
+        crate::zeroize(&mut m);
         out.extend_from_slice(&t);
         i = i.wrapping_add(1);
     }
+    crate::zeroize(&mut t);
+    let cut = len.min(out.len());
+    crate::zeroize(&mut out[cut..]);
     out.truncate(len);
     out
 }

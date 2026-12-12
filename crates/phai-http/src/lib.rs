@@ -606,6 +606,15 @@ pub fn reason(status: u16) -> &'static str {
     }
 }
 
+/// `status` when it is a status code (100..=599, RFC 9110 15), otherwise 500.
+pub fn valid_status(status: u16) -> u16 {
+    if (100..=599).contains(&status) {
+        status
+    } else {
+        500
+    }
+}
+
 /// An answer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Response {
@@ -615,8 +624,12 @@ pub struct Response {
 }
 
 impl Response {
+    /// An empty answer with `status`. A status outside 100..=599 (RFC 9110 15: the only codes
+    /// there are; 1000 would not even be three digits, and [`read_response_head`] refuses them)
+    /// becomes 500: a program's mistake, said as one. [`Response::head_framed_kept`] does the
+    /// same for a `status` field set afterwards.
     pub fn new(status: u16) -> Response {
-        Response { status, headers: Vec::new(), body: Vec::new() }
+        Response { status: valid_status(status), headers: Vec::new(), body: Vec::new() }
     }
 
     /// A page: UTF-8 HTML.
@@ -652,7 +665,8 @@ impl Response {
     /// response's own fields, then the body (none for HEAD, 204 and 304, RFC 9110 9.3.2, 6.4.1).
     /// A `Server` field among the response's own replaces the default (`phaid`).
     pub fn to_bytes(&self, now_unix: u64, head: bool) -> Vec<u8> {
-        let no_body = self.status == 204 || self.status == 304 || (100..200).contains(&self.status);
+        let status = valid_status(self.status);
+        let no_body = status == 204 || status == 304 || (100..200).contains(&status);
         let mut out = self.head_bytes(now_unix, self.body.len() as u64);
         if !head && !no_body {
             out.extend_from_slice(&self.body);
@@ -679,8 +693,10 @@ impl Response {
     /// `Close` ends only when the connection does, so it is never kept.
     pub fn head_framed_kept(&self, now_unix: u64, body: Framing, keep: bool) -> Vec<u8> {
         let keep = keep && !matches!(body, Framing::Close);
-        let mut out = format!("HTTP/1.1 {} {}\r\n", self.status, reason(self.status)).into_bytes();
-        let no_body = self.status == 204 || self.status == 304 || (100..200).contains(&self.status);
+        // the `status` field may have been set after `new`: checked again (outside 100..=599: 500)
+        let status = valid_status(self.status);
+        let mut out = format!("HTTP/1.1 {} {}\r\n", status, reason(status)).into_bytes();
+        let no_body = status == 204 || status == 304 || (100..200).contains(&status);
         let mut fields = vec![("Date".to_string(), date::imf_fixdate(now_unix))];
         if self.header("Server").is_none() {
             fields.push(("Server".to_string(), "phaid".to_string()));
@@ -692,7 +708,7 @@ impl Response {
                 Framing::Close | Framing::None => {}
             }
         }
-        if self.status != 101 && !keep {
+        if status != 101 && !keep {
             fields.push(("Connection".to_string(), "close".to_string()));
         }
         let writes_connection = fields.iter().any(|(n, _)| n == "Connection");
@@ -1258,5 +1274,25 @@ mod tests {
         }
         many.extend_from_slice(b"\r\n");
         assert_eq!(status_of(&many), Some(431));
+    }
+
+    /// A status outside 100..=599 never reaches the wire: 1000 was written as "HTTP/1.1 1000 ",
+    /// not a status line; given to `new` or set on the field afterwards, it is sent as 500.
+    #[test]
+    fn a_status_out_of_range_is_sent_as_500() {
+        for bad in [0u16, 1, 99, 600, 999, 1000, 65535] {
+            assert_eq!(Response::new(bad).status, 500, "{bad}");
+            let mut r = Response::new(200);
+            r.status = bad;
+            let wire = r.body(b"x".to_vec()).to_bytes(0, false);
+            assert!(wire.starts_with(b"HTTP/1.1 500 Internal Server Error\r\n"), "{bad}: {}", String::from_utf8_lossy(&wire));
+            let back = read_response(&mut io::BufReader::new(&wire[..]), false).unwrap();
+            assert_eq!((back.status, back.body.as_slice()), (500, &b"x"[..]));
+        }
+        for good in [100u16, 101, 200, 204, 404, 599] {
+            assert_eq!(Response::new(good).status, good);
+            let wire = Response::new(good).head_framed_kept(0, Framing::None, true);
+            assert!(wire.starts_with(format!("HTTP/1.1 {good} ").as_bytes()));
+        }
     }
 }

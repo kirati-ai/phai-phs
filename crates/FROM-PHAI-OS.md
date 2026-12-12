@@ -27,12 +27,17 @@ Changes from phai-os:
     control characters in request fields and any `#` in the target are a 400; `Request::header_values`.
   - phai-crypto: RSA's e must be odd, 3 or more, at most 256 bits; ECDSA signatures strict DER; `x25519::shared`
     refuses an all-zero secret; `Aes::try_new`, `gcm_open`/`ccm_open` give None on a wrong key size, GCM length
-    limits; `zeroize` (best effort: the crate forbids unsafe) and `Drop for Aes`.
+    limits; secrets wiped (`wipe`: write_volatile + compiler_fence, the crate's one
+    `#[allow(unsafe_code)]` under `deny(unsafe_code)`): AES, SHA-256/512 state, HMAC/HKDF, ChaCha20/Poly1305 keys,
+    Ed25519/X25519/P-256 private values, CMAC subkeys, shacrypt (big-number temporaries not reached).
+  - phai-http also: a status outside 100-599 is sent as 500 (`valid_status`).
   - phai-box: seccomp always filters `socket()` (AF_UNIX only without the network; with it AF_UNIX, AF_INET,
     AF_INET6: netlink then gets EPERM, check glibc's getaddrinfo on phai-os); landlock opens each path once
     (O_PATH); Windows closes the job handle when setup fails.
   - phai-beneath off Linux: links and junctions are refused on the way and at the end (`no_link`,
-    FILE_FLAG_OPEN_REPARSE_POINT); a swap between two looks is still not seen (module doc).
+    FILE_FLAG_OPEN_REPARSE_POINT); on Windows the folder is held open and its real path
+    (GetFinalPathNameByHandleW) must be inside the root, so a junction swapped in between is seen (left: hard links,
+    other non-Linux systems: module doc).
 
 **Keeping them in step.** phai-os is where they grow; a fix made here goes to phai-os too (tell its
 session). On a machine with phai-os beside phai-phs, `cargo test` tells by itself when phai-os has moved

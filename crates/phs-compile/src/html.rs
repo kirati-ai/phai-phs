@@ -167,6 +167,11 @@ pub struct Tokenizer {
     /// goes there (docs/phs.md 5); and whether its `action` began with a value ([`Place::FormAction`]),
     /// so the field is left out when that led elsewhere. Cleared by each [`Tokenizer::feed`].
     pub post_forms: Vec<(usize, bool)>,
+    /// For each `<form>` start tag ended in the text last fed, in order: whether it is one of
+    /// [`Tokenizer::post_forms`] (it gets the CSRF field). A form that is not (a get form, or a
+    /// post form sent elsewhere by its static text) has its `action` value written as a plain
+    /// URL, so only a post form's own action is ever remembered for its token.
+    pub forms_ended: Vec<bool>,
     /// Where, in the text last fed, each `<script>` start tag is about to close (just before its
     /// `>`): the page's nonce goes there, so its own scripts run under a strict CSP.
     pub scripts: Vec<usize>,
@@ -301,6 +306,7 @@ impl Tokenizer {
             problems: Vec::new(),
             fed: 0,
             post_forms: Vec::new(),
+            forms_ended: Vec::new(),
             scripts: Vec::new(),
             post_form_at: None,
         }
@@ -310,6 +316,7 @@ impl Tokenizer {
     pub fn feed(&mut self, text: &str, pos: Pos) {
         self.pos = pos;
         self.post_forms.clear();
+        self.forms_ended.clear();
         self.scripts.clear();
         self.fed = 0;
         for c in text.chars() {
@@ -719,6 +726,9 @@ impl Tokenizer {
             let from_value = self.attrs.iter().any(|(n, v)| n == "action" && v.trim_start().starts_with('\u{1}'));
             self.post_forms.push((self.fed, from_value));
             self.post_form_at = Some(self.open.len());
+            self.forms_ended.push(true);
+        } else if name == "form" {
+            self.forms_ended.push(false);
         }
         // a button of a post form that sends it, token and all, to another site (v3 HIGH-02)
         if self.post_form_at.is_some_and(|i| i < self.open.len() && self.open[i].0 == "form")

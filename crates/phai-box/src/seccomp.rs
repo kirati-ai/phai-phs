@@ -306,4 +306,37 @@ mod tests {
         assert_eq!(run(&p, A, 63, 0), RET_ALLOW, "read is 63 there");
         assert!(p.len() < 255, "every jump fits in a byte");
     }
+
+    /// On the machine itself (Alpine-Phai): with the network allowed, the filter refuses netlink and
+    /// still lets a name be looked up (musl's getaddrinfo needs no netlink) and a local socket open.
+    /// The filter goes on one thread only (prctl without TSYNC), so the other tests are not walled.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_network_still_finds_names_without_netlink() {
+        std::thread::spawn(|| {
+            extern "C" {
+                fn prctl(option: i32, ...) -> i32;
+                fn socket(domain: i32, ty: i32, proto: i32) -> i32;
+                fn close(fd: i32) -> i32;
+            }
+            const PR_SET_NO_NEW_PRIVS: i32 = 38;
+            let Some(arch) = Arch::this() else { return };
+            // SAFETY: plain calls with constant arguments; the descriptors are closed at once
+            unsafe { assert_eq!(prctl(PR_SET_NO_NEW_PRIVS, 1usize, 0usize, 0usize, 0usize), 0) };
+            install(&program(arch, Deny { programs: true, network: false })).unwrap();
+            let netlink = unsafe { socket(16, 2, 0) };
+            assert!(netlink < 0, "netlink is refused");
+            assert_eq!(std::io::Error::last_os_error().raw_os_error(), Some(1), "EPERM");
+            use std::net::ToSocketAddrs;
+            let found: Vec<_> = ("localhost", 80).to_socket_addrs().expect("getaddrinfo works").collect();
+            assert!(!found.is_empty());
+            let udp = std::net::UdpSocket::bind("127.0.0.1:0").expect("AF_INET is allowed");
+            drop(udp);
+            let fd = unsafe { socket(1, 1, 0) };
+            assert!(fd >= 0, "AF_UNIX is allowed");
+            unsafe { close(fd) };
+        })
+        .join()
+        .unwrap();
+    }
 }
