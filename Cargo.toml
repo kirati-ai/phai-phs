@@ -8,7 +8,7 @@ members = ["crates/phs", "crates/phs-compile", "apps/phs", "apps/phs-fuzz"]
 version = "0.1.0"
 edition = "2021"
 publish = false
-authors = ["Monrak Net (Kirati Kittikhun)"]
+authors = ["Phai Family by Monrak Net (Kirati Kittikhun)"]
 license = "MIT"
 
 # Passwords take 100,000 rounds of SHA-512 by design: built fast even in debug builds, or a
