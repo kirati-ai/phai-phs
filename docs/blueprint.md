@@ -41,6 +41,7 @@
 | 11 | **engine ติดตั้งได้ทุก OS** ไม่ใช่ Linux อย่างเดียว (ข้อ 3.2) | "วาง engine จะต้องไปติดตั้งได้ที่ os อื่น ด้วย" (2026-12-12) |
 | 12 | **ทำได้ทุกอย่างที่ PHP ทำ และมากกว่า โดยความปลอดภัยและความเร็วมาเป็นอันดับหนึ่ง** (ข้อ 3.3: ตรวจทุกไฟล์และส่วนขยายของ PHP 8.4) | "ตรวจดู ใน folder php เขามีอะไรบ้าง และเราต้องทำได้ เหมือนๆ เขา และมากกว่าคือ security และความเร็วมาเป็นอันดับ 1" (2026-12-12) |
 | 13 | **ห้องสมุดของ PHS รับครอบครัวไผ่ก่อน** ลำดับ ล เรียงตามที่ Phai Desk, บัญชีไผ่ และเว็บของครอบครัวใช้จริง (ข้อ 3.4) | "ส่วน lib ต่างๆ ต้อง support กับ phai family มาก่อนเป็นอันดับแรก" (2026-12-12) |
+| 14 | **ฐานข้อมูลใช้ phai-data ของ Phai Database Studio ไม่เขียนตัวต่อใหม่** (ข้อ 3.3 ล1) | "เรื่อง database เรามี phai database studio อยู่แล้ว ใช้ได้เลย connect ได้ทุกอย่าง เพียงแค่เขียนถุกต้อง" (2026-12-12) |
 
 ## 2. รอเจ้านาย (ไม่แก้ = เดินตามข้อเสนอ)
 
@@ -203,10 +204,8 @@ libsodium, SQLite, libssh2, nghttp2, brotli และ enchant ทุกตัว
 
 | PHP | งาน | ของไผ่ที่มีแล้ว | PHS ต้องทำ | ความปลอดภัย / ความเร็ว |
 |---|---|---|---|---|
-| ★ mysqli, ★ pdo_mysql, mysqlnd | MySQL / MariaDB | `phai-data` (wire.rs) ใน Studio | `phs::db` ต่อ MySQL; บัญชีไผ่ใช้ MySQL จึงต้องมีก่อนย้าย | ส่งค่าเป็น parameter เสมอ; มี pool ต่อ thread |
-| pgsql, pdo_pgsql | PostgreSQL | `phai-data` (pg.rs) | `phs::db` ต่อ PostgreSQL | เหมือนข้างบน |
+| ★ mysqli, ★ pdo_mysql, mysqlnd, pgsql, pdo_pgsql, pdo_odbc, pdo_firebird, sqlsrv | ฐานข้อมูลทุกชนิด | **`phai-data` ของ Phai Database Studio** ต่อได้ทั้ง MySQL/MariaDB, PostgreSQL, SQL Server (TDS), Firebird, MongoDB, Redis และไฟล์ phai-sql, ผ่าน SSH ได้ (phai-ssh) | `phs::db` เป็นชั้นบาง ๆ บน `phai_data::Connection` (ล1) | ส่งค่าเป็น parameter เสมอ (`execute(db, sql, params)`); ต้องเพิ่มการค้างการเชื่อมต่อต่อ thread |
 | sqlite3, pdo_sqlite | SQLite | **phai-sql** (`.phdb` เป็นไฟล์ SQLite 3 อยู่แล้ว) | มีแล้ว | ไม่มีช่องเปิดผ่านเครือข่าย |
-| pdo_odbc, odbc, pdo_firebird | ODBC, Firebird | - | เมื่อมีคนต้องใช้ | - |
 | ★ curl | ขอข้อมูลจากเว็บอื่น | `phai-http` (ฝั่งขอ) + `phai-tls` | `phs::fetch` | **กัน SSRF:** ค่าเริ่มต้นห้ามขอไปที่อยู่ภายใน (127.x, 10.x, 192.168.x, 169.254.x และ metadata ของ cloud) จะเปิดต้องเขียนชัด; มี timeout ทุกขั้น |
 | ★ openssl, sodium, hash, random | เข้ารหัส, hash, ลงนาม, ค่าสุ่ม | `phai-crypto`: SHA-2, HMAC, HKDF, AES-GCM, ChaCha20-Poly1305, X25519, Ed25519, ECDSA P-256, RSA, SHA-512-crypt | `phs::crypto` ชุดเล็กที่ใช้ผิดยาก (seal/open, sign/verify, hash, password) | ไม่มีโหมดที่อ่อน (ECB, MD5 สำหรับรหัสผ่าน) ให้เลือกเลย |
 | ★ mbstring, iconv, ctype, intl (ICU) | ข้อความหลายภาษา, ตัวเลข, วันที่, การเรียง | String ของ Rust เป็น UTF-8 อยู่แล้ว; `thai_digits`, `baht`, `thai_date` (มีแล้ว) | การเรียงลำดับแบบไทย (ก-ฮ, สระหน้า), ตัดคำไทย, ตัวเลขและเงินหลายภาษา, แปลง TIS-620/Windows-874 | ICU 36 MB ไม่ต้องใช้: ทำเฉพาะที่เว็บไทยต้องใช้ เล็กและเร็ว |
@@ -231,6 +230,23 @@ libsodium, SQLite, libssh2, nghttp2, brotli และ enchant ทุกตัว
 | **ffi**, **com_dotnet**, `eval`, `unserialize`, `include` ตอนรัน | เรียก C / COM / รันโค้ดจากข้อความ | - | **ไม่ทำ** | ทั้งหมดนี้เป็นทางที่ PHP ถูกยึดบ่อย PHS เป็นโปรแกรมที่ compile แล้ว ไม่มีทางรันโค้ดจากข้อความ |
 | zend_test, dl_test | ทดสอบ PHP เอง | ชุดเทสต์ของ phs | มีแล้ว | - |
 
+### ฐานข้อมูล: ใช้ phai-data (ล1, คำตัดสินที่ 14)
+
+phai-data คือตัวต่อฐานข้อมูลที่ Phai Database Studio ใช้อยู่ทุกวัน อยู่ใน phai-studio `crates/phai-data` (MIT)
+PHS ใช้ตัวนี้ตัวเดียว ทุกฐานข้อมูลที่ Studio ต่อได้ เว็บของ PHS ก็ต่อได้ และแก้ที่เดียวได้ทั้งสองทาง ตามกฎ "แม่ลูกช่วยกัน"
+
+| ขั้น | ทำอะไร | ที่ไหน |
+|---|---|---|
+| ล1ก | `phs::db`: เปิดการเชื่อมต่อจากค่าใน `sites/*.toml` (รหัสผ่านอยู่ในไฟล์ตั้งค่าที่อ่านได้เฉพาะผู้ใช้ของเว็บ ไม่อยู่ในโค้ด), `query` และ `execute` ส่งค่าเป็น parameter, ผลเป็นแถวที่แปลงเป็นชนิดของ Rust ได้ | phai-phs |
+| ล1ข | **ค้างการเชื่อมต่อไว้ต่อ thread** วันนี้ phai-data เปิดและปิดการเชื่อมต่อทุกครั้งที่เรียก ซึ่งเหมาะกับ Studio (ไม่ค้างอะไรไว้ลับหลังคน) แต่เว็บจะเสีย TCP, การ login และ TLS ทุกคำสั่ง จึงเพิ่มแบบที่ถือการเชื่อมต่อไว้ ตรวจว่ายังใช้ได้ก่อนใช้ ต่อใหม่เองเมื่อหลุด และแบบเดิมของ Studio ไม่เปลี่ยน | phai-studio (บ้านแม่ ทำเองตามกฎข้อ 5 พร้อมเทสต์ของ Studio) |
+| ล1ค | **ไม่พึ่ง crate นอก:** phai-data วันนี้ใช้ sha1, sha2, rsa, rand, hmac, pbkdf2, base64, md5 และ native-tls (TLS ของ OS ซึ่งบน Linux คือ OpenSSL ทำให้ PHS เป็นไฟล์ static ไฟล์เดียวไม่ได้) จึงเปลี่ยนเป็น phai-crypto และ phai-tls ทีละตัว | phai-studio + phai-os (phai-crypto ยังขาด SHA-1 และ PBKDF2: บอก session ของ phai-os หรือเจ้านาย) |
+
+- **ระหว่างรอ ล1ค:** บน Linux ให้ต่อฐานข้อมูลในเครื่องเดียวกัน หรือผ่าน SSH ด้วย phai-ssh ซึ่งเป็นของไผ่ทั้งเส้น ส่วนบน Windows ใช้ได้ทันที
+- **เสร็จเมื่อ:**
+  - คำสั่ง SQL ของ API ของ Phai Desk รันผ่าน `phs::db` ได้ผลตรงกับเทสต์ PDO เดิม
+  - มีตัวเลขเทียบเวลาต่อคำสั่งกับ PDO ใน docs/bench.md
+  - phai-sql server ในเครื่อง (`127.0.0.1:3307`) ใช้ทดสอบฝั่ง MySQL ได้โดยไม่แตะ MySQL ของใคร
+
 ### ความเร็ว: แผนให้เป็นอันดับหนึ่งจริง
 
 วันนี้ PHS เร็วกว่า Apache + PHP 8.4 ประมาณ 1.5-2.2 เท่า โดยทั้งสองฝั่งปิดการเชื่อมต่อทุกคำขอ (docs/bench.md) ตามลำดับผลที่คาด:
@@ -251,7 +267,7 @@ libsodium, SQLite, libssh2, nghttp2, brotli และ enchant ทุกตัว
 
 | ชิ้น | ได้อะไร | ยกมาจาก |
 |---|---|---|
-| ล1 `phs::db` MySQL/MariaDB และ PostgreSQL | ย้ายเว็บที่ใช้ MySQL (บัญชีไผ่) มาได้ | phai-data `wire.rs`, `pg.rs` (ยกโค้ดมาแก้ ตามกฎ) |
+| ล1 `phs::db` บน phai-data (ทุกฐานข้อมูลที่ Phai Database Studio ต่อได้) | ย้ายเว็บที่ใช้ MySQL (Phai Desk, บัญชีไผ่) มาได้ | ใช้ `phai-data` ตรง ๆ (path dependency แบบที่ phai-database-studio ใช้) ไม่เขียนตัวต่อที่สอง |
 | ล2 `phs::fetch` | ขอข้อมูลจากเว็บอื่นพร้อมกัน SSRF | phai-http ฝั่งขอ + phai-tls |
 | ล3 รูป: ชนิดไฟล์, ย่อรูป, ตัดรูป, เขียน PNG/JPEG, ลบ EXIF, QR | อัปโหลดรูปสินค้าและรูปโปรไฟล์อย่างปลอดภัย | phai-image, phai-qr |
 | ล4 `phs::crypto`, `phs::Decimal` | เข้ารหัส ลงนาม และเงินบาทแม่น | phai-crypto |
@@ -288,7 +304,8 @@ libsodium, SQLite, libssh2, nghttp2, brotli และ enchant ทุกตัว
 | **Phai Suite · ชุดรวมไผ่** | `www/index.php` (Alpine + PHP วันนี้ จะเป็น Rust) | หน้าติดตั้ง | PHS บน Phai Server แทน PHP |
 | **Phai OS · Phai Server** | หน้าแอดมิน `/phai/` (phai-admin, phaid), บทบาทเว็บเซิร์ฟเวอร์ (phai-web มี FastCGI) | - | PHS เป็น "ภาษา" ของบทบาท Phai Web; phai-roles จัดการเว็บของ PHS; หน้าแอดมินเขียนเป็น `.phs` ได้ |
 | **Phai Studio** | `phai-data/src/tunnel.php` (ทางเข้าฐานข้อมูลผ่าน HTTP บนโฮสต์ที่มีแต่ PHP) | PDO | ตัว tunnel เดียวกันเขียนเป็น PHS; โปรเจกต์ "เว็บไซต์ไผ่" (ร-ข) |
-| **phai-sql** | เป็นฐานข้อมูลของ PHS อยู่แล้ว และมีเซิร์ฟเวอร์ MySQL ในตัว | - | ล1 ตัวต่อ MySQL ต่อกับ phai-sql server ได้ด้วย (ฐานข้อมูลอยู่คนละเครื่องกับเว็บ) |
+| **phai-sql** | เป็นฐานข้อมูลของ PHS อยู่แล้ว และมีเซิร์ฟเวอร์ MySQL ในตัว | - | ล1 (phai-data) ต่อ phai-sql server ได้ด้วย (ฐานข้อมูลอยู่คนละเครื่องกับเว็บ) |
+| **Phai Database Studio** | - | - | **ตัวต่อฐานข้อมูลของ PHS คือ phai-data ตัวเดียวกับของ Studio** (คำตัดสินที่ 14) ใช้ Studio ออกแบบตารางแล้วให้ PHS ใช้ |
 | **Phai Browser · เบราว์เซอร์ไผ่** | - | - | เว็บของ PHS ต้องแสดงถูกใน Phai Browser: ใช้เป็นเป้าทดสอบของ ร1.7 |
 | **HELIX** | ยังไม่มีเว็บ | - | หน้าดูลมและอากาศเป็น PWA + PHS ภายหลัง (งานลับของลูกค้า ทำเมื่อเจ้านายสั่ง) |
 | **รากไผ่, สะพานไผ่, Phai Office** | ไม่มีเว็บ | - | - |

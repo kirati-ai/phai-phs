@@ -143,3 +143,7 @@ PHS อ่าน phai-sql ทุกคำขอ ขณะที่ PHP อ่า
 
 **logo ร่างที่ 2 (2026-12-12)** เจ้านาย: "ใช้ สัญลักษณ์ pi ได้ไหม", "ขีดบน ... อยากได้เป็นไม้ไผ่เสมือนจริง": `docs/brand/phs-pi.svg` (π, คานบนเป็นลำไผ่ไล่เงา มีข้อ
 ปลายตัด ใบ; ขาสีสนิม; ไม่มีวงล้อมเพื่อห่างจาก logo π ของ Pi Network ที่จดไว้ในหมวดซอฟต์แวร์) ภาพ `phs-pi-preview.png` (Edge headless) รอเจ้านายเลือก
+
+**ฐานข้อมูลของ PHS = phai-data (คำตัดสินที่ 14, 2026-12-12)** เจ้านาย: "เรื่อง database เรามี phai database studio อยู่แล้ว ใช้ได้เลย connect ได้ทุกอย่าง"
+blueprint ข้อ 3.3 ล1 เขียนใหม่: `phs::db` บน `phai_data::Connection` (MySQL/MariaDB, PostgreSQL, SQL Server, Firebird, MongoDB, Redis, phai-sql, ผ่าน SSH; `execute` รับ params)
+สิ่งที่ต้องเพิ่มในบ้านแม่: ค้างการเชื่อมต่อต่อ thread (วันนี้เปิด-ปิดทุกครั้ง) และเลิกพึ่ง crate นอก (native-tls = OpenSSL บน Linux ทำให้ไฟล์ static ไม่ได้; phai-crypto ยังขาด SHA-1, PBKDF2)
