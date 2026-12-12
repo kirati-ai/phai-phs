@@ -1,0 +1,4 @@
+# test data is read byte for byte: never turned into CRLF on checkout (phai-crypto split its
+# OpenSSL vectors on blank lines and found none in a Windows clone)
+crates/*/testdata/** -text
+crates/*/tests/** -text
