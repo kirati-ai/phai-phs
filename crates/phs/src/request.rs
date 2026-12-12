@@ -52,6 +52,9 @@ pub struct Request {
     uploads: std::cell::RefCell<Vec<crate::upload::Upload>>,
     /// This answer's CSP nonce: every `<script>` of the page carries it, nothing injected does.
     pub(crate) nonce: String,
+    /// The visitor's address (the TCP peer, or REMOTE_ADDR from the web server in front).
+    pub(crate) ip: Option<std::net::IpAddr>,
+    pub(crate) backoff: Option<std::sync::Arc<crate::guard::Backoff>>,
 }
 
 impl Request {
@@ -83,13 +86,49 @@ impl Request {
                 t
             }
         };
-        Request { http, path, params: Vec::new(), query, form, errors: Vec::new(), dev, csrf, session: Default::default(), sessions: None, set, uploads: std::cell::RefCell::new(uploads), nonce: crate::secure::token()[..32].to_string() }
+        Request { http, path, params: Vec::new(), query, form, errors: Vec::new(), dev, csrf, session: Default::default(), sessions: None, set, uploads: std::cell::RefCell::new(uploads), nonce: crate::secure::token()[..32].to_string(), ip: None, backoff: None }
     }
 
     /// The files sent with the form (`<form method="post" enctype="multipart/form-data">`); each
     /// one not kept with [`crate::upload::Upload::save_to`] is deleted when the request ends.
     pub fn uploads(&self) -> std::cell::RefMut<'_, Vec<crate::upload::Upload>> {
         self.uploads.borrow_mut()
+    }
+
+    /// The visitor's address, when known.
+    pub fn ip(&self) -> Option<std::net::IpAddr> {
+        self.ip
+    }
+
+    fn backoff_keys(&self, name: &str) -> [String; 2] {
+        [format!("name:{}", name.trim().to_lowercase()), format!("ip:{}", self.ip.map(|i| i.to_string()).unwrap_or_default())]
+    }
+
+    /// How long a login for `name` from this visitor must still wait (after 3 wrong passwords
+    /// for the name or from the address: 1 s, 2 s, 4 s ... at most 15 minutes). A login page
+    /// checks this before it checks the password, and says how long.
+    pub fn login_wait(&self, name: &str) -> Option<std::time::Duration> {
+        let b = self.backoff.as_ref()?;
+        self.backoff_keys(name).iter().filter_map(|k| b.wait(k)).max()
+    }
+
+    /// A wrong password for `name`: counted for the name and for the address.
+    pub fn login_failed(&self, name: &str) {
+        if let Some(b) = &self.backoff {
+            for k in self.backoff_keys(name) {
+                b.failed(&k);
+            }
+            eprintln!("phs: refused login {} from {}", if name.len() <= 64 { name } else { "(long)" }.chars().filter(|c| !c.is_control()).collect::<String>(), self.ip.map(|i| i.to_string()).unwrap_or_default());
+        }
+    }
+
+    /// The right password: the name starts again (the address too).
+    pub fn login_ok(&self, name: &str) {
+        if let Some(b) = &self.backoff {
+            for k in self.backoff_keys(name) {
+                b.ok(&k);
+            }
+        }
     }
 
     /// This answer's CSP nonce (`'nonce-...'`), for a script the page adds by other means.
@@ -511,6 +550,27 @@ mod tests {
         assert_eq!((b.qty, b.note.as_str(), b.gift, b.phone), (3, "ไผ่", true, None));
         let e = Buy::from_form(&post("qty=-1")).unwrap_err();
         assert_eq!(e.iter().map(|e| e.field.as_str()).collect::<Vec<_>>(), vec!["qty", "note"]);
+    }
+
+    #[test]
+    fn wrong_passwords_slow_the_name_and_the_address() {
+        let b = std::sync::Arc::new(crate::guard::Backoff::default());
+        let at = |ip: &str| {
+            let mut r = post("x=1");
+            r.ip = Some(ip.parse().unwrap());
+            r.backoff = Some(b.clone());
+            r
+        };
+        let a = at("10.0.0.1");
+        for _ in 0..4 {
+            a.login_failed("Rung");
+        }
+        assert!(a.login_wait("rung").is_some(), "the name, in any case");
+        assert!(at("10.0.0.2").login_wait("rung").is_some(), "the name from another address waits too");
+        assert!(a.login_wait("someone").is_some(), "this address waits for any name");
+        assert!(at("10.0.0.3").login_wait("someone").is_none(), "others are not slowed");
+        a.login_ok("rung");
+        assert!(a.login_wait("rung").is_none());
     }
 
     #[test]

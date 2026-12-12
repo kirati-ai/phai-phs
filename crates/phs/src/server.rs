@@ -69,6 +69,16 @@ pub struct Config {
     /// it is dropped at the door, so a visitor cannot say "this came over HTTPS". Loopback by
     /// default (nginx or Caddy on the same machine); `--trust-proxy none` believes no one.
     pub trust_proxy: Vec<std::net::IpAddr>,
+    /// The whole head of a request must come within this (10 s): a visitor who sends a byte
+    /// now and then (slowloris) no longer holds a thread for ever (p5).
+    pub head_timeout: Duration,
+    /// The body must come at least this fast, after 10 s of grace (16 KB/s).
+    pub min_body_rate: u64,
+    /// Connections open at once from one address (32); more get 503. 0: no limit.
+    pub max_per_ip: usize,
+    /// Requests a second from one address after its first `burst` (100 and 200); more get 429.
+    pub rate_per_ip: f64,
+    pub burst_per_ip: f64,
 }
 
 /// `127.0.0.1,::1` or `none`, as `--trust-proxy` and `PHS_TRUST_PROXY` take it.
@@ -99,6 +109,11 @@ impl Default for Config {
             stop_file: None,
             bind_wait: Duration::ZERO,
             trust_proxy: vec![std::net::Ipv4Addr::LOCALHOST.into(), std::net::Ipv6Addr::LOCALHOST.into()],
+            head_timeout: Duration::from_secs(10),
+            min_body_rate: 16 * 1024,
+            max_per_ip: 32,
+            rate_per_ip: 100.0,
+            burst_per_ip: 200.0,
         }
     }
 }
@@ -142,8 +157,13 @@ impl Config {
                 "--bind-wait" => c.bind_wait = Duration::from_secs(value("--bind-wait")?.parse().map_err(|_| "--bind-wait takes seconds")?),
                 "--max-body" => c.limits.body = value("--max-body")?.parse::<usize>().map_err(|_| "--max-body takes megabytes")?.max(1) << 20,
                 "--trust-proxy" => c.trust_proxy = parse_trust(&value("--trust-proxy")?)?,
+                "--max-per-ip" => c.max_per_ip = value("--max-per-ip")?.parse().map_err(|_| "--max-per-ip takes a number (0: no limit)")?,
+                "--rate-per-ip" => {
+                    c.rate_per_ip = value("--rate-per-ip")?.parse().map_err(|_| "--rate-per-ip takes requests a second")?;
+                    c.burst_per_ip = (c.rate_per_ip * 2.0).max(1.0);
+                }
                 "--session-idle" => c.session_idle = Duration::from_secs(value("--session-idle")?.parse().map_err(|_| "--session-idle takes seconds")?),
-                other => return Err(format!("unknown argument {other} (--listen ADDR --root DIR --threads N --page-limit SECONDS --dev --fastcgi --stop-file FILE --bind-wait SECONDS --session-idle SECONDS --max-body MB --trust-proxy IPS|none)")),
+                other => return Err(format!("unknown argument {other} (--listen ADDR --root DIR --threads N --page-limit SECONDS --dev --fastcgi --stop-file FILE --bind-wait SECONDS --session-idle SECONDS --max-body MB --trust-proxy IPS|none --max-per-ip N --rate-per-ip N)")),
             }
         }
         c.threads = c.threads.max(1);
@@ -381,11 +401,12 @@ struct Shared<D: 'static> {
     served: Arc<AtomicU64>,
     replaced: Arc<AtomicUsize>,
     slots: Mutex<Vec<Arc<Slot>>>,
-    rx: Mutex<Receiver<TcpStream>>,
+    rx: Mutex<Receiver<(TcpStream, crate::guard::Ticket)>>,
     waiting: Arc<AtomicUsize>,
     busy: Arc<AtomicUsize>,
     sessions: Arc<crate::secure::Sessions>,
     router: route::Router,
+    backoff: Arc<crate::guard::Backoff>,
 }
 
 /// Starts serving `site` and returns at once.
@@ -403,7 +424,8 @@ pub fn serve<D: 'static>(site: Site<D>, cfg: Config) -> io::Result<Server> {
     }
     let listener = bind(&cfg.listen, cfg.bind_wait)?;
     let addr = listener.local_addr()?;
-    let (tx, rx) = sync_channel::<TcpStream>(cfg.queue);
+    let (tx, rx) = sync_channel::<(TcpStream, crate::guard::Ticket)>(cfg.queue);
+    let door = crate::guard::Door::new(cfg.max_per_ip, cfg.rate_per_ip, cfg.burst_per_ip, if cfg.fastcgi { Vec::new() } else { cfg.trust_proxy.clone() });
     let stop = Arc::new(AtomicBool::new(false));
     let served = Arc::new(AtomicU64::new(0));
     let replaced = Arc::new(AtomicUsize::new(0));
@@ -426,6 +448,7 @@ pub fn serve<D: 'static>(site: Site<D>, cfg: Config) -> io::Result<Server> {
             None => crate::secure::Sessions::new(cfg.session_idle, cfg.session_max),
         }),
         router,
+        backoff: Arc::new(crate::guard::Backoff::default()),
     });
     for _ in 0..cfg.threads {
         start_worker(shared.clone());
@@ -439,7 +462,7 @@ pub fn serve<D: 'static>(site: Site<D>, cfg: Config) -> io::Result<Server> {
         let stop = stop.clone();
         let fastcgi = cfg.fastcgi;
         let waiting = waiting.clone();
-        std::thread::Builder::new().name("phs-accept".into()).spawn(move || accept(listener, tx, stop, fastcgi, waiting))?;
+        std::thread::Builder::new().name("phs-accept".into()).spawn(move || accept(listener, tx, stop, fastcgi, waiting, door))?;
     }
     Ok(Server { addr, stop, served, replaced, waiting, busy })
 }
@@ -502,13 +525,17 @@ fn bind(addr: &str, wait: Duration) -> io::Result<TcpListener> {
 /// 503, the sending side closed, then what the visitor sent read off (at most 64 KB or one
 /// second), so the answer is not lost to a reset (a socket closed with unread data resets).
 /// Its own queue has an end: past it a connection is dropped as it is.
-fn closer() -> SyncSender<TcpStream> {
-    let (tx, rx) = sync_channel::<TcpStream>(256);
+fn closer() -> SyncSender<(TcpStream, u16)> {
+    let (tx, rx) = sync_channel::<(TcpStream, u16)>(256);
     let _ = std::thread::Builder::new().name("phs-closer".into()).spawn(move || {
-        for conn in rx {
+        for (conn, status) in rx {
             let _ = conn.set_write_timeout(Some(Duration::from_secs(1)));
             let _ = conn.set_read_timeout(Some(Duration::from_millis(200)));
-            let r = phai_http::Response::text(503, "503 ไม่ว่าง ลองใหม่อีกครู่ (busy, try again shortly)\n").with("Retry-After", "2");
+            let r = if status == 429 {
+                phai_http::Response::text(429, "429 ขอถี่เกินไป ช้าลงหน่อย (too many requests)\n").with("Retry-After", "1")
+            } else {
+                phai_http::Response::text(503, "503 ไม่ว่าง ลองใหม่อีกครู่ (busy, try again shortly)\n").with("Retry-After", "2")
+            };
             let _ = (&conn).write_all(&r.to_bytes(now_unix(), false));
             let _ = conn.shutdown(std::net::Shutdown::Write);
             let t = Instant::now();
@@ -525,7 +552,7 @@ fn closer() -> SyncSender<TcpStream> {
     tx
 }
 
-fn accept(listener: TcpListener, tx: SyncSender<TcpStream>, stop: Arc<AtomicBool>, fastcgi: bool, waiting: Arc<AtomicUsize>) {
+fn accept(listener: TcpListener, tx: SyncSender<(TcpStream, crate::guard::Ticket)>, stop: Arc<AtomicBool>, fastcgi: bool, waiting: Arc<AtomicUsize>, door: Arc<crate::guard::Door>) {
     let turned_away = closer();
     for conn in listener.incoming() {
         let stopping = stop.load(Ordering::SeqCst);
@@ -538,27 +565,51 @@ fn accept(listener: TcpListener, tx: SyncSender<TcpStream>, stop: Arc<AtomicBool
         if stopping {
             // a real one taken just as the stop came (or the stop's own wake-up): answer it
             waiting.fetch_add(1, Ordering::SeqCst);
-            if tx.try_send(conn).is_err() {
+            if tx.try_send((conn, crate::guard::Ticket::none())).is_err() {
                 waiting.fetch_sub(1, Ordering::SeqCst);
             }
             break;
         }
+        // one address may not take the site for itself (p5): not for FastCGI, where the one
+        // connected is the web server in front
+        let ticket = if fastcgi {
+            crate::guard::Ticket::none()
+        } else {
+            match conn.peer_addr().map(|a| door.admit(a.ip())) {
+                Ok(Ok(t)) => t,
+                Ok(Err(why)) => {
+                    let status = if why == crate::guard::TurnedAway::TooFast { 429 } else { 503 };
+                    crate::log::refused(status, why_text(why), conn.peer_addr().ok().map(|a| a.ip()), "");
+                    let _ = turned_away.try_send((conn, status));
+                    continue;
+                }
+                Err(_) => crate::guard::Ticket::none(),
+            }
+        };
         // counted before it is sent, so a thread never takes away more than was counted
         waiting.fetch_add(1, Ordering::SeqCst);
-        match tx.try_send(conn) {
+        match tx.try_send((conn, ticket)) {
             Ok(()) => {}
             Err(e) => {
                 waiting.fetch_sub(1, Ordering::SeqCst);
                 match e {
-            TrySendError::Full(conn) if fastcgi => drop(conn), // the web server in front answers 502
-            TrySendError::Full(conn) => {
+            TrySendError::Full((conn, _)) if fastcgi => drop(conn), // the web server in front answers 502
+            TrySendError::Full((conn, _)) => {
                 // every thread busy and the queue full: say so now rather than keep them waiting
-                let _ = turned_away.try_send(conn);
+                crate::log::refused(503, "busy", conn.peer_addr().ok().map(|a| a.ip()), "");
+                let _ = turned_away.try_send((conn, 503));
             }
             TrySendError::Disconnected(_) => break,
                 }
             }
         }
+    }
+}
+
+fn why_text(why: crate::guard::TurnedAway) -> &'static str {
+    match why {
+        crate::guard::TurnedAway::TooFast => "too many requests from one address",
+        crate::guard::TurnedAway::TooMany => "too many connections from one address",
     }
 }
 
@@ -571,7 +622,8 @@ fn start_worker<D: 'static>(shared: Arc<Shared<D>>) {
 fn worker<D: 'static>(shared: Arc<Shared<D>>, slot: Arc<Slot>) {
     let mut db: Option<D> = None;
     loop {
-        let conn = {
+        // the ticket stays until the connection is done: its address's count goes down then
+        let (conn, _ticket) = {
             let rx = shared.rx.lock().unwrap();
             match rx.recv() {
                 Ok(c) => c,
@@ -646,6 +698,25 @@ fn watch<D: 'static>(shared: Arc<Shared<D>>, stop: Arc<AtomicBool>) {
 
 const DEV_JS: &str = "// phs dev: reload when the site is built again\n(function(){var id=null;function tick(){fetch('/__phs/id',{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){if(id===null)id=t;else if(t!==id){location.reload();return}setTimeout(tick,300)}).catch(function(){setTimeout(tick,300)})}tick()})();\n";
 
+/// A connection read against a deadline: each read waits at most until it, and none starts
+/// after it. What a trickle of bytes cannot stretch.
+struct Paced<'a> {
+    conn: &'a TcpStream,
+    until: Instant,
+    idle: Duration,
+}
+
+impl Read for Paced<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let left = self.until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "the request came too slowly"));
+        }
+        let _ = self.conn.set_read_timeout(Some(left.min(self.idle).max(Duration::from_millis(1))));
+        (&*self.conn).read(buf)
+    }
+}
+
 fn handle<D: 'static>(shared: &Shared<D>, conn: &TcpStream, db: Option<&D>, slot: &Slot) {
     let cfg = &shared.cfg;
     let _ = conn.set_read_timeout(Some(cfg.read_timeout));
@@ -654,31 +725,41 @@ fn handle<D: 'static>(shared: &Shared<D>, conn: &TcpStream, db: Option<&D>, slot
     if cfg.fastcgi {
         return fastcgi_conn(shared, conn, db, slot);
     }
-    let mut reader = BufReader::new(conn);
+    let mut reader = BufReader::new(Paced { conn, until: Instant::now() + cfg.head_timeout, idle: cfg.read_timeout });
     let mut http = match phai_http::read_request_head(&mut reader, &cfg.limits) {
         Ok(Some(r)) => r,
         Ok(None) => return,
         Err(e) => {
+            let ip = conn.peer_addr().ok().map(|a| a.ip());
             if let Some(r) = phai_http::error_response(&e) {
+                crate::log::refused(r.status, "a broken or slow head", ip, "");
                 let _ = r.write_to(&mut &*conn, now_unix(), false);
+            } else {
+                crate::log::refused(0, "a broken or slow head", ip, "");
             }
             return;
         }
     };
     // "it came over HTTPS" is believed only from a proxy that was set (blueprint 6.1, p1)
-    let peer = conn.peer_addr().map(|a| a.ip().to_canonical());
-    if !peer.is_ok_and(|ip| cfg.trust_proxy.contains(&ip)) {
+    let peer = conn.peer_addr().map(|a| a.ip().to_canonical()).ok();
+    if !peer.is_some_and(|ip| cfg.trust_proxy.contains(&ip)) {
         http.headers.retain(|(n, _)| !n.eq_ignore_ascii_case("x-forwarded-proto"));
     }
+    // the body: 10 s, and its length at the slowest rate allowed (the limit's, when chunked)
+    let len = http.header("content-length").and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(cfg.limits.body as u64).min(cfg.limits.body as u64);
+    reader.get_mut().until = Instant::now() + Duration::from_secs(10) + Duration::from_secs(len / cfg.min_body_rate.max(1));
     if let Err(e) = phai_http::read_request_body(&mut reader, &mut http, &cfg.limits) {
         if let Some(r) = phai_http::error_response(&e) {
+            crate::log::refused(r.status, "a broken, large or slow body", peer, &http.path);
             let _ = r.write_to(&mut &*conn, now_unix(), false);
+        } else {
+            crate::log::refused(0, "a broken, large or slow body", peer, &http.path);
         }
         return;
     }
     let head_only = http.method == "HEAD";
     let mut wire = HttpWire { w: BufWriter::new(conn), head_only, minor: http.minor, chunked: false, started: false, slot: Some(slot) };
-    answer(shared, http, &mut wire, db, slot);
+    answer(shared, http, &mut wire, db, slot, peer);
 }
 
 /// Both halves of a connection, for FastCGI's records both ways.
@@ -722,7 +803,7 @@ fn fastcgi_conn<D: 'static>(shared: &Shared<D>, conn: &TcpStream, db: Option<&D>
                 let keep = inc.keep;
                 let whole = {
                     let mut wire = fastcgi::FcgiWire::new(&mut d.w, inc.id, head_only);
-                    answer(shared, inc.request, &mut wire, db, slot)
+                    answer(shared, inc.request, &mut wire, db, slot, inc.remote)
                 };
                 if d.w.flush().is_err() || !whole || !keep {
                     return;
@@ -753,7 +834,7 @@ fn text_reply(status: u16, th: &str) -> Reply {
 
 /// Answers one request on any wire. `false` when the answer was cut short (the connection must
 /// end, so the other side does not take a half page for a whole one).
-fn answer<D: 'static>(shared: &Shared<D>, http: phai_http::Request, wire: &mut dyn Wire, db: Option<&D>, slot: &Slot) -> bool {
+fn answer<D: 'static>(shared: &Shared<D>, http: phai_http::Request, wire: &mut dyn Wire, db: Option<&D>, slot: &Slot, ip: Option<std::net::IpAddr>) -> bool {
     let cfg = &shared.cfg;
     let plain = |wire: &mut dyn Wire, status: u16, th: &str| send_reply(wire, text_reply(status, th), &cfg.root).is_ok();
     if !matches!(http.method.as_str(), "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS") {
@@ -791,6 +872,7 @@ fn answer<D: 'static>(shared: &Shared<D>, http: phai_http::Request, wire: &mut d
         }
     }
     let Some((i, params)) = shared.router.find(&path) else {
+        crate::log::refused(404, "no such page", ip, &path);
         return send_reply(wire, not_found_page(), &cfg.root).is_ok();
     };
     let file = shared.site.routes[i].file;
@@ -807,7 +889,7 @@ fn answer<D: 'static>(shared: &Shared<D>, http: phai_http::Request, wire: &mut d
         match crate::secure::check_origin(&http) {
             Ok(token) => gate = Some(token),
             Err(why) if why != crate::secure::Refusal::NoToken => {
-                eprintln!("phs: {file} {path}: 403 {}", why.en());
+                crate::log::refused(403, why.en(), ip, &format!("{path} ({file})"));
                 return send_reply(wire, refusal(why, Vec::new()), &cfg.root).is_ok();
             }
             // no cookie yet: no token can open the gate (a fresh random one stands in), and the
@@ -818,9 +900,11 @@ fn answer<D: 'static>(shared: &Shared<D>, http: phai_http::Request, wire: &mut d
     let mut req = Request::new_gated(http, path, cfg.dev, gate.as_deref());
     req.params = params;
     req.sessions = Some(shared.sessions.clone());
+    req.ip = ip;
+    req.backoff = Some(shared.backoff.clone());
     if guarded {
         if let Err(why) = crate::secure::check_csrf(&req.http, &req.form) {
-            eprintln!("phs: {file} {}: 403 {}", req.path(), why.en());
+            crate::log::refused(403, why.en(), ip, &format!("{} ({file})", req.path()));
             return send_reply(wire, refusal(why, req.set.borrow().clone()), &cfg.root).is_ok();
         }
     }

@@ -72,6 +72,9 @@ impl<T: IsHtml + ?Sized> IsHtml for &T {
 }
 
 /// What a page writes into.
+/// The most an `Out` without a wire keeps.
+const KEPT_MOST: usize = 64 << 20;
+
 pub struct Out<'a> {
     buf: Vec<u8>,
     wire: Option<&'a mut dyn Wire>,
@@ -149,8 +152,13 @@ impl<'a> Out<'a> {
         self.check()
     }
 
-    /// Sends what has gathered once it is a piece's worth.
+    /// Sends what has gathered once it is a piece's worth. Kept in memory (a part made into
+    /// `Html`), at most 64 MiB: a page that writes without end is stopped, not the machine (p5).
     fn check(&mut self) -> io::Result<()> {
+        if self.wire.is_none() && self.buf.len() > KEPT_MOST {
+            self.buf = Vec::new();
+            return Err(io::Error::new(io::ErrorKind::OutOfMemory, "a part wrote over 64 MiB"));
+        }
         if self.buf.len() >= PIECE {
             if let Some(w) = self.wire.as_deref_mut() {
                 if !w.started() {
@@ -224,6 +232,18 @@ impl Wire for MemoryWire {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_part_that_never_ends_is_stopped() {
+        let mut o = Out::memory();
+        let line = "x".repeat(1 << 20);
+        let mut written = 0;
+        while o.text(&line).is_ok() {
+            written += 1;
+            assert!(written < 200, "never stopped");
+        }
+        assert!(written <= 65, "{written} MiB kept");
+    }
 
     #[test]
     fn only_clean_fields_reach_the_wire() {

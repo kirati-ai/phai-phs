@@ -131,6 +131,8 @@ pub struct Incoming {
     pub id: u16,
     pub keep: bool,
     pub request: phai_http::Request,
+    /// The visitor's address as the web server in front says it (REMOTE_ADDR).
+    pub remote: Option<std::net::IpAddr>,
 }
 
 /// Why a request could not be read: answer this status to the web server (or nothing).
@@ -208,7 +210,8 @@ pub fn read_request<S: Read + Write>(conn: &mut S, max_body: usize, max_params: 
                     }
                     let pairs = read_pairs(&params).ok_or_else(|| Refused::Gone(io::Error::new(io::ErrorKind::InvalidData, "FastCGI: bad PARAMS")))?;
                     let id = id.unwrap();
-                    return Ok(Some(Incoming { id, keep, request: to_request(&pairs, body) }));
+                    let remote = pairs.iter().find(|(k, _)| k == "REMOTE_ADDR").and_then(|(_, v)| v.trim().parse().ok());
+                    return Ok(Some(Incoming { id, keep, request: to_request(&pairs, body), remote }));
                 }
                 if body.len() + rec.content.len() > max_body {
                     return Err(Refused::TooLarge(rec.id, keep));

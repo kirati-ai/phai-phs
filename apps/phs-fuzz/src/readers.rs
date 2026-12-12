@@ -22,7 +22,17 @@ pub fn all() -> Vec<Target> {
 fn place() -> &'static Path {
     static P: OnceLock<PathBuf> = OnceLock::new();
     P.get_or_init(|| {
-        let d = std::env::temp_dir().join(format!("phs-fuzz-{}", std::process::id()));
+        // each block is a process of its own that ends with exit(): the folders of blocks
+        // that ended over 10 minutes ago are cleared by the next one, so runs leave no heap
+        let tmp = std::env::temp_dir();
+        for e in std::fs::read_dir(&tmp).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > std::time::Duration::from_secs(600));
+            if old && name.strip_prefix("phs-fuzz-").is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit())) {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
+        }
+        let d = tmp.join(format!("phs-fuzz-{}", std::process::id()));
         let _ = std::fs::create_dir_all(d.join("public/css"));
         let _ = std::fs::write(d.join("public/css/site.css"), "p{}");
         let _ = std::fs::write(d.join("public/ไผ่.txt"), "x");

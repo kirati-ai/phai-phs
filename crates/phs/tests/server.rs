@@ -573,3 +573,62 @@ fn known_attacks() {
     s.stop();
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Slowloris: every thread held by a visitor who sends a byte now and then. Past the head's
+/// deadline they are let go, and others are answered again.
+#[test]
+fn slow_heads_do_not_hold_the_threads() {
+    use std::io::Write;
+    let (s, a) = start(Config { threads: 2, queue: 64, head_timeout: Duration::from_millis(800), read_timeout: Duration::from_secs(5), ..Config::default() });
+    let slow: Vec<_> = (0..2)
+        .map(|_| {
+            let a = a.clone();
+            std::thread::spawn(move || {
+                let mut c = std::net::TcpStream::connect(&a).unwrap();
+                let t = Instant::now();
+                for b in b"GET / HTTP/1.1\r\nHost: a\r\nX-Slow: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" {
+                    if c.write_all(&[*b]).is_err() || t.elapsed() > Duration::from_secs(5) {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                t.elapsed()
+            })
+        })
+        .collect();
+    std::thread::sleep(Duration::from_millis(200));
+    let t = Instant::now();
+    let r = phai_http::get(&a, "/").unwrap();
+    assert_eq!(r.status, 200);
+    assert!(t.elapsed() < Duration::from_secs(3), "others waited {:?} behind the slow ones", t.elapsed());
+    for h in slow {
+        let held = h.join().unwrap();
+        assert!(held < Duration::from_secs(3), "a slow head held its connection {held:?}");
+    }
+    s.stop();
+}
+
+/// One address may not take a site for itself: past its connections at once, 503; past its
+/// requests a second, 429. Each refusal is a line in the log (here: stderr).
+#[test]
+fn one_address_cannot_take_the_site() {
+    use std::io::Write;
+    // loopback is a trusted proxy by default (not counted): here it is a visitor like any other
+    let (s, a) = start(Config { trust_proxy: Vec::new(), max_per_ip: 2, rate_per_ip: 1000.0, burst_per_ip: 1000.0, threads: 4, ..Config::default() });
+    let mut held: Vec<std::net::TcpStream> = (0..2).map(|_| std::net::TcpStream::connect(&a).unwrap()).collect();
+    for c in &mut held {
+        c.write_all(b"GET / HTTP/1.1\r\n").unwrap();
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(phai_http::get(&a, "/").unwrap().status, 503, "a third connection at once");
+    drop(held);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(phai_http::get(&a, "/").unwrap().status, 200, "the places come back");
+    s.stop();
+
+    let (s, a) = start(Config { trust_proxy: Vec::new(), rate_per_ip: 1.0, burst_per_ip: 3.0, ..Config::default() });
+    let got: Vec<u16> = (0..6).map(|_| phai_http::get(&a, "/").unwrap().status).collect();
+    assert_eq!(got.iter().filter(|c| **c == 200).count(), 3, "{got:?}");
+    assert!(got[3..].iter().all(|c| *c == 429), "{got:?}");
+    s.stop();
+}

@@ -86,9 +86,12 @@ pub struct SiteConf {
     /// `wall = "1"` (the default: the wall goes up, a missing one is said), `"strict"` (not
     /// started without every wall) or `"0"` (no wall: for a site that must start programs).
     pub wall: Option<String>,
+    /// Connections at once and requests a second from one address (32 and 100).
+    pub max_per_ip: Option<i64>,
+    pub rate_per_ip: Option<i64>,
 }
 
-const SITE_KEYS: [&str; 11] = ["name", "phsa", "listen", "fastcgi", "user", "threads", "page_limit", "session_idle", "data", "trust_proxy", "wall"];
+const SITE_KEYS: [&str; 13] = ["name", "phsa", "listen", "fastcgi", "user", "threads", "page_limit", "session_idle", "data", "trust_proxy", "wall", "max_per_ip", "rate_per_ip"];
 
 pub fn site_conf(file: &Path, state: &Path) -> Result<SiteConf, String> {
     let text = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
@@ -114,6 +117,8 @@ pub fn site_conf(file: &Path, state: &Path) -> Result<SiteConf, String> {
         session_idle: c.int("session_idle")?,
         trust_proxy: c.str("trust_proxy")?,
         wall: c.str("wall")?,
+        max_per_ip: c.int("max_per_ip")?,
+        rate_per_ip: c.int("rate_per_ip")?,
     })
 }
 
@@ -270,6 +275,12 @@ impl Site {
         }
         if let Some(t) = &c.trust_proxy {
             cmd.arg("--trust-proxy").arg(t);
+        }
+        if let Some(n) = c.max_per_ip {
+            cmd.arg("--max-per-ip").arg(n.max(0).to_string());
+        }
+        if let Some(n) = c.rate_per_ip {
+            cmd.arg("--rate-per-ip").arg(n.max(1).to_string());
         }
         cmd.current_dir(&c.data).env("PHS_DATA", &c.data).env("PHS_WALL", c.wall.as_deref().unwrap_or("1")).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         #[cfg(unix)]
