@@ -620,3 +620,13 @@ Commit 59eaf59 (F-13 ถึง F-19) และ commit นี้ (F-20 ถึง 
   `.phsa` มี `build` และ `pages` (หน้าที่ไม่มี [param], percent-encoded) phs serve ถามทุกหน้า (ไม่เกิน 120 วินาทีรวม)
   `run/<site>/.status` (0600) เขียนโดย phs serve, `phs status` (หรือ `phs serve status`) อ่าน; เทสต์ serve.rs มีรุ่นที่หน้า /boom ตอบ 500
   ใช้ phs ใหม่แล้วไฟล์ phs_site.rs เก่าต้อง build ใหม่ (phs check บอก out of date): ทำแล้วกับทุกเว็บในที่เก็บนี้
+
+## 2026-12-13 (ต่อ): เว็บฟอร์มไผ่ (Phai Studio's session, Studio's phs_blueprint พ3)
+
+- `crates/phs-form` ใหม่ (workspace ของตัวเอง แบบ phs-db; ต้องมี phai-studio ข้าง ๆ): ฟอร์มที่ Studio ออกแบบ (`.phf`
+  `platform = "phs"`) เป็นหน้าของเว็บ ยก `phai_surface::html` มาใช้ (ไม่มีสคริปต์) กดปุ่ม = POST `?form` + CSRF, เรียก method,
+  เก็บสภาพฟอร์มใน session ครั้งเดียว แล้ว 303 กลับหน้าเดิมพร้อม query; grid ที่ผูกตารางอ่านทีละ 20 แถว (เทสต์ 5 ข้อ: build ใน
+  `crates/phs-db/target` ได้ด้วย `CARGO_TARGET_DIR` เพื่อไม่ build phai-data ซ้ำ)
+- phs-compile: `.rs` ของหน้านับสิ่งที่ `include!("x_ui.rs");` ข้าง ๆ, `x_ui.rs` ที่มี `x.phf` ข้าง ๆ ไม่เป็นหน้า; phs: `Request::queries`
+- `phs new --form`: เว็บที่หน้าแรกเป็นฟอร์ม (Studio เขียน `index_ui.rs` และ `index.phs`: New Project > เว็บฟอร์มไผ่ หรือ `phai-studio --gen`)
+- ลองจริงแล้ว (GET, กดปุ่ม, ไม่มี token 403); ที่ยังไม่ได้อยู่ใน Studio's docs/phs_blueprint.md พ3
