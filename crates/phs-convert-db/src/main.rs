@@ -61,7 +61,8 @@ fn main() -> ExitCode {
     match convert(&source, Path::new(to), &o, &mut |s| eprintln!("phs convert-db: {s}")) {
         Ok(r) => {
             let rows: u64 = r.tables.iter().map(|t| t.1).sum();
-            println!("{}: {} ตาราง / tables, {rows} แถว / rows, {} view, {} trigger ({:.1} วินาที / s)", r.file.display(), r.tables.len(), r.views.len(), r.triggers.len(), started.elapsed().as_secs_f64());
+            println!("{}: {} ตาราง / tables, {rows} แถว / rows, {} view, {} trigger", r.file.display(), r.tables.len(), r.views.len(), r.triggers.len());
+            println!("  {}", phs_convert::clock::done(started, phai_sql::server::system_time_zone()));
             for (t, n, read) in &r.tables {
                 match read {
                     Some(m) if m != n => println!("  {t}: {n} แถว แต่อ่านมา {m} / rows, read {m}  <-- ไม่ตรง / not the same"),

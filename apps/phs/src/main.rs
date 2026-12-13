@@ -48,8 +48,8 @@ const USAGE: &str = "ภาษาไผ่ · PHS (Phai Hypertext Server)
   phs firewall [--config /etc/phs]       บรรทัดสำหรับ /etc/phai/firewall.conf / the lines for phai-fw
   phs key new NAME [DIR]          กุญแจลงนาม .phsa (NAME.key เก็บไว้เอง, NAME.pub ไปไว้ที่ /etc/phs/keys/) / a signing key
   phs verify FILE.phsa [KEYS_DIR] ใครลงนาม / who signed it
-  phs convert SRC [--platform pure|yii|...] [--vendor]   อ่านเว็บ PHP ทั้งเว็บ บอกแพลตฟอร์ม ไฟล์ที่อ่านไม่ได้ และจุดที่ต้องดูพร้อม code
-                                  / read a PHP site: its platform, files not read, each place to look at with its code
+  phs convert SRC [--platform pure|yii|...] [--vendor] [--out DIR]   อ่านเว็บ PHP ทั้งเว็บ บอกแพลตฟอร์ม ไฟล์ที่อ่านไม่ได้ และจุดที่ต้องดูพร้อม code;
+                                  --out เขียนหน้าจอ (views) เป็น .phs ใน DIR / read a PHP site; --out writes its views as .phs in DIR
   phs convert-db SOURCE FILE.phdb [--time-zone +07:00] [--replace]   ฐานข้อมูล MySQL / MariaDB (mysql://user@host/db
                                   รหัสผ่านใน PHS_DB_PASSWORD หรือไฟล์ dump .sql) เป็นไฟล์ phai-sql ตรวจทุกตาราง
                                   / a MySQL database (a server, or a dump) made a phai-sql file, every table checked
@@ -148,7 +148,7 @@ fn main() -> ExitCode {
         "deploy" => deploy::deploy(&dir(&["--to"]), value("--to").as_deref(), flag("--dry-run")),
         "put" => deploy::put(rest),
         "convert-db" => convert::convert_db(rest),
-        "convert" => convert::convert(&dir(&["--platform"]), value("--platform").as_deref(), flag("--vendor")),
+        "convert" => convert::convert(&dir(&["--platform", "--out"]), value("--platform").as_deref(), flag("--vendor"), value("--out").as_deref().map(Path::new)),
         "status" => serve::Engine::from_args(rest).and_then(|e| {
             status::versions(&e.state)?;
             status::status(&e.log)

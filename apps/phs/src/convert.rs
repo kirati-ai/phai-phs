@@ -7,7 +7,7 @@ use std::path::Path;
 
 use phs_convert::platform::Platform;
 
-pub fn convert(src: &Path, platform: Option<&str>, with_vendor: bool) -> Result<(), String> {
+pub fn convert(src: &Path, platform: Option<&str>, with_vendor: bool, out: Option<&Path>) -> Result<(), String> {
     if !src.is_dir() {
         return Err(format!("{}: ไม่มีโฟลเดอร์นี้ / no such folder", src.display()));
     }
@@ -63,7 +63,23 @@ pub fn convert(src: &Path, platform: Option<&str>, with_vendor: bool) -> Result<
             }
         }
     }
-    println!("\n  ({:.1} วินาที / s; ยังไม่ได้เขียนอะไร: ขั้นนี้อ่านอย่างเดียว / nothing written: this step only reads)", started.elapsed().as_secs_f64());
+    if let Some(out) = out {
+        let zone = phai_sys::tz::local_offset(phs_convert::clock::now_unix());
+        let so = phs_convert::out::write_site(src, out, &crate::phs_crate(), zone)?;
+        let looks: usize = so.templates.iter().map(|t| t.written.look.len()).sum();
+        println!(
+            "\nเขียนที่ / written to {}: หน้าจอ {} จาก {} เป็น .phs (ยังไม่ได้ {}), จุดนี้ต้องดู {looks}, ชื่อของเว็บที่รอ ก4 {} / views written, places to look at, names waiting for ก4: {}",
+            out.display(),
+            so.written(),
+            so.templates.len(),
+            so.templates.len() - so.written(),
+            so.app.len(),
+            out.join("CONVERT.md").display()
+        );
+        println!("  {}", phs_convert::clock::done(started, zone));
+    } else {
+        println!("\n  ({:.1} วินาที / s; ยังไม่ได้เขียนอะไร: --out DIR เพื่อเขียน / nothing written: --out DIR writes it)", started.elapsed().as_secs_f64());
+    }
     if bad.is_empty() {
         Ok(())
     } else {

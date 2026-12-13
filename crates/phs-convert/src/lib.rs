@@ -12,6 +12,9 @@ pub mod ast;
 pub mod lex;
 pub mod parse;
 pub mod platform;
+pub mod view;
+pub mod out;
+pub mod clock;
 
 use std::path::{Path, PathBuf};
 

@@ -8,3 +8,9 @@ authors.workspace = true
 license.workspace = true
 
 [dependencies]
+# where a value lands in HTML, read as phs build reads it (one tokenizer for both)
+phs-compile = { path = "../phs-compile" }
+
+[dev-dependencies]
+# the names of PHP's functions a page may call (phs::php::f::NAMES), checked against the writer's
+phs = { path = "../phs" }

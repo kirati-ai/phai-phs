@@ -22,6 +22,7 @@ pub mod guard;
 pub mod lang;
 pub mod log;
 pub mod out;
+pub mod php;
 pub mod request;
 pub mod route;
 pub mod secure;

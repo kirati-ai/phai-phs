@@ -935,8 +935,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "phs-compile"
+version = "0.1.0"
+
+[[package]]
 name = "phs-convert"
 version = "0.1.0"
+dependencies = [
+ "phs-compile",
+]
 
 [[package]]
 name = "phs-convert-db"

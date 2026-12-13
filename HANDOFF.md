@@ -748,3 +748,23 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
   ปุ่มวัดได้ phs 0.12 ms ไปกลับ 0.60 ms; หน้าคู่มือก็แสดงเวลา
 - ขึ้นเว็บจริงแล้ว (เจ้านาย "Deploy it"): รุ่น 9b2cfb6bc834, 60 วินาที; ผ่าน nginx: header มาครบ, ท้ายหน้า 0.42 ms, ปุ่มวัดจากเครื่องนี้ phs 0.44 ms ไปกลับ 37 ms
 
+
+## 2026-12-13 (ต่อ): พ4 ก3 หน้าจอ PHP เป็น `.phs` และเวลาที่จะเสร็จ (Phai Studio's session)
+
+เจ้านาย: "Go on to ก3 first" (push ทั้งสามที่เก็บรอคำสั่ง) และระหว่างทำ "น่าจะมีเวลาที่จะ convert เสร็จด้วยน่าจะดี"
+- **`phs::php`** (`crates/phs/src/php.rs`, `php/f.rs`, `php/tests.rs`): ค่าแบบ PHP 8 (`Value`, array เรียงตามที่ใส่, `==`/`===`,
+  ต่อข้อความ, เลขทศนิยม precision 14, `round` แบบ PHP, JSON) และฟังก์ชันของ PHP ราว 90 ตัวเป็น `f::ชื่อ(&[ค่า])`; ผลเทียบกับ
+  php 8.2 ของ DesktopServer แล้วตรง. `f::todo` panic บอกสิ่งที่ยังไม่แปลง (หน้าตอบ 500)
+- **`crates/phs-convert/src/view.rs`** เขียน template เป็น `.phs`: ใช้ตัวอ่าน HTML ของ phs build (`phs_compile::html::Tokenizer`)
+  ค่าแต่ละตัวจึงเขียนตามที่มันไปอยู่ (ข้อความ, attribute, ที่อยู่, script เป็น JSON) และที่ build ไม่รับ view นั้นไม่เขียน บอกเหตุ.
+  `out.rs`: `phs convert SRC --out DIR` เขียนเว็บทั้งเว็บ (Cargo.toml, .phj, src/site.rs, src/app.rs ชื่อของเว็บรอ ก4, parts/,
+  layouts/, public/ ไม่เอา .php, CONVERT.md, `.phs-convert` บอกไฟล์ที่มันเขียน) `clock.rs`: เวลาที่ใช้, เวลาที่เสร็จ, ความคืบหน้า
+- **บัญชีไผ่:** 243 จาก 288 view เป็น `.phs`, `phs build` ผ่าน (11 วินาทีจากศูนย์), 45 ที่ทำงานเอง (layout ทั้งสองด้วย) รอ ก4,
+  จุดนี้ต้องดู 119; รายละเอียดใน Studio's docs/phs_blueprint.md ก3
+- **`phs convert-db`** บอกทุก 5 วินาที ไปแล้วกี่แถว อีกราวเท่าไร เสร็จราวกี่โมง (ลอง 2 ล้านแถวใน phs_test: บอก 68 วินาที ใช้จริง 74.8;
+  ลบตารางแล้ว phs_test ว่างเหมือนเดิม)
+- Tests: phs-convert 24 (view 8, out 1, clock 2), phs 75 (php 12), phs-convert-db 3, phs-cli 37 + 40, phs-compile 0 failed
+- ที่ยังค้าง ไม่ใช่ของงานนี้: `apps/phs/tests/from_phai_os.rs` ล้ม เพราะ phai-os แก้ `crates/phai-http/src/date.rs` หลังคัดลอกมา
+  (ทำตามที่เทสบอก: `sh crates/from-phai-os.sh` แล้วจดใน FROM-PHAI-OS.md); `website/src/phs_site.rs` เปลี่ยนรหัสรุ่นเป็น 9b2cfb6bc834
+  ไม่ได้ commit ในงานนี้ (ตรงกับรุ่นที่ phai-phs's session ขึ้นเว็บ)
+- ต่อไป: ก4 ฟังก์ชันและ class ของ ERP เป็น Rust (`src/app.rs`, ส่วนที่ทำงานเองของ 45 view), ก5 เทียบหน้ากับหน้า

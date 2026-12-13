@@ -336,6 +336,10 @@ fn from_server(db: &Database, url: &str, password: Option<&str>, zone: i32, say:
     let list = s.rows("SELECT TABLE_NAME, TABLE_TYPE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() ORDER BY TABLE_NAME", &[])?;
     let tables: Vec<String> = list.rows.iter().filter(|r| r.get(1).cloned().flatten().as_deref() == Some("BASE TABLE")).map(|r| r[0].clone().unwrap_or_default()).collect();
     let views: Vec<String> = list.rows.iter().filter(|r| r.get(1).cloned().flatten().as_deref() == Some("VIEW")).map(|r| r[0].clone().unwrap_or_default()).collect();
+    // how many rows, about (InnoDB's own estimate): how far it is and about how long is left
+    let about = s.rows("SELECT SUM(TABLE_ROWS) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE'", &[])?;
+    let about: u64 = about.rows.first().and_then(|r| r.first().cloned().flatten()).and_then(|n| n.parse().ok()).unwrap_or(0);
+    let mut progress = phs_convert::clock::Progress::new(about, phai_sql::server::system_time_zone());
     let cols = s.rows("SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE, EXTRA FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() ORDER BY TABLE_NAME, ORDINAL_POSITION", &[])?;
     let mut script = Script { db, zone, text: String::new(), skipped: Vec::new() };
     let mut report = Report::default();
@@ -383,6 +387,9 @@ fn from_server(db: &Database, url: &str, password: Option<&str>, zone: i32, say:
                 piece.push(')');
                 in_insert += 1;
                 rows_read += 1;
+                if let Some(line) = progress.step(1) {
+                    say(&line);
+                }
                 let close = in_insert >= ROWS_PER_INSERT;
                 if close {
                     piece.push_str(";\n");

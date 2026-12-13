@@ -205,7 +205,7 @@ fn a_real_site_reads_whole() {
             *kinds.entry(h.what.split(':').next().unwrap_or("").to_string()).or_default() += 1;
         }
         let mut kinds: Vec<_> = kinds.into_iter().collect();
-        kinds.sort_by(|a, b| b.1.cmp(&a.1));
+        kinds.sort_by_key(|k| std::cmp::Reverse(k.1));
         for (k, n) in kinds.iter().take(12) {
             eprintln!("  {n:>5} {k}");
         }
