@@ -470,16 +470,23 @@ impl Sessions {
     }
 }
 
-/// The longest password taken: [`verify_password`] has never matched a longer one
-/// (`phai_crypto::shacrypt::MAX_PASSWORD`, 4,096 bytes), so every hash made before still verifies.
-pub const MAX_PASSWORD: usize = phai_crypto::shacrypt::MAX_PASSWORD;
+/// The longest password taken, in bytes (Thai is 3 bytes a letter: 85 Thai letters).
+/// SHA-512-crypt hashes the password once per round: at 100,000 rounds 4,096 bytes was 18 s of
+/// CPU for each try at a login form, 256 bytes is under 1 s (Fable's review F-07, 2026-12-13;
+/// OpenSSH stops at 1,024). A hash made before of a longer password no longer verifies.
+pub const MAX_PASSWORD: usize = 256;
+
+/// The most rounds [`verify_password`] works through: phs makes 100,000, Linux's default is
+/// 5,000; a hash saying 999,999,999 (written into the users' table by someone) would hold a
+/// thread for hours (Fable's review F-07).
+pub const MAX_ROUNDS: u32 = 1_000_000;
 
 /// A password kept as SHA-512-crypt (`$6$rounds=100000$salt$hash`), as Linux keeps them; one
 /// over [`MAX_PASSWORD`] bytes is refused at once. SHA-512-crypt's work grows as the square of
 /// the length: a 1 MiB password from a form was days of CPU (the audit of 2026-12-12, v2 HIGH-02).
 pub fn try_hash_password(password: &str) -> Result<String, &'static str> {
     if password.len() > MAX_PASSWORD {
-        return Err("รหัสผ่านยาวเกิน 4,096 ไบต์ / the password is over 4,096 bytes");
+        return Err("รหัสผ่านยาวเกิน 256 ไบต์ / the password is over 256 bytes");
     }
     let mut salt = [0u8; 16];
     random(&mut salt);
@@ -497,8 +504,22 @@ pub fn hash_password(password: &str) -> String {
 }
 
 /// Whether `password` is the one `hash` was made from.
+/// A password over [`MAX_PASSWORD`] bytes, or a hash of more than [`MAX_ROUNDS`] rounds, is
+/// false at once.
 pub fn verify_password(password: &str, hash: &str) -> bool {
+    if password.len() > MAX_PASSWORD || rounds_of(hash).is_some_and(|r| r > MAX_ROUNDS) {
+        return false;
+    }
     phai_crypto::shacrypt::verify(password.as_bytes(), hash)
+}
+
+/// The rounds a `$6$rounds=N$` hash asks for (a number too big for u32 counts as u32::MAX).
+fn rounds_of(hash: &str) -> Option<u32> {
+    let n = hash.strip_prefix("$6$rounds=")?.split('$').next()?;
+    if n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some(n.parse().unwrap_or(u32::MAX))
 }
 
 #[cfg(test)]
@@ -701,5 +722,13 @@ mod tests {
         assert!(t.elapsed() < Duration::from_millis(100), "{:?}", t.elapsed());
         // up to the longest, as before: what verify_password has always taken
         assert!(try_hash_password(&"a".repeat(MAX_PASSWORD + 1)).is_err());
+        // Fable's review F-07: a long password, or a hash of a billion rounds, is false at once
+        let h = hash_password("ก".repeat(85).as_str());
+        assert!(verify_password(&"ก".repeat(85), &h));
+        let t = std::time::Instant::now();
+        assert!(!verify_password(&"a".repeat(4096), &h));
+        assert!(!verify_password("x", "$6$rounds=999999999$salt$hash"));
+        assert!(!verify_password("x", "$6$rounds=99999999999999$salt$hash"));
+        assert!(t.elapsed() < std::time::Duration::from_millis(100), "{:?}", t.elapsed());
     }
 }

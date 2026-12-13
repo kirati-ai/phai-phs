@@ -138,7 +138,9 @@ impl<'a> Out<'a> {
     pub fn form_action(&mut self, v: &(impl fmt::Display + ?Sized)) -> io::Result<()> {
         self.scratch.clear();
         let _ = write!(self.scratch, "{v}");
-        self.form_action_external = esc::url_allowed(&self.scratch) && esc::url_goes_elsewhere(&self.scratch);
+        // gathered, never overwritten: an action built of two leading values, the first leading
+        // elsewhere, still sends the form elsewhere (Fable's review F-08); only the form's field clears it
+        self.form_action_external |= esc::url_allowed(&self.scratch) && esc::url_goes_elsewhere(&self.scratch);
         self.url(v)
     }
 
@@ -367,6 +369,13 @@ mod tests {
         out.url("https://search.example/").unwrap(); // a get form after
         out.csrf_for_action(&req).unwrap(); // and a post form again, its action value not run
         assert_eq!(out.into_string().matches("name=\"_csrf\"").count(), 3);
+        // Fable's review F-08: `action="<?phs if c { ?><?= base ?><?phs } ?><?= path ?>"`, base
+        // elsewhere and path on this site: the second value must not clear what the first said
+        let mut out = Out::memory();
+        out.form_action("https://pay.example").unwrap();
+        out.form_action("/x").unwrap();
+        out.csrf_for_action(&req).unwrap();
+        assert!(!field(out), "the token went to pay.example");
         let mut out = Out::memory();
         for v in ["https://evil.example/x", "//evil", "/\\evil", "/ok?a=1&b=2", "javascript:x"] {
             out.local_url(v).unwrap();

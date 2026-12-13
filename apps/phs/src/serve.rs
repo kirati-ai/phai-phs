@@ -339,16 +339,47 @@ fn user_ids(user: &str) -> Result<(u32, u32), String> {
     Err(format!("ไม่มีผู้ใช้ {user} ในเครื่อง: สร้างด้วย adduser -S {user} (Alpine) หรือ useradd --system {user} (Debian) / no such user"))
 }
 
+/// Whether phs serve runs as root, from the kernel's own word (/proc/self belongs to the
+/// effective uid). Not knowing is an error, never "no": a root engine that thought itself a user
+/// would start its sites as root (Fable's review F-03).
+#[cfg(unix)]
+fn runs_as_root() -> Result<bool, String> {
+    fs::metadata("/proc/self").map(|m| std::os::unix::fs::MetadataExt::uid(&m) == 0).map_err(|e| {
+        format!("/proc/self: {e}: บอกไม่ได้ว่า phs serve รันเป็นใคร จึงไม่เริ่มเว็บ (ต้องมี /proc) / cannot tell who phs serve runs as, so no site starts (needs /proc)")
+    })
+}
+
+/// The whole environment a site starts with. On Unix the engine's own is cleared first, and
+/// everything the site needs is set after that: PHS_WALL set before the clear never reached the
+/// site, so its wall never went up (Fable's review F-01).
+fn site_env(cmd: &mut Command, data: &Path, wall: &str, test_site: Option<String>) {
+    #[cfg(unix)]
+    {
+        cmd.env_clear().env("PATH", "/usr/local/bin:/usr/bin:/bin").env("LANG", "C.UTF-8").env("HOME", data);
+    }
+    cmd.env("PHS_DATA", data).env("PHS_WALL", wall);
+    if let Some(k) = test_site {
+        cmd.env("PHS_TEST_SITE", k);
+    }
+}
+
 impl Site {
     fn start(&mut self, eng: &Engine, version: &str, dir: &Path, listen: &str, probe: bool) -> Result<(Run, Option<std::sync::mpsc::Receiver<String>>), String> {
         let c = &self.conf;
         #[cfg(unix)]
-        let as_root = fs::metadata("/proc/self").map(|m| std::os::unix::fs::MetadataExt::uid(&m) == 0).unwrap_or(false);
+        let as_root = runs_as_root()?;
         #[cfg(unix)]
         if as_root {
             only_root_above(&c.data)?;
         }
         fs::create_dir_all(&c.data).map_err(|e| format!("{}: {e}", c.data.display()))?;
+        // the site's data is its own: no other user of the machine, and no other site run by
+        // another user, reads its database through the folder (Fable's review F-04)
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&c.data, fs::Permissions::from_mode(0o700)).map_err(|e| format!("{}: {e}", c.data.display()))?;
+        }
         let program = phsa::program(dir);
         let mut cmd = Command::new(&program);
         cmd.arg("--listen").arg(listen).arg("--root").arg(dir).arg("--stop-file").arg(dir.join("stop"));
@@ -379,15 +410,11 @@ impl Site {
         if let Some(n) = c.max_upload {
             cmd.arg("--max-upload").arg(n.max(0).to_string());
         }
-        cmd.current_dir(&c.data).env("PHS_DATA", &c.data).env("PHS_WALL", c.wall.as_deref().unwrap_or("1")).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        cmd.current_dir(&c.data).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        site_env(&mut cmd, &c.data, c.wall.as_deref().unwrap_or("1"), std::env::var("PHS_TEST_SITE").ok());
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
-            let keep = std::env::var("PHS_TEST_SITE").ok();
-            cmd.env_clear().env("PATH", "/usr/local/bin:/usr/bin:/bin").env("LANG", "C.UTF-8").env("HOME", &c.data).env("PHS_DATA", &c.data);
-            if let Some(k) = keep {
-                cmd.env("PHS_TEST_SITE", k);
-            }
             match (as_root, &c.user) {
                 (true, user) => {
                     let user = user.as_deref().unwrap_or("phs");
@@ -799,6 +826,17 @@ pub fn ask_to_stop(eng: &Engine, wait: Duration) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_site_is_given_its_wall_after_the_environment_is_cleared() {
+        let mut cmd = std::process::Command::new("site");
+        super::site_env(&mut cmd, std::path::Path::new("/var/lib/phs/data/a"), "strict", None);
+        let env: Vec<(String, Option<String>)> =
+            cmd.get_envs().map(|(k, v)| (k.to_string_lossy().into_owned(), v.map(|v| v.to_string_lossy().into_owned()))).collect();
+        assert!(env.contains(&("PHS_WALL".into(), Some("strict".into()))), "{env:?}");
+        assert!(env.contains(&("PHS_DATA".into(), Some("/var/lib/phs/data/a".into()))), "{env:?}");
+        assert!(!env.iter().any(|(k, _)| k == "PHS_TEST_SITE"));
+    }
+
     use super::*;
 
     #[test]
