@@ -471,3 +471,5 @@ Commit 59eaf59 (F-13 ถึง F-19) และ commit นี้ (F-20 ถึง 
 - **ตามมา (เจ้านายสั่ง "Bring it in"):** ดึง phai-crypto จาก phai-os `12e32aa` แล้ว (BLAKE2s ใหม่, XChaCha20-Poly1305 ใส่ลงบน `chacha.rs`
   และ `lib.rs` ของเรา, เทสต์ 61 ผ่าน) `from_phai_os` เขียวแล้ว; การแก้ทั้งหมดของเราสำหรับ phai-os อยู่ใน `crates/TO-PHAI-OS.patch`
   (21 ไฟล์ ลองแล้วใส่ใน phai-os ได้ไม่ติด) **ยังไม่ได้ใส่ใน phai-os** เพราะ session ของ phai-os กำลังทำงานอยู่ (วิธีใส่: crates/FROM-PHAI-OS.md)
+- **SECURITY.md ไม่ขึ้น GitHub** (เจ้านาย 2026-12-13: "SECURITY.md << ไม่เอาขึ้นนะ"): เอาออกจาก git แล้ว ไฟล์ยังอยู่ในเครื่อง อยู่ใน .gitignore
+  และ README ทั้งสองภาษาไม่ชี้ไปหามันแล้ว (ยังมีอยู่ในประวัติ commit ตั้งแต่ 05e4741)

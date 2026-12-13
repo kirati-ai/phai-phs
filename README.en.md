@@ -160,7 +160,7 @@ pub fn load(req: &Request, db: &Db) -> Result<Page> {
 
 PHS treats security as a property of **the language and its runtime**, not a duty the developer must remember every time.
 This section sets out the threat model, the design principles, the defences at each layer, the evidence from testing, and the limits that remain.
-The plan in detail is in [docs/blueprint.md](docs/blueprint.md) section 6.1; how to report a vulnerability is in [SECURITY.md](SECURITY.md).
+The plan in detail is in [docs/blueprint.md](docs/blueprint.md) section 6.1; how to report a vulnerability is in 6.6.
 
 ### 6.1 Threat model
 
@@ -231,7 +231,7 @@ We publish these so that users can weigh the risk themselves.
 
 ### 6.6 Reporting a vulnerability
 
-Please report privately through **Report a vulnerability** on this repository's Security tab, not in a public issue. Details and our response times are in [SECURITY.md](SECURITY.md).
+Please report privately through **Report a vulnerability** on this repository's Security tab, not in a public issue.
 Every confirmed vulnerability gets a test that attacks it before it is fixed, then a signed release.
 
 ## 7. Getting started
