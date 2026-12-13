@@ -473,3 +473,16 @@ Commit 59eaf59 (F-13 ถึง F-19) และ commit นี้ (F-20 ถึง 
   (21 ไฟล์ ลองแล้วใส่ใน phai-os ได้ไม่ติด) **ยังไม่ได้ใส่ใน phai-os** เพราะ session ของ phai-os กำลังทำงานอยู่ (วิธีใส่: crates/FROM-PHAI-OS.md)
 - **SECURITY.md ไม่ขึ้น GitHub** (เจ้านาย 2026-12-13: "SECURITY.md << ไม่เอาขึ้นนะ"): เอาออกจาก git แล้ว ไฟล์ยังอยู่ในเครื่อง อยู่ใน .gitignore
   และ README ทั้งสองภาษาไม่ชี้ไปหามันแล้ว (ยังมีอยู่ในประวัติ commit ตั้งแต่ 05e4741)
+
+## 2026-12-13 (ต่อ): คู่มือ: โลโก้ 3D และ "เรียน Rust" 11 บทจากสตูดิโอไผ่ (phai-phs's session)
+
+- หน้าแรกของคู่มือมีโลโก้ 3D ข้างชื่อ (`manual/public/logo-3d.svg`, ตัดจาก docs/brand/logo/phs-logo-3d.svg เหลือแต่วงรี; จอแคบขึ้นไปอยู่บนชื่อ)
+- บทเรียน Rust ของสตูดิโอไผ่ (`phai-studio/docs/help/rust-01..11.html`) เป็นหน้า `manual/pages/rust-NN.phs` ยกเนื้อหามาเลย ไม่เขียนใหม่:
+  ตัดปุ่มเมนูและแถบก่อนหน้า/ถัดไปของ Studio (layout ของคู่มือมีให้), ลิงก์ไปบทอื่นเป็น `/rust-NN`, ลิงก์ไปหน้าอื่นของ Studio ไม่ยอม (ต้องหาที่ให้ก่อน)
+  เมนูมีกลุ่ม "เรียน Rust" แสดงเลขบท (`Item.num`) และหน้าแรกมีการ์ดกับลิงก์ไปบทที่ 1
+- `apps/phs/tests/from_studio.rs` แดงเมื่อ Studio แก้บทเรียนแล้วคู่มือยังไม่ตาม เขียนใหม่ด้วย
+  `PHS_WRITE_LESSONS=1 cargo test -p phs-cli --test from_studio` แล้ว `cd manual && phs export` (ไม่มี phai-studio ข้างกัน: บอกแล้วผ่าน)
+- `phs audit` ของคู่มือผ่าน: `include_str!` ของโค้ดตัวอย่างที่แสดงเป็นข้อความได้ `phs-audit: ok` พร้อมเหตุผล
+- `phs export` ส่ง X-Forwarded-For/Proto เอง log ของเว็บจึงไม่เตือนเรื่อง proxy ระหว่าง export
+- export ได้ 16 หน้าที่ `manual/html/` เปิดดูใน browser pane แล้ว (เมนูมีเลขบท, ก่อนหน้า/ถัดไปถูก, ไม่มีลิงก์เสีย)
+- ต่อไปตามแผน `docs/plan-manual-db.md`: ขั้น 2 เทสต์ phai-sql แบบฝังเพิ่ม

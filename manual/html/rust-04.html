@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>4. Ownership และการยืม - คู่มือภาษาไผ่</title>
+<link rel="stylesheet" href="help.css">
+<link rel="icon" href="logo.svg">
+<script>try{if(JSON.parse(localStorage.getItem('phai-help-hidden'))&&innerWidth>860)document.documentElement.classList.add('nav-hidden')}catch(e){}</script>
+<script src="help.js" defer></script>
+</head>
+<body>
+<div class="layout">
+<nav id="nav">
+<div class="nav-head"><a class="brand" href="index.html"><img src="logo.svg" alt="" width="26" height="26">คู่มือภาษาไผ่</a><button class="nav-close" type="button" title="ปิดเมนู" aria-label="ปิดเมนู"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6M20 6l-6 6 6 6"/></svg></button><input class="nav-search" type="search" placeholder="ค้นหาในเมนู…" aria-label="ค้นหาในเมนู"></div>
+<div class="nav-body">
+<a href="index.html"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h13V9.5M10 20v-5h4v5"/></svg><span>หน้าแรก</span></a>
+<details class="grp" data-key="เริ่มต้น" open><summary><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span>เริ่มต้น</span></summary><div class="grp-body">
+<a href="start.html"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg><span>ภาษาไผ่คืออะไร</span></a>
+<a href="install.html"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M4 19h16"/></svg><span>ติดตั้ง</span></a>
+<a href="tutorial.html"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></svg><span>ร้านแรก ทีละขั้น</span></a>
+</div></details>
+<details class="grp" data-key="ข้อมูล" open><summary><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span>ข้อมูล</span></summary><div class="grp-body">
+<a href="database.html"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3zM5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></svg><span>ต่อฐานข้อมูล (Phai SQL)</span></a>
+</div></details>
+<details class="grp" data-key="เรียน Rust" open><summary><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span>เรียน Rust</span></summary><div class="grp-body">
+<a href="rust-01.html"><span class="num">1</span><span>เริ่มต้นกับ Rust</span></a>
+<a href="rust-02.html"><span class="num">2</span><span>ตัวแปร ชนิดข้อมูล ฟังก์ชัน</span></a>
+<a href="rust-03.html"><span class="num">3</span><span>เงื่อนไขและการวนซ้ำ</span></a>
+<a href="rust-04.html" class="here" aria-current="page"><span class="num">4</span><span>Ownership และการยืม</span></a>
+<a href="rust-05.html"><span class="num">5</span><span>struct, enum และ match</span></a>
+<a href="rust-06.html"><span class="num">6</span><span>จัดการข้อผิดพลาด</span></a>
+<a href="rust-07.html"><span class="num">7</span><span>Vec, String, HashMap</span></a>
+<a href="rust-08.html"><span class="num">8</span><span>trait และ generic</span></a>
+<a href="rust-09.html"><span class="num">9</span><span>โมดูล crate และเทสต์</span></a>
+<a href="rust-10.html"><span class="num">10</span><span>อ่าน error ของคอมไพเลอร์</span></a>
+<a href="rust-11.html"><span class="num">11</span><span>เธรด และก้าวต่อไป</span></a>
+</div></details>
+<p class="nav-none" hidden>ไม่พบหน้าที่ตรงกัน</p></div>
+</nav>
+<div class="nav-shade"></div>
+<main>
+<button class="nav-open" type="button" title="เปิดเมนู" aria-label="เปิดเมนู"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+<h1>4. Ownership และการยืม</h1>
+<p class="lead">เรื่องที่ทำให้ Rust ต่างจากทุกภาษา อ่านช้า ๆ ไม่ต้องรีบ</p>
+
+<h2>ปัญหาที่ Rust แก้</h2>
+<p>ทุกโปรแกรมต้องขอหน่วยความจำมาใช้ และต้องคืนเมื่อใช้เสร็จ ภาษาอย่าง C ให้โปรแกรมเมอร์คืนเอง ลืมคืนก็เปลือง คืนซ้ำหรือใช้หลังคืนก็พัง ภาษาอย่าง C# หรือ Java มีตัวเก็บขยะ (garbage collector) คอยตามเก็บ แต่ต้องแลกด้วยความเร็วและการหยุดชะงักเป็นระยะ</p>
+<p>Rust ใช้วิธีที่สาม: <b>กฎความเป็นเจ้าของ</b> ที่คอมไพเลอร์ตรวจตอน build จึงคืนหน่วยความจำได้ถูกจังหวะเสมอ โดยไม่ต้องมีตัวเก็บขยะ</p>
+
+<h2>กฎสามข้อ</h2>
+<ol>
+  <li>ค่าแต่ละค่ามี<b>เจ้าของ</b>หนึ่งคน (คือตัวแปร)</li>
+  <li>ในเวลาหนึ่งมีเจ้าของได้<b>คนเดียว</b></li>
+  <li>เมื่อเจ้าของหมดอายุ (ออกจาก <code>{ }</code> ที่มันอยู่) ค่านั้นถูกคืนทันที</li>
+</ol>
+
+<h2>การย้าย (move)</h2>
+<p>นึกถึงหนังสือหนึ่งเล่ม ถ้าผมให้หนังสือคุณ หนังสือก็เป็นของคุณ ผมไม่มีแล้ว</p>
+<pre><code>let a = String::from("หนังสือ");
+let b = a;              // ย้ายความเป็นเจ้าของจาก a ไป b
+println!("{b}");        // ได้
+println!("{a}");        // error: borrow of moved value: `a`</code></pre>
+<p>ส่งให้ฟังก์ชันก็คือการย้ายเหมือนกัน:</p>
+<pre><code>fn read(book: String) {
+    println!("อ่าน {book}");
+}   // book หมดอายุตรงนี้ หนังสือถูกคืน
+
+fn main() {
+    let mine = String::from("นิยาย");
+    read(mine);
+    // println!("{mine}");  // error: mine ถูกย้ายไปแล้ว
+}</code></pre>
+<div class="note">ชนิดเล็ก ๆ อย่าง <code>i32</code>, <code>f64</code>, <code>bool</code>, <code>char</code> ไม่ถูกย้าย แต่ถูก<b>คัดลอก</b> เพราะคัดลอกถูกมาก <code>let b = a;</code> แล้วใช้ <code>a</code> ต่อได้ตามปกติ</div>
+
+<h2>การยืม (borrow) ด้วย &amp;</h2>
+<p>ส่วนใหญ่เราไม่ได้อยากยกหนังสือให้ใคร แค่<b>ให้ยืมอ่าน</b> แล้วเขาก็คืน ใน Rust เขียนด้วย <code>&amp;</code></p>
+<pre><code>fn read(book: &amp;String) {      // ยืม ไม่ได้เอาไป
+    println!("อ่าน {book}");
+}
+
+fn main() {
+    let mine = String::from("นิยาย");
+    read(&amp;mine);                // ให้ยืม
+    read(&amp;mine);                // ให้ยืมอีกก็ได้
+    println!("ยังเป็นของฉัน: {mine}");
+}</code></pre>
+
+<h3>ยืมไปแก้ด้วย &amp;mut</h3>
+<pre><code>fn add_note(book: &amp;mut String) {
+    book.push_str(" (มีโน้ต)");
+}
+
+fn main() {
+    let mut mine = String::from("สมุด");
+    add_note(&amp;mut mine);
+    println!("{mine}");   // สมุด (มีโน้ต)
+}</code></pre>
+
+<h2>กฎของการยืม</h2>
+<p>ในช่วงเวลาหนึ่ง เลือกได้อย่างเดียว:</p>
+<ul>
+  <li>ยืมอ่าน (<code>&amp;</code>) กี่คนก็ได้ <b>หรือ</b></li>
+  <li>ยืมแก้ (<code>&amp;mut</code>) ได้คนเดียว และระหว่างนั้นห้ามคนอื่นยืมเลย</li>
+</ul>
+<p>เหมือนเอกสารบนโต๊ะ หลายคนอ่านพร้อมกันได้ แต่ถ้ามีคนกำลังแก้ คนอื่นต้องรอ ไม่อย่างนั้นจะมีคนอ่านเจอข้อความที่แก้ไปครึ่งเดียว กฎนี้แหละที่ทำให้ Rust ป้องกันบั๊กประเภท "ข้อมูลเปลี่ยนใต้มือ" ได้ตั้งแต่ตอนคอมไพล์</p>
+<pre><code>let mut list = vec![1, 2, 3];
+let first = &amp;list[0];   // ยืมอ่าน
+list.push(4);           // error: ยืมแก้ ขณะที่ first ยังยืมอ่านอยู่
+println!("{first}");</code></pre>
+<p>ทำไมถึงห้าม? เพราะ <code>push</code> อาจทำให้รายการย้ายไปอยู่ที่ใหม่ในหน่วยความจำ แล้ว <code>first</code> จะชี้ไปที่ที่ว่างเปล่า ภาษาอื่นปล่อยให้พังตอนรัน Rust ไม่ยอมให้ build</p>
+
+<h2>เมื่อติดเรื่อง ownership ทำอย่างไร</h2>
+<ul>
+  <li>ฟังก์ชันแค่อ่านค่า: รับเป็น <code>&amp;</code> (สำหรับข้อความ ใช้ <code>&amp;str</code> ดีกว่า <code>&amp;String</code>)</li>
+  <li>ฟังก์ชันต้องแก้ค่า: รับเป็น <code>&amp;mut</code></li>
+  <li>อยากได้สำเนาแยกจริง ๆ: <code>.clone()</code> (ใช้ได้ ไม่ผิด แค่เปลืองกว่านิดหน่อย มือใหม่ใช้ไปก่อนได้)</li>
+  <li>อ่านข้อความ error ให้จบ คอมไพเลอร์มักบอกวิธีแก้ไว้ท้ายข้อความ ดู<a href="rust-10.html">บทที่ 10</a></li>
+</ul>
+
+<div class="try">
+<ol>
+<li>เขียน <code>fn shout(text: &amp;str) -&gt; String</code> คืนข้อความเป็นตัวพิมพ์ใหญ่ (<code>text.to_uppercase()</code>) เรียกสองครั้งด้วยตัวแปรเดิม</li>
+<li>เขียน <code>fn double_all(numbers: &amp;mut Vec&lt;i32&gt;)</code> ที่คูณทุกตัวด้วย 2 (ใช้ <code>for n in numbers.iter_mut() { *n *= 2; }</code>)</li>
+<li>ลองเขียนโค้ดที่ผิดกฎในหน้านี้ แล้วอ่าน error ที่ได้</li>
+</ol>
+</div>
+<p class="muted">บทนี้มาจากบทเรียน Rust ในคู่มือของสตูดิโอไผ่ · Phai Studio</p>
+<div class="pager"><a href="rust-03.html">← เงื่อนไขและการวนซ้ำ</a><a href="rust-05.html">struct, enum และ match →</a></div>
+<p class="muted">ภาษาไผ่ พัฒนาด้วยภาษา Rust · คู่มือนี้เองก็เป็นเว็บภาษาไผ่</p>
+</main>
+</div>
+</body>
+</html>

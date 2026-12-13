@@ -11,6 +11,8 @@ pub struct Item {
     pub href: &'static str,
     pub title: &'static str,
     pub icon: &'static str,
+    /// เลขบท แสดงแทนรูป (บทเรียน Rust) ว่างคือใช้รูป
+    pub num: &'static str,
 }
 
 /// กลุ่มในเมนู
@@ -19,21 +21,39 @@ pub struct Group {
     pub items: &'static [Item],
 }
 
-pub const HOME: Item = Item { href: "/", title: "หน้าแรก", icon: "M3 11.5 12 4l9 7.5M5.5 9.5V20h13V9.5M10 20v-5h4v5" };
+pub const HOME: Item = Item { href: "/", title: "หน้าแรก", icon: "M3 11.5 12 4l9 7.5M5.5 9.5V20h13V9.5M10 20v-5h4v5", num: "" };
 
 pub const MENU: &[Group] = &[
     Group {
         name: "เริ่มต้น",
         items: &[
-            Item { href: "/start", title: "ภาษาไผ่คืออะไร", icon: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9" },
-            Item { href: "/install", title: "ติดตั้ง", icon: "M12 4v11M7.5 10.5 12 15l4.5-4.5M4 19h16" },
-            Item { href: "/tutorial", title: "ร้านแรก ทีละขั้น", icon: "M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14" },
+            Item { href: "/start", title: "ภาษาไผ่คืออะไร", icon: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9", num: "" },
+            Item { href: "/install", title: "ติดตั้ง", icon: "M12 4v11M7.5 10.5 12 15l4.5-4.5M4 19h16", num: "" },
+            Item { href: "/tutorial", title: "ร้านแรก ทีละขั้น", icon: "M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14", num: "" },
         ],
     },
     Group {
         name: "ข้อมูล",
-        items: &[Item { href: "/database", title: "ต่อฐานข้อมูล (Phai SQL)", icon: "M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3zM5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3" }],
+        items: &[Item { href: "/database", title: "ต่อฐานข้อมูล (Phai SQL)", icon: "M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3zM5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3", num: "" }],
     },
+    // เรียน Rust: written by apps/phs/tests/from_studio.rs from Phai Studio's lessons; do not edit here
+    Group {
+        name: "เรียน Rust",
+        items: &[
+            Item { href: "/rust-01", title: "เริ่มต้นกับ Rust", icon: "", num: "1" },
+            Item { href: "/rust-02", title: "ตัวแปร ชนิดข้อมูล ฟังก์ชัน", icon: "", num: "2" },
+            Item { href: "/rust-03", title: "เงื่อนไขและการวนซ้ำ", icon: "", num: "3" },
+            Item { href: "/rust-04", title: "Ownership และการยืม", icon: "", num: "4" },
+            Item { href: "/rust-05", title: "struct, enum และ match", icon: "", num: "5" },
+            Item { href: "/rust-06", title: "จัดการข้อผิดพลาด", icon: "", num: "6" },
+            Item { href: "/rust-07", title: "Vec, String, HashMap", icon: "", num: "7" },
+            Item { href: "/rust-08", title: "trait และ generic", icon: "", num: "8" },
+            Item { href: "/rust-09", title: "โมดูล crate และเทสต์", icon: "", num: "9" },
+            Item { href: "/rust-10", title: "อ่าน error ของคอมไพเลอร์", icon: "", num: "10" },
+            Item { href: "/rust-11", title: "เธรด และก้าวต่อไป", icon: "", num: "11" },
+        ],
+    },
+    // end of เรียน Rust
 ];
 
 /// ทุกหน้าเรียงตามเมนู

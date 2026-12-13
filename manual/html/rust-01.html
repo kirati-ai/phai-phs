@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1. เริ่มต้นกับ Rust - คู่มือภาษาไผ่</title>
+<link rel="stylesheet" href="help.css">
+<link rel="icon" href="logo.svg">
+<script>try{if(JSON.parse(localStorage.getItem('phai-help-hidden'))&&innerWidth>860)document.documentElement.classList.add('nav-hidden')}catch(e){}</script>
+<script src="help.js" defer></script>
+</head>
+<body>
+<div class="layout">
+<nav id="nav">
+<div class="nav-head"><a class="brand" href="index.html"><img src="logo.svg" alt="" width="26" height="26">คู่มือภาษาไผ่</a><button class="nav-close" type="button" title="ปิดเมนู" aria-label="ปิดเมนู"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6M20 6l-6 6 6 6"/></svg></button><input class="nav-search" type="search" placeholder="ค้นหาในเมนู…" aria-label="ค้นหาในเมนู"></div>
+<div class="nav-body">
+<a href="index.html"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h13V9.5M10 20v-5h4v5"/></svg><span>หน้าแรก</span></a>
+<details class="grp" data-key="เริ่มต้น" open><summary><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span>เริ่มต้น</span></summary><div class="grp-body">
+<a href="start.html"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg><span>ภาษาไผ่คืออะไร</span></a>
+<a href="install.html"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M4 19h16"/></svg><span>ติดตั้ง</span></a>
+<a href="tutorial.html"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></svg><span>ร้านแรก ทีละขั้น</span></a>
+</div></details>
+<details class="grp" data-key="ข้อมูล" open><summary><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span>ข้อมูล</span></summary><div class="grp-body">
+<a href="database.html"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3zM5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></svg><span>ต่อฐานข้อมูล (Phai SQL)</span></a>
+</div></details>
+<details class="grp" data-key="เรียน Rust" open><summary><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span>เรียน Rust</span></summary><div class="grp-body">
+<a href="rust-01.html" class="here" aria-current="page"><span class="num">1</span><span>เริ่มต้นกับ Rust</span></a>
+<a href="rust-02.html"><span class="num">2</span><span>ตัวแปร ชนิดข้อมูล ฟังก์ชัน</span></a>
+<a href="rust-03.html"><span class="num">3</span><span>เงื่อนไขและการวนซ้ำ</span></a>
+<a href="rust-04.html"><span class="num">4</span><span>Ownership และการยืม</span></a>
+<a href="rust-05.html"><span class="num">5</span><span>struct, enum และ match</span></a>
+<a href="rust-06.html"><span class="num">6</span><span>จัดการข้อผิดพลาด</span></a>
+<a href="rust-07.html"><span class="num">7</span><span>Vec, String, HashMap</span></a>
+<a href="rust-08.html"><span class="num">8</span><span>trait และ generic</span></a>
+<a href="rust-09.html"><span class="num">9</span><span>โมดูล crate และเทสต์</span></a>
+<a href="rust-10.html"><span class="num">10</span><span>อ่าน error ของคอมไพเลอร์</span></a>
+<a href="rust-11.html"><span class="num">11</span><span>เธรด และก้าวต่อไป</span></a>
+</div></details>
+<p class="nav-none" hidden>ไม่พบหน้าที่ตรงกัน</p></div>
+</nav>
+<div class="nav-shade"></div>
+<main>
+<button class="nav-open" type="button" title="เปิดเมนู" aria-label="เปิดเมนู"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+<h1>1. เริ่มต้นกับ Rust</h1>
+<p class="lead">Rust คืออะไร ทำไมถึงน่าเรียน และโปรแกรมแรกของคุณ</p>
+
+<h2>Rust คืออะไร</h2>
+<p>Rust เป็นภาษาโปรแกรมที่ได้โปรแกรมเร็วเท่า C และ C++ แต่ปลอดภัยกว่ามาก คอมไพเลอร์ของ Rust ตรวจโค้ดอย่างละเอียดก่อนจะยอมสร้างโปรแกรมให้ จึงจับบั๊กประเภทที่ภาษาอื่นปล่อยหลุดไปถึงผู้ใช้ได้ตั้งแต่ตอนเขียน เช่น ใช้หน่วยความจำที่คืนไปแล้ว ลืมจัดการกรณีที่ไม่มีค่า หรือสองเธรดแก้ข้อมูลเดียวกันพร้อมกัน</p>
+<p>Rust ใช้สร้างได้ทั้งโปรแกรมบน Windows, เว็บเซิร์ฟเวอร์, เครื่องมือบรรทัดคำสั่ง, เกม ไปจนถึงระบบปฏิบัติการ</p>
+
+<h2>ภาษาคอมไพล์ หมายความว่าอะไร</h2>
+<p>โค้ด Rust ที่คุณเขียน (ไฟล์ <code>.rs</code>) คอมพิวเตอร์ยังรันไม่ได้ทันที ต้องผ่าน<b>คอมไพเลอร์</b> (<code>rustc</code>) ก่อน มันจะแปลงโค้ดเป็นไฟล์ <code>.exe</code> ที่รันได้เลย ขั้นตอนนี้เรียกว่า <b>build</b> ถ้าโค้ดผิด คอมไพเลอร์จะไม่ยอมสร้าง <code>.exe</code> และบอกว่าผิดตรงไหน</p>
+
+<h2>Cargo: ผู้ช่วยจัดการโปรเจกต์</h2>
+<p>ใน Rust แทบไม่มีใครเรียก <code>rustc</code> เอง เราใช้ <b>Cargo</b> ซึ่งมากับ Rust อยู่แล้ว Cargo ทำหน้าที่สร้างโปรเจกต์ build รันเทสต์ และดาวน์โหลดไลบรารี (ใน Rust เรียกไลบรารีว่า <b>crate</b>) จาก <a href="https://crates.io">crates.io</a></p>
+<table>
+  <tr><th>คำสั่ง</th><th>ทำอะไร</th><th>ใน Phai Studio</th></tr>
+  <tr><td><code>cargo new ชื่อ</code></td><td>สร้างโปรเจกต์ใหม่</td><td>File &gt; New project</td></tr>
+  <tr><td><code>cargo build</code></td><td>build</td><td><kbd>Ctrl+B</kbd></td></tr>
+  <tr><td><code>cargo run</code></td><td>build แล้วรัน</td><td><kbd>Ctrl+F5</kbd></td></tr>
+  <tr><td><code>cargo test</code></td><td>รันเทสต์</td><td><kbd>Ctrl+R, T</kbd></td></tr>
+  <tr><td><code>cargo add ชื่อ</code></td><td>เพิ่ม crate</td><td>Project &gt; Manage Crates</td></tr>
+</table>
+
+<h2>โครงสร้างโปรเจกต์</h2>
+<pre><code>hello/
+├── Cargo.toml      ← ชื่อโปรเจกต์ เวอร์ชัน และ crate ที่ใช้
+└── src/
+    └── main.rs     ← โปรแกรมเริ่มทำงานที่นี่</code></pre>
+
+<h2>โปรแกรมแรก</h2>
+<pre><code>fn main() {
+    println!("สวัสดี Rust!");
+}</code></pre>
+<ul>
+  <li><code>fn</code> คือการประกาศฟังก์ชัน <code>main</code> เป็นฟังก์ชันพิเศษ โปรแกรมเริ่มที่นี่เสมอ</li>
+  <li><code>{ }</code> ครอบสิ่งที่อยู่ในฟังก์ชัน</li>
+  <li><code>println!</code> พิมพ์ข้อความแล้วขึ้นบรรทัดใหม่ เครื่องหมาย <code>!</code> บอกว่ามันเป็น <b>macro</b> (ตอนนี้คิดว่าเป็นฟังก์ชันชนิดพิเศษไปก่อน)</li>
+  <li>ทุกคำสั่งจบด้วย <code>;</code></li>
+</ul>
+
+<h3>ใส่ค่าลงในข้อความ</h3>
+<pre><code>fn main() {
+    let name = "ไผ่";
+    let age = 7;
+    println!("ชื่อ {name} อายุ {age} ปี");
+    println!("ปีหน้าอายุ {} ปี", age + 1);
+}</code></pre>
+<p>เขียนชื่อตัวแปรใน <code>{ }</code> ได้เลย หรือใช้ <code>{}</code> เปล่า ๆ แล้วใส่ค่าตามหลัง</p>
+
+<h3>Comment</h3>
+<pre><code>// บรรทัดนี้คอมไพเลอร์ไม่อ่าน ใช้อธิบายโค้ด
+/* หรือแบบ
+   หลายบรรทัด */
+/// comment สามขีด ใช้อธิบายฟังก์ชันที่อยู่ข้างล่าง แสดงตอนเอาเมาส์ชี้</code></pre>
+
+<div class="try">สร้างโปรเจกต์ใหม่แบบ console ใน Phai Studio หรือ <code>cargo new hello</code> แก้ <code>main.rs</code> ให้พิมพ์ชื่อของคุณสามบรรทัด กด <kbd>Ctrl+F5</kbd> แล้วลองลบ <code>;</code> ออกหนึ่งตัวเพื่อดูว่าคอมไพเลอร์บอกอะไร</div>
+<p class="muted">บทนี้มาจากบทเรียน Rust ในคู่มือของสตูดิโอไผ่ · Phai Studio</p>
+<div class="pager"><a href="database.html">← ต่อฐานข้อมูล (Phai SQL)</a><a href="rust-02.html">ตัวแปร ชนิดข้อมูล ฟังก์ชัน →</a></div>
+<p class="muted">ภาษาไผ่ พัฒนาด้วยภาษา Rust · คู่มือนี้เองก็เป็นเว็บภาษาไผ่</p>
+</main>
+</div>
+</body>
+</html>

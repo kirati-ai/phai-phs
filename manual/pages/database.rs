@@ -7,8 +7,8 @@ pub fn load(_req: &Request, _db: &Db) -> Result<Page> {
 }
 
 // โค้ดในหน้านี้ดึงมาจากร้านตัวอย่างบนฐานข้อมูลไผ่ที่ build และรันได้จริง (manual/examples/shop-db)
-pub const SITE: &str = include_str!("../examples/shop-db/src/site.rs");
-pub const PRODUCT_RS: &str = include_str!("../examples/shop-db/pages/product/[id].rs");
+pub const SITE: &str = include_str!("../examples/shop-db/src/site.rs"); // phs-audit: ok ตัวอย่างที่แสดงเป็นข้อความในหน้า ไม่ใช่โค้ดที่รัน
+pub const PRODUCT_RS: &str = include_str!("../examples/shop-db/pages/product/[id].rs"); // phs-audit: ok ตัวอย่างที่แสดงเป็นข้อความในหน้า ไม่ใช่โค้ดที่รัน
 
 pub const CARGO: &str = r##"[dependencies]
 phs = { path = "../phai-phs/crates/phs" }

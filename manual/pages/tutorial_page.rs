@@ -1,6 +1,6 @@
 // Written by phs from pages/tutorial.phs and layouts/main.phs: do not edit here; change the .phs (docs/phs.md).
 #![allow(unused_variables, unused_imports, unused_parens, unreachable_code, clippy::all)]
-use crate::phs_site::page_5_tutorial::*;
+use crate::phs_site::page_16_tutorial::*;
 use crate::phs_site::prelude::*;
 
 pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
@@ -38,9 +38,17 @@ pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
      if req.path() == it.href { 
     out.text(" class=\"here\" aria-current=\"page\"")?;
      } 
-    out.text("><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"")?;
+    out.text(">")?;
+     if it.num.is_empty() { 
+    out.text("<svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"")?;
     out.value(&( it.icon ))?;
-    out.text("\"/></svg><span>")?;
+    out.text("\"/></svg>")?;
+     } else { 
+    out.text("<span class=\"num\">")?;
+    out.value(&( it.num ))?;
+    out.text("</span>")?;
+     } 
+    out.text("<span>")?;
     out.value(&( it.title ))?;
     out.text("</span></a>\n")?;
      } 

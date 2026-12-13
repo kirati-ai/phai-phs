@@ -18,7 +18,7 @@
 <?phs for g in MENU { ?>
 <details class="grp" data-key="<?= g.name ?>" open><summary><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span><?= g.name ?></span></summary><div class="grp-body">
 <?phs for it in g.items { ?>
-<a href="<?= it.href ?>"<?phs if req.path() == it.href { ?> class="here" aria-current="page"<?phs } ?>><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="<?= it.icon ?>"/></svg><span><?= it.title ?></span></a>
+<a href="<?= it.href ?>"<?phs if req.path() == it.href { ?> class="here" aria-current="page"<?phs } ?>><?phs if it.num.is_empty() { ?><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="<?= it.icon ?>"/></svg><?phs } else { ?><span class="num"><?= it.num ?></span><?phs } ?><span><?= it.title ?></span></a>
 <?phs } ?>
 </div></details>
 <?phs } ?>

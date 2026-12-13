@@ -38,9 +38,17 @@ pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
      if req.path() == it.href { 
     out.text(" class=\"here\" aria-current=\"page\"")?;
      } 
-    out.text("><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"")?;
+    out.text(">")?;
+     if it.num.is_empty() { 
+    out.text("<svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"")?;
     out.value(&( it.icon ))?;
-    out.text("\"/></svg><span>")?;
+    out.text("\"/></svg>")?;
+     } else { 
+    out.text("<span class=\"num\">")?;
+    out.value(&( it.num ))?;
+    out.text("</span>")?;
+     } 
+    out.text("<span>")?;
     out.value(&( it.title ))?;
     out.text("</span></a>\n")?;
      } 
