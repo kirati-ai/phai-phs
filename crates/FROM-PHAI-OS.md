@@ -27,6 +27,9 @@ Changes from phai-os:
 - 2026-12-13: taken again at phai-os `12e32aa` (its VPN วพ1): `blake2s.rs` new, and its XChaCha20-Poly1305 and
   `pub mod blake2s` applied by hand onto PHS's own `chacha.rs` and `lib.rs` (both kept by the script); phai-crypto's
   tests 56 to 61, all pass. phai-sys's `lib.rs` and `signal.rs` are now on the script's list too.
+- 2026-12-13: taken again at phai-os `cd636f8` (its Mail ม4): phai-fw's default ports gain phai-sql 3306 and mail
+  (25, 143, 993, 587, 465) and its tests follow; phs only parses its own firewall lines with phai-fw, never these
+  defaults, so `phs serve` opens nothing more.
 - **For phai-os's session: `crates/TO-PHAI-OS.patch`** (2026-12-13, against phai-os `12e32aa`): every change above
   in one patch, 21 files of phai-http, phai-crypto, phai-sys, phai-beneath, phai-box (phai-fw's test is not in it).
   In phai-os: `git apply --ignore-whitespace ../phai-phs/crates/TO-PHAI-OS.patch` (checked: it applies cleanly),
