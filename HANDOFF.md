@@ -691,8 +691,13 @@ Commit 59eaf59 (F-13 ถึง F-19) และ commit นี้ (F-20 ถึง 
 - esc.rs `scheme_of`: `url_allowed`/`url_goes_elsewhere` อ่านตัวอักษรตรง ๆ ไม่สร้าง String (กฎเดิมทุกข้อ เทสเดิมผ่าน); out.rs PIECE 16 → 32 KB
 - ผล (docs/bench.md): /products 1,500 → ~11,000 req/s, p50 5 → 0.6 ms; shop-db 5,700 → 32,000; หน่วยความจำ 1.2 → 1.7 MB และ 5.0 → 4.6 MB
 - เว็บ: ตัวเลขใหม่ในหน้าแรก manual/start, manual/database (ลบการเทียบกับ Apache + PHP ออกจาก start: ห้ามเอ่ยชื่อของคนอื่นบนเว็บ)
-- **ยังไม่ขึ้นเว็บจริง** (f40c244 และครั้งนี้): `phs deploy` รอคำเจ้านาย (build เป็น musl จึงได้ allocator ใหม่ด้วย)
+- ขึ้นเว็บจริงแล้ว (เจ้านาย "Deploy it"): รุ่น 1c63973cb04a, 42 วินาที; หลัง nginx หน้าแรก ~20,300 req/s p50 0.36 ms, หน่วยความจำ 2.2 MB
 - ต่อไป: perf รอบสอง memcpy 18%, alloc 17% (สตริงเล็กต่อแถว), escape 7%; bench gate (ช้าลงเกิน 5% ไม่ออกรุ่น);
   ร้านไผ่ build musl จาก Windows ไม่ได้ (phs-db ดึง OpenSSL)
 - เทส `a_page_that_never_ends_is_cut_and_replaced` (จำกัด 1 วินาที) ล้มได้ตอนเครื่องกำลัง build คู่กัน ผ่านเมื่อรันเดี่ยว
+- nginx ของ aaPanel (เจ้านาย "Yes, remove it"): ใน proxy ของ phai-phs.monrak.net
+  (`/www/server/panel/vhost/nginx/proxy/phai-phs.monrak.net/5eba…conf`) ปิด `expires 1m` ของ css/js/รูป เป็นคอมเมนต์ สำรองไว้ที่
+  `/home/ubuntu/phai-phs-proxy.conf.before-cache-202612131859`; ตอนนี้ `?v=` ได้ `immutable` หนึ่งปีถึงเบราว์เซอร์ (nginx เก็บไว้ด้วย: X-Cache HIT)
+  ที่อยู่ไม่มี `?v=` ยังไม่ได้ 304 ผ่าน nginx: `proxy_cache cache_one` ใน `/www/server/nginx/conf/proxy.conf` (ของทุกเว็บในเครื่อง) ทำให้ nginx
+  ไม่ส่ง If-None-Match ต่อ; ไฟล์ของเว็บเราใช้ `?v=` ทุกตัวแล้ว จึงไม่กระทบ ถ้าจะให้ได้ใส่ `proxy_cache off;` ใน proxy ของเว็บนี้ (รอคำเจ้านาย)
 
