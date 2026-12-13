@@ -40,6 +40,7 @@ pub const DBS: &[DbChoice] = &[
     DbChoice { href: "/db-postgresql", name: "PostgreSQL", fit: "ฐานขององค์กร, CockroachDB, YugabyteDB, TimescaleDB", url: "postgres://shop:รหัส@127.0.0.1:5432/shop" },
     DbChoice { href: "/db-sql-server", name: "SQL Server", fit: "ระบบเดิมบน Windows ของสำนักงาน", url: "sqlserver://shop:รหัส@127.0.0.1:1433/shop?trust_cert=1" },
     DbChoice { href: "/db-firebird", name: "Firebird", fit: "โปรแกรมบัญชีและระบบเก่าที่ใช้ Firebird", url: "firebird://shop:รหัส@127.0.0.1:3050/shop" },
+    DbChoice { href: "/db-ssh", name: "ผ่าน SSH", fit: "ฐานที่เปิดแค่ในเครื่องของมัน ไปถึงได้ทาง SSH เท่านั้น", url: "mysql://shop:รหัส@127.0.0.1:3306/shop?ssh=web@db.example:22&ssh_key_file=..." },
 ];
 
 pub const HOME: Item = Item { href: "/", title: "หน้าแรก", icon: "M3 11.5 12 4l9 7.5M5.5 9.5V20h13V9.5M10 20v-5h4v5", num: "" };
@@ -63,6 +64,7 @@ pub const MENU: &[Group] = &[
             Item { href: "/db-postgresql", title: "PostgreSQL", icon: DB_ICON, num: "" },
             Item { href: "/db-sql-server", title: "SQL Server", icon: DB_ICON, num: "" },
             Item { href: "/db-firebird", title: "Firebird", icon: DB_ICON, num: "" },
+            Item { href: "/db-ssh", title: "ต่อผ่าน SSH", icon: DB_ICON, num: "" },
         ],
     },
     // เรียน Rust: written by apps/phs/tests/from_studio.rs from Phai Studio's lessons; do not edit here

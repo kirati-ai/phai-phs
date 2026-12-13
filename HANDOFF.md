@@ -529,3 +529,7 @@ Commit 59eaf59 (F-13 ถึง F-19) และ commit นี้ (F-20 ถึง 
   ใน pg_hba.conf ชั่วคราว แล้วคืนไฟล์เดิม (เทียบกับฉบับสำรองแล้วเหมือนทุกไบต์ และ login เป็น postgres โดยไม่ใส่รหัสถูกปฏิเสธ) shop-any ผ่าน
   หน้าแรก 1.0 ms
 - ต่อไป: `/db-ssh` เมื่อ phs-db ต่อผ่าน SSH
+- `/db-ssh` (2026-12-13): เขียนจากผลของ session ของ Studio (phs-db `through_a_real_ssh_server`, MariaDB 11.8 ใน Alpine-Phai ผ่าน sshd
+  ชั่วคราวที่ AllowTcpForwarding yes): ใช้ได้ ไทยและ 300 KB ครบ กุญแจเซิร์ฟเวอร์ผิดถูกปฏิเสธ แต่ช้า 32-43 ms ต่อคำสั่ง (คาดว่า Nagle กับ
+  delayed ACK ยังไม่พิสูจน์) หน้าบอกว่า SSH ไม่ได้มาเพื่อความเร็ว และให้ตั้ง `Match User` + `AllowTcpForwarding local` + `PermitOpen`
+  เมื่อแก้ความช้าได้ ให้แก้ตาราง "ทดสอบแล้ว" ใน `/db-ssh` และแถว SSH ใน `/db`
