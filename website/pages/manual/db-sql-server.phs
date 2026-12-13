@@ -1,0 +1,41 @@
+<?phs layout "manual" ?>
+<?phs let title = "SQL Server"; ?>
+<?part "dbpick" req.path() ?>
+<h1>SQL Server</h1>
+<p class="lead">ระบบเดิมของสำนักงานที่อยู่บน SQL Server ต่อจากเว็บภาษาไผ่บน Linux ได้ตรง ๆ ไม่ต้องมีไดรเวอร์ของ Windows</p>
+
+<h2>ที่อยู่</h2>
+<pre><code>PHS_DB=sqlserver://shop:รหัสผ่าน@127.0.0.1:1433/shop?trust_cert=1</code></pre>
+<ul>
+  <li>เขียน <code>mssql://</code> ก็ได้ พอร์ตไม่ได้เขียน = 1433</li>
+  <li><b><code>trust_cert=1</code></b> SQL Server เข้ารหัสการเชื่อมต่อด้วยใบรับรองที่มันทำเอง (ไม่มีใครรับรอง) แบบเดียวกับ "Trust server certificate" ของ SSMS
+      ถ้าเซิร์ฟเวอร์มีใบรับรองจริง ไม่ต้องใส่</li>
+  <li><b>ต้องเป็นพอร์ต</b> ไม่ใช่ชื่อ instance (<code>.\SQLEXPRESS</code>) SQL Server Express ตั้งมาให้ใช้พอร์ตที่สุ่มทุกครั้งที่เริ่ม
+      ให้ตั้งพอร์ตตายตัวใน SQL Server Configuration Manager: Protocols for SQLEXPRESS &gt; TCP/IP &gt; IP Addresses &gt; IPAll: ลบ TCP Dynamic Ports ใส่ TCP Port 1433 แล้วรีสตาร์ตบริการ</li>
+</ul>
+
+<h2>เตรียมฐานข้อมูลให้เว็บ</h2>
+<p>เว็บล็อกอินด้วยผู้ใช้ของ SQL Server (SQL login) เซิร์ฟเวอร์ต้องเปิด "SQL Server and Windows Authentication mode" ไว้ แล้วรันด้วยผู้ดูแล (<code>sqlcmd -S .\SQLEXPRESS -E -C</code>):</p>
+<pre><code>CREATE DATABASE shop COLLATE Thai_100_CI_AS;
+CREATE LOGIN shop WITH PASSWORD = N'รหัสผ่านยาวๆ', DEFAULT_DATABASE = shop;
+GO
+USE shop;
+CREATE USER shop FOR LOGIN shop;
+ALTER ROLE db_owner ADD MEMBER shop;
+GO</code></pre>
+<p>เมื่อสร้างตารางแล้ว ลดสิทธิ์เหลือ <code>db_datareader</code> และ <code>db_datawriter</code> แทน <code>db_owner</code></p>
+
+<h2>ต่างจากฐานอื่นตรงไหน</h2>
+<table>
+  <tr><th>เรื่อง</th><th>SQL Server</th></tr>
+  <tr><td>id ที่เพิ่มเอง</td><td><code>id BIGINT IDENTITY(1,1) PRIMARY KEY</code></td></tr>
+  <tr><td>เลขของแถวที่เพิ่งเพิ่ม</td><td><code>INSERT INTO orders (product, qty) OUTPUT INSERTED.id VALUES (?, ?)</code> แล้วอ่านด้วย <code>db.0.value(...)</code>
+      (<code>last_insert_id()</code> ก็ได้ แต่มันอ่าน <code>@@IDENTITY</code> ซึ่งผิดเมื่อมี trigger ไปเพิ่มแถวในตารางอื่น <code>OUTPUT</code> ถูกเสมอ)</td></tr>
+  <tr><td>ข้อความภาษาไทย</td><td><code>NVARCHAR(200)</code> (ตัว N คือ Unicode) หรือฐานที่ใช้ collation <code>Thai_100_CI_AS</code></td></tr>
+  <tr><td>ที่ของค่า</td><td>เขียน <code>?</code> phs-db แปลงเป็น <code>@P1</code>, <code>@P2</code> ให้เอง</td></tr>
+  <tr><td>จำกัดจำนวนแถว</td><td><code>SELECT TOP 50 ...</code> หรือ <code>ORDER BY ... OFFSET 0 ROWS FETCH NEXT 50 ROWS ONLY</code> (ไม่มี <code>LIMIT</code>)</td></tr>
+</table>
+
+<h2>ทดสอบแล้ว</h2>
+<p>SQL Server 2025 Express (17.0) บนเครื่องเดียวกับเว็บ ร้านตัวอย่าง <code>shop-any</code> ผ่านทุกข้อ: ตารางและสินค้าภาษาไทย, เลขใบสั่งด้วย <code>OUTPUT</code>,
+สั่งพร้อมกันสามชิ้น, ล้มกลางทางแล้วย้อนทั้งหมด, ค่าที่พยายามเป็น SQL และ 4 thread สั่งพร้อมกัน 100 ใบ อ่านหน้าแรกบนการเชื่อมต่อที่ถือไว้ 1.3 ms</p>

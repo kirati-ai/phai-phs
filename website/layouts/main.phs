@@ -12,13 +12,13 @@
 <div id="grid-bg" aria-hidden="true"></div>
 <header class="top">
   <div class="wrap top-row">
-    <a class="brand" href="/"><img src="/logo-3d.svg" alt="" width="93" height="50"><span><small>PHAI HYPERTEXT SERVER</small><b>ภาษาไผ่ · PHS</b></span></a>
+    <a class="brand" href="/"><img src="/logo-3d.svg" alt="" width="86" height="46"><span><small>PHAI HYPERTEXT SERVER</small><b>ภาษาไผ่ · PHS</b></span></a>
     <span class="badge" title="ยังไม่ออกรุ่นจริง ลองใช้และแจ้งปัญหาได้">รุ่นทดสอบ <?= version().0 ?></span>
     <nav class="nav" aria-label="เมนูหลัก">
       <a href="/#what">คืออะไร</a>
       <a href="/#db">ฐานข้อมูล</a>
       <a href="/changes"<?phs if req.path() == "/changes" { ?> aria-current="page"<?phs } ?>>ความเปลี่ยนแปลง</a>
-      <a class="btn sm" href="/manual/index.html">คู่มือ</a>
+      <a class="btn sm" href="/manual">คู่มือ</a>
     </nav>
   </div>
 </header>
@@ -45,10 +45,10 @@
       </div>
       <div>
         <h4>เรียน</h4>
-        <a href="/manual/start.html">ภาษาไผ่คืออะไร</a>
-        <a href="/manual/install.html">ติดตั้ง</a>
-        <a href="/manual/tutorial.html">ร้านแรก ทีละขั้น</a>
-        <a href="/manual/rust-01.html">เรียน Rust 11 บท</a>
+        <a href="/manual/start">ภาษาไผ่คืออะไร</a>
+        <a href="/manual/install">ติดตั้ง</a>
+        <a href="/manual/tutorial">ร้านแรก ทีละขั้น</a>
+        <a href="/manual/rust-01">เรียน Rust 11 บท</a>
       </div>
       <div>
         <h4>ตระกูลไผ่</h4>

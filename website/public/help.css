@@ -1,0 +1,153 @@
+/* คู่มือภาษาไผ่ที่ /manual: หน้าตาแบบคู่มือ Phai Studio (ยกมาจาก phai-studio docs/help/help.css) ทุกกฎอยู่ใต้ .doc
+   จึงไม่ไปแตะหัวและท้ายของเว็บ สีมาจาก site.css (แดงเขียว) ไม่พึ่งอินเทอร์เน็ต
+   ใบอนุญาต / license: PolyForm Perimeter 1.0.1 ของ Phai Studio (ไม่ใช่ MIT), ดู NOTICE และ LICENSES/ */
+.doc {
+  --text: var(--ink, #1f1f1f); --panel: #f7faf8; --accent: var(--green, #2d8a49); --on-accent: #fff;
+  --code-bg: #f3f5f4; --note: #eaf5ee; --warn: #fff6e0;
+  --top: 73px;
+  max-width: 1240px; margin: 0 auto; background: var(--surface, #fff); font-size: .94rem;
+}
+.doc { display: flex; min-height: calc(100vh - var(--top)); }
+/* The sidebar: folding groups with icons, a search box, put away with « and back with ☰ (help.js). */
+.doc nav {
+  width: 288px;
+  flex: none;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  position: sticky;
+  top: var(--top);
+  height: calc(100vh - var(--top));
+  overflow-y: auto;
+  font-size: 0.92rem;
+  display: flex;
+  flex-direction: column;
+  scrollbar-width: thin;
+}
+.doc .nav-head {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 16px 12px 10px 16px;
+  position: sticky; top: 0; z-index: 2; background: var(--panel); border-bottom: 1px solid transparent;
+}
+.doc nav .brand { display: flex; align-items: center; gap: 10px; flex: 1; font-weight: 700; font-size: 1.05rem; color: var(--text); text-decoration: none; }
+.doc nav .brand img { border-radius: 7px; }
+.doc .nav-close, .doc .nav-open {
+  display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid transparent; border-radius: 8px;
+  background: transparent; color: var(--muted); cursor: pointer;
+}
+.doc .nav-close:hover, .doc .nav-open:hover { background: var(--line); color: var(--text); }
+.doc .nav-search {
+  flex-basis: 100%; margin: 4px 0 0; padding: 7px 12px 7px 32px; border: 1px solid var(--line); border-radius: 9px; font: inherit; color: var(--text);
+  background: var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a9099' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='6'/%3E%3Cpath d='M20 20l-4.5-4.5'/%3E%3C/svg%3E") no-repeat 10px center / 15px;
+}
+.doc .nav-search:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
+.doc .nav-body { padding: 4px 10px 24px 12px; }
+.doc .nav-none { color: var(--muted); padding: 6px 10px; margin: 0; }
+.doc svg.ni { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.doc nav a {
+  display: flex; align-items: center; gap: 10px; padding: 5px 10px; margin: 1px 0; border-radius: 8px;
+  color: var(--text); text-decoration: none; line-height: 1.45;
+}
+.doc nav a svg.ni { color: var(--muted); }
+.doc nav a[hidden], .doc details.grp[hidden] { display: none; }
+.doc nav a:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+/* the page shown: solid blue, its words white, a soft shadow under it (the owner chose this, 2026-12-05) */
+.doc nav a.here { background: var(--accent); color: var(--on-accent); font-weight: 600; box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 30%, transparent); }
+.doc nav a.here:hover { background: var(--accent); }
+.doc nav a.here svg.ni { color: var(--on-accent); }
+.doc nav img.ti { width: 18px; height: 18px; flex: none; opacity: .85; }
+.doc nav a.here img.ti { opacity: 1; filter: brightness(0) invert(1); }   /* white on the blue */
+.doc nav .num {
+  display: grid; place-items: center; width: 20px; height: 20px; flex: none; border-radius: 6px;
+  background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--muted); font-size: .72rem; font-weight: 700;
+}
+.doc nav a.here .num { background: var(--on-accent); color: var(--accent); }
+.doc details.grp { margin-top: 8px; }
+.doc details.grp > summary {
+  display: flex; align-items: center; gap: 6px; padding: 6px 6px; border-radius: 8px; cursor: pointer; list-style: none; user-select: none;
+  font-size: .76rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .06em;
+}
+.doc details.grp > summary::-webkit-details-marker { display: none; }
+.doc details.grp > summary:focus { outline: none; }
+.doc details.grp > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.doc details.grp > summary:hover { color: var(--text); background: color-mix(in srgb, var(--text) 5%, transparent); }
+.doc details.grp > summary svg.ni { width: 14px; height: 14px; transition: transform .18s ease; }
+.doc details.grp[open] > summary svg.ni { transform: rotate(90deg); }
+.doc details.grp.sub { margin: 2px 0 2px 10px; }
+.doc details.grp.sub > summary { text-transform: none; letter-spacing: 0; font-size: .8rem; font-weight: 600; padding: 4px 6px; }
+.doc details.grp.sub > .grp-body { border-left: 1px solid var(--line); margin-left: 12px; padding-left: 6px; }
+.doc .nav-open { position: fixed; top: calc(var(--top) + 10px); left: 12px; z-index: 20; background: var(--panel); border-color: var(--line); box-shadow: 0 2px 8px rgba(0,0,0,.08); display: none; }
+html.nav-ready .doc nav { transition: margin-left .22s ease, transform .22s ease; }
+html.nav-hidden .doc nav { margin-left: -289px; }
+html.nav-hidden .doc .nav-open { display: grid; }
+.doc .nav-shade { display: none; }
+@media (max-width: 860px) {
+  .doc nav { position: fixed; left: 0; top: 0; height: 100vh; z-index: 60; transform: translateX(-100%); box-shadow: 0 0 40px rgba(0,0,0,.25); margin-left: 0 !important; }
+  body.nav-drawn .doc nav { transform: none; }
+  body.nav-drawn .doc .nav-shade { display: block; position: fixed; inset: 0; z-index: 55; background: rgba(0,0,0,.35); }
+  .doc .nav-open { display: grid; position: absolute; top: 14px; left: 18px; }
+  .doc main { position: relative; }
+  .doc main { padding: 64px 18px 60px !important; }
+}
+.doc main { flex: 1; min-width: 0; padding: 32px 48px 80px; max-width: 920px; }
+.doc h1 { font-size: 1.75rem; line-height: 1.3; margin: 0 0 8px; }
+.doc h2 { font-size: 1.35rem; margin: 40px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.doc h3 { font-size: 1.1rem; margin: 28px 0 6px; }
+.doc .lead { color: var(--muted); font-size: 1.05rem; margin-top: 0; }
+/* the front page: the 3D logo beside the title; above it on a narrow screen */
+.doc .hero { display: flex; align-items: center; gap: 28px; margin: 4px 0 8px; }
+.doc .hero-logo { flex: none; width: 214px; height: auto; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, .18)); }
+.doc .hero .lead { margin-bottom: 0; }
+@media (max-width: 640px) {
+  .doc .hero { flex-direction: column; align-items: flex-start; gap: 12px; }
+  .doc .hero-logo { width: 160px; }
+}
+.doc main a { color: var(--red, #dc1620); }
+.doc code { font-family: "Cascadia Mono", Consolas, monospace; font-size: 0.9em; background: var(--code-bg); padding: 1px 5px; border-radius: 3px; }
+.doc pre { background: var(--code-bg); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; overflow-x: auto; line-height: 1.5; }
+.doc pre code { background: none; padding: 0; font-size: 0.88rem; }
+.doc .note, .doc .warn, .doc .try { border-radius: 6px; padding: 10px 16px; margin: 16px 0; }
+.doc .note { background: var(--note); border-left: 4px solid var(--accent); }
+.doc .warn { background: var(--warn); border-left: 4px solid #d29922; }
+.doc .try { background: var(--panel); border: 1px dashed var(--line); }
+.doc .try::before { content: "ลองทำ"; display: block; font-weight: 700; margin-bottom: 4px; }
+.doc table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 0.94rem; }
+.doc th, .doc td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
+.doc th { background: var(--panel); }
+.doc kbd { font-family: "Segoe UI", sans-serif; font-size: 0.85em; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 6px; background: var(--panel); white-space: nowrap; }
+.doc .pager { display: flex; justify-content: space-between; margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line); }
+.doc .pager a { text-decoration: none; }
+@media (max-width: 760px) {
+  .doc table { display: block; overflow-x: auto; }
+}
+
+/* The Toolbox pages (ctl-*.html): the tool's icon by its name, reference tables, pictures. */
+.doc .tool-head { display: flex; align-items: center; gap: 16px; margin-bottom: 8px; }
+.doc .tool-head h1 { margin: 0; }
+.doc .tool-head .lead { margin: 4px 0 0; }
+.doc .tool-icon { width: 48px; height: 48px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: #fff; flex: none; }
+.doc table.ref td:first-child { white-space: nowrap; }
+.doc table.ref tr.group td { background: var(--panel); font-weight: 600; color: var(--accent); }
+.doc .muted { color: var(--muted); }
+.doc figure { margin: 16px 0; }
+.doc figure img.shot { max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.08); }
+.doc figcaption { color: var(--muted); font-size: 0.9rem; margin-top: 6px; }
+.doc details.common { margin: 12px 0; border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; }
+.doc details.common summary { cursor: pointer; font-weight: 600; }
+
+/* The templates page: each template's picture beside what it makes. */
+.doc .tpl { display: grid; grid-template-columns: minmax(200px, 300px) 1fr; gap: 18px; align-items: start; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.doc .tpl img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; }
+.doc .tpl h3 { margin: 0 0 6px; }
+.doc .tpl h3 small { color: var(--muted); font-weight: normal; font-size: 0.85rem; margin-left: 6px; }
+.doc .tpl p { margin: 0 0 6px; }
+@media (max-width: 640px) { .tpl { grid-template-columns: 1fr; } }
+
+/* ฐานข้อมูล: แถบเลือกบนทุกหน้าฐานข้อมูล (parts/dbpick.phs) ปุ่มไม่ตัดบรรทัด แถบห่อลงบรรทัดใหม่เมื่อจอแคบ */
+.doc .dbpick { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 22px; }
+.doc .dbpick a { white-space: nowrap; border: 1px solid var(--line); border-radius: 999px; padding: 5px 14px; text-decoration: none; color: var(--text); font-size: 0.92rem; }
+.doc .dbpick a:hover { border-color: var(--accent); }
+.doc .dbpick a.here { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.doc .card code { font-size: 0.8rem; color: var(--muted); display: block; margin-top: 6px; word-break: break-all; }
+
+/* the manual's front cards: in a grid as before, in the site's card look */
+.doc .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; margin: 16px 0; }
+.doc .card { text-decoration: none; color: var(--text); padding: 16px 18px; }

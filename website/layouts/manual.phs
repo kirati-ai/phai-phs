@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title><?= title ?> - <?= manual_name() ?></title>
+<link rel="stylesheet" href="/site.css">
+<link rel="stylesheet" href="/help.css">
+<link rel="icon" href="/logo.svg">
+<script>try{if(JSON.parse(localStorage.getItem('phai-help-hidden'))&&innerWidth>860)document.documentElement.classList.add('nav-hidden')}catch(e){}</script>
+<script src="/help.js" defer></script>
+</head>
+<body>
+<div id="grid-bg" aria-hidden="true"></div>
+<header class="top">
+  <div class="wrap top-row">
+    <a class="brand" href="/"><img src="/logo-3d.svg" alt="" width="86" height="46"><span><small>PHAI HYPERTEXT SERVER</small><b>ภาษาไผ่ · PHS</b></span></a>
+    <span class="badge" title="ยังไม่ออกรุ่นจริง ลองใช้และแจ้งปัญหาได้">รุ่นทดสอบ <?= version().0 ?></span>
+    <nav class="nav" aria-label="เมนูหลัก">
+      <a href="/#what">คืออะไร</a>
+      <a href="/#db">ฐานข้อมูล</a>
+      <a href="/changes"<?phs if req.path() == "/changes" { ?> aria-current="page"<?phs } ?>>ความเปลี่ยนแปลง</a>
+      <a class="btn sm" href="/manual" aria-current="page">คู่มือ</a>
+    </nav>
+  </div>
+</header>
+<div class="doc">
+<nav id="nav">
+<div class="nav-head"><a class="brand" href="/manual"><?= manual_name() ?></a><button class="nav-close" type="button" title="ปิดเมนู" aria-label="ปิดเมนู"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6M20 6l-6 6 6 6"/></svg></button><input class="nav-search" type="search" placeholder="ค้นหาในเมนู…" aria-label="ค้นหาในเมนู"></div>
+<div class="nav-body">
+<a href="/manual"<?phs if req.path() == "/manual" { ?> class="here" aria-current="page"<?phs } ?>><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="<?= HOME.icon ?>"/></svg><span><?= HOME.title ?></span></a>
+<?phs for g in MENU { ?>
+<details class="grp" data-key="<?= g.name ?>" open><summary><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span><?= g.name ?></span></summary><div class="grp-body">
+<?phs for it in g.items { ?>
+<a href="<?= it.href ?>"<?phs if req.path() == it.href { ?> class="here" aria-current="page"<?phs } ?>><?phs if it.num.is_empty() { ?><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="<?= it.icon ?>"/></svg><?phs } else { ?><span class="num"><?= it.num ?></span><?phs } ?><span><?= it.title ?></span></a>
+<?phs } ?>
+</div></details>
+<?phs } ?>
+<p class="nav-none" hidden>ไม่พบหน้าที่ตรงกัน</p></div>
+</nav>
+<div class="nav-shade"></div>
+<main>
+<button class="nav-open" type="button" title="เปิดเมนู" aria-label="เปิดเมนู"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+<?slot ?>
+<div class="pager"><?phs if let Some(p) = prev_of(req.path()) { ?><a href="<?= p.href ?>">← <?= p.title ?></a><?phs } else { ?><span></span><?phs } ?><?phs if let Some(n) = next_of(req.path()) { ?><a href="<?= n.href ?>"><?= n.title ?> →</a><?phs } ?></div>
+</main>
+</div>
+<footer class="foot">
+  <div class="wrap">
+    <div class="foot-head">
+      <img src="/logo-3d.svg" alt="ภาษาไผ่ · PHS" width="180" height="97">
+      <div>
+        <p class="foot-lead">ภาษาไผ่ · PHS เป็นวิทยาทาน: ใช้ฟรีทุกงาน เรียนได้ ต่อยอดได้ (MIT) พัฒนาโดยครอบครัวไผ่ของ <a href="https://www.monrak.net/">Monrak Net</a>
+        เราได้เรียนรู้มากมายจากซอฟต์แวร์ของคนอื่น จึงให้ซอฟต์แวร์ตระกูลไผ่คืนกลับไป</p>
+        <p class="foot-note">ตอนนี้เป็น<b>รุ่นทดสอบ <?= version().0 ?></b> ยังไม่ออกรุ่นจริง ทุกการเปลี่ยนแปลงและการแก้บั๊กบันทึกพร้อมวันที่ใน <a href="/changes">ความเปลี่ยนแปลง</a></p>
+      </div>
+    </div>
+    <div class="foot-cols">
+      <div>
+        <h4>ภาษาไผ่</h4>
+        <a href="/#what">คืออะไร</a>
+        <a href="/#safe">ความปลอดภัย</a>
+        <a href="/#db">ฐานข้อมูล</a>
+        <a href="/changes">ความเปลี่ยนแปลง</a>
+      </div>
+      <div>
+        <h4>เรียน</h4>
+        <a href="/manual/start">ภาษาไผ่คืออะไร</a>
+        <a href="/manual/install">ติดตั้ง</a>
+        <a href="/manual/tutorial">ร้านแรก ทีละขั้น</a>
+        <a href="/manual/rust-01">เรียน Rust 11 บท</a>
+      </div>
+      <div>
+        <h4>ตระกูลไผ่</h4>
+        <?phs for k in FAMILY { ?>
+        <a href="<?= k.href ?>"><?= k.name ?></a>
+        <?phs } ?>
+      </div>
+      <div>
+        <h4>สิทธิ์</h4>
+        <span>MIT License</span>
+        <span>ชื่อและโลโก้ภาษาไผ่ เป็นของ Monrak Net</span>
+      </div>
+    </div>
+    <p class="copy">Copyright © 2026 Phai Family by Monrak Net (กีรติ กิจติคุณ) · ภาษาไผ่ พัฒนาด้วยภาษา Rust · เว็บนี้เขียนด้วยภาษาไผ่</p>
+  </div>
+</footer>
+</body>
+</html>

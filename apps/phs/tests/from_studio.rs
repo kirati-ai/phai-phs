@@ -1,12 +1,12 @@
 //! The manual's "เรียน Rust" lessons are Phai Studio's own (phai-studio/docs/help/rust-NN.html), taken
 //! as they are (the owner, 2026-12-13: "เรียนรู้ rust จาก phai studio มาไว้ด้วย"): each becomes
-//! `manual/pages/rust-NN.phs` on the manual's layout, and the menu's group "เรียน Rust" in
-//! `manual/src/site.rs` lists them. With phai-studio beside phai-phs this test fails when Studio's
+//! `website/pages/manual/rust-NN.phs` on the manual's layout, and the menu's group "เรียน Rust" in
+//! `website/src/manual.rs` lists them. With phai-studio beside phai-phs this test fails when Studio's
 //! lessons have changed and the manual's have not; then
 //!
 //!     PHS_WRITE_LESSONS=1 cargo test -p phs-cli --test from_studio
 //!
-//! writes them again (and `cd manual && phs export` the HTML). Without phai-studio it says so and passes.
+//! writes them again (and `cd website && sh build.sh` the HTML). Without phai-studio it says so and passes.
 
 use std::path::{Path, PathBuf};
 
@@ -60,7 +60,7 @@ fn lesson(n: usize, html: &str) -> Result<(String, String), String> {
     // a link that leads nowhere here
     let mut body = main.trim().to_string();
     for k in 1..=99 {
-        body = body.replace(&format!("href=\"rust-{k:02}.html\""), &format!("href=\"/rust-{k:02}\""));
+        body = body.replace(&format!("href=\"rust-{k:02}.html\""), &format!("href=\"/manual/rust-{k:02}\""));
     }
     for (i, _) in body.match_indices("href=\"") {
         let to = &body[i + 6..];
@@ -71,7 +71,7 @@ fn lesson(n: usize, html: &str) -> Result<(String, String), String> {
     // `<?` would be read as a tag of PHS: in a lesson it is only text
     let body = body.replace("<?", "&lt;?");
     let page = format!(
-        "<?phs layout \"main\" ?>\n<?phs let title = {}; ?>\n\
+        "<?phs layout \"manual\" ?>\n<?phs let title = {}; ?>\n\
          <?# บทเรียนนี้มาจากคู่มือของสตูดิโอไผ่ (phai-studio/docs/help/rust-{n:02}.html): แก้ที่นั่น แล้วรัน PHS_WRITE_LESSONS=1 cargo test -p phs-cli --test from_studio ?>\n\
          {body}\n<p class=\"muted\">บทนี้มาจากบทเรียน Rust ในคู่มือของสตูดิโอไผ่ · Phai Studio</p>\n",
         quoted(&h1)
@@ -84,7 +84,7 @@ fn menu(titles: &[String]) -> String {
     let mut m = String::from(MENU_START);
     m.push_str("    Group {\n        name: \"เรียน Rust\",\n        items: &[\n");
     for (i, t) in titles.iter().enumerate() {
-        m.push_str(&format!("            Item {{ href: \"/rust-{:02}\", title: {}, icon: \"\", num: \"{}\" }},\n", i + 1, quoted(t), i + 1));
+        m.push_str(&format!("            Item {{ href: \"/manual/rust-{:02}\", title: {}, icon: \"\", num: \"{}\" }},\n", i + 1, quoted(t), i + 1));
     }
     m.push_str("        ],\n    },\n");
     m.push_str(MENU_END);
@@ -105,7 +105,7 @@ fn the_rust_lessons_are_studio_s() {
         eprintln!("phai-studio is not beside phai-phs: the manual's Rust lessons are not compared");
         return;
     }
-    let manual = here.join("manual");
+    let manual = here.join("website");
     let write = std::env::var_os("PHS_WRITE_LESSONS").is_some();
     let mut titles = Vec::new();
     let mut behind = Vec::new();
@@ -113,7 +113,7 @@ fn the_rust_lessons_are_studio_s() {
         let n = i + 1;
         let (title, page) = lesson(n, html).unwrap();
         titles.push(title);
-        let file = manual.join("pages").join(format!("rust-{n:02}.phs"));
+        let file = manual.join("pages/manual").join(format!("rust-{n:02}.phs"));
         if std::fs::read_to_string(&file).ok().as_deref().map(|s| s.replace("\r\n", "\n")) != Some(page.clone()) {
             if write {
                 std::fs::write(&file, &page).unwrap();
@@ -123,7 +123,7 @@ fn the_rust_lessons_are_studio_s() {
     }
     // a lesson Studio no longer has
     for n in lessons.len() + 1..=99 {
-        let file = manual.join("pages").join(format!("rust-{n:02}.phs"));
+        let file = manual.join("pages/manual").join(format!("rust-{n:02}.phs"));
         if file.exists() {
             if write {
                 std::fs::remove_file(&file).unwrap();
@@ -131,13 +131,13 @@ fn the_rust_lessons_are_studio_s() {
             behind.push(format!("rust-{n:02}.phs (gone from Studio)"));
         }
     }
-    let site = manual.join("src/site.rs");
+    let site = manual.join("src/manual.rs");
     let text = std::fs::read_to_string(&site).unwrap().replace("\r\n", "\n");
     let want = menu(&titles);
     let (a, b) = (text.find(MENU_START), text.find(MENU_END));
     let now = match (a, b) {
         (Some(a), Some(b)) if a < b => &text[a..b + MENU_END.len()],
-        _ => panic!("manual/src/site.rs: the menu has no place for the lessons ({MENU_START:?} ... {MENU_END:?})"),
+        _ => panic!("website/src/manual.rs: the menu has no place for the lessons ({MENU_START:?} ... {MENU_END:?})"),
     };
     if now != want {
         if write {
@@ -147,7 +147,7 @@ fn the_rust_lessons_are_studio_s() {
     }
     assert!(
         write || behind.is_empty(),
-        "Phai Studio's Rust lessons have changed: {}\nwrite them again with `PHS_WRITE_LESSONS=1 cargo test -p phs-cli --test from_studio`, then `cd manual && phs export`",
+        "Phai Studio's Rust lessons have changed: {}\nwrite them again with `PHS_WRITE_LESSONS=1 cargo test -p phs-cli --test from_studio`, then `cd website && sh build.sh`",
         behind.join(", ")
     );
 }
@@ -157,11 +157,11 @@ fn a_lesson_becomes_a_page() {
     let html = "<nav>x</nav><main>\n<button class=\"nav-open\" type=\"button\"><svg></svg></button>\n<h1>3. เงื่อนไข</h1>\n<p>ดู <a href=\"rust-04.html\">บท 4</a> และ <a href=\"https://doc.rust-lang.org/\">หนังสือ</a> <code>&lt;?</code> <?x</p>\n<div class=\"pager\"><a href=\"rust-02.html\">←</a></div>\n</main>";
     let (title, page) = lesson(3, html).unwrap();
     assert_eq!(title, "เงื่อนไข");
-    assert!(page.starts_with("<?phs layout \"main\" ?>\n<?phs let title = \"3. เงื่อนไข\"; ?>\n"), "{page}");
-    assert!(page.contains("href=\"/rust-04\"") && !page.contains("nav-open") && !page.contains("pager"), "{page}");
+    assert!(page.starts_with("<?phs layout \"manual\" ?>\n<?phs let title = \"3. เงื่อนไข\"; ?>\n"), "{page}");
+    assert!(page.contains("href=\"/manual/rust-04\"") && !page.contains("nav-open") && !page.contains("pager"), "{page}");
     assert!(page.contains("&lt;?x") && !page.contains("<?x"), "a <? in a lesson is text: {page}");
     // a link to another page of Studio's is not carried over silently
     assert!(lesson(1, "<main><h1>1. ก</h1><a href=\"ctl-button.html\">x</a></main>").unwrap_err().contains("ctl-button.html"));
     assert_eq!(quoted("ก\"\\\nื่"), "\"ก\\\"\\\\\\nื่\"");
-    assert!(menu(&["ก".into()]).contains("Item { href: \"/rust-01\", title: \"ก\", icon: \"\", num: \"1\" }"));
+    assert!(menu(&["ก".into()]).contains("Item { href: \"/manual/rust-01\", title: \"ก\", icon: \"\", num: \"1\" }"));
 }

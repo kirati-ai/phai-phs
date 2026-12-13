@@ -246,8 +246,8 @@ phs bench URL           วัดความเร็วด้วยตัว�
 phs export              ทุกหน้าเป็นไฟล์ .html เปิดได้โดยไม่ต้องมีเซิร์ฟเวอร์
 ```
 
-**คู่มือภาษาไผ่** (หน้าตาแบบคู่มือของสตูดิโอไผ่ และเป็นเว็บภาษาไผ่เอง): เปิด [manual/html/index.html](manual/html/index.html) ในเบราว์เซอร์ได้ทันที (ดาวน์โหลด repository แล้วดับเบิลคลิก ไม่ต้องมีเซิร์ฟเวอร์)
-หรือรันเป็นเว็บ `cd manual && phs dev` แล้วเปิด http://127.0.0.1:8080 · ต้นฉบับใน [manual/](manual) · ไฟล์ html ทำด้วย `phs export`
+**เว็บของภาษาไผ่และคู่มือภาษาไผ่** (เว็บที่เขียนด้วยภาษาไผ่เอง คู่มืออยู่ที่ `/manual` ของเว็บ): รันด้วย `cd website && phs dev` แล้วเปิด http://127.0.0.1:8080
+หรือทำเป็นไฟล์ html ด้วย `cd website && sh build.sh` แล้วเปิด `website/html/index.html` ได้โดยไม่ต้องมีเซิร์ฟเวอร์ · ต้นฉบับใน [website/](website) (คู่มือใน [website/pages/manual](website/pages/manual))
 
 คู่มือเริ่มต้นแบบสั้น: [docs/start.md](docs/start.md) · สเปกของภาษา: [docs/phs.md](docs/phs.md) · ตัวอย่าง: [examples/raan-phai](examples/raan-phai)
 

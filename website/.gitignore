@@ -1,5 +1,3 @@
 /target
 /data
 /html
-# the manual, copied in by build.sh from ../manual/html
-/public/manual

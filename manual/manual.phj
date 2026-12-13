@@ -1,5 +1,0 @@
-# Phai Studio project: a website of ภาษาไผ่ · PHS (docs/phaiproject.md in phai-studio).
-name = "คู่มือภาษาไผ่"
-about = "เว็บไซต์ไผ่"
-cargo = "Cargo.toml"
-open = "pages/index.phs"

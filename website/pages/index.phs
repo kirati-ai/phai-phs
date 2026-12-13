@@ -8,13 +8,28 @@
       <p class="lead">ภาษาไผ่ · PHS ให้คุณเขียนหน้าเว็บเป็น HTML ที่มีโค้ดแทรกอยู่ ไฟล์ละหน้า แบบที่คนทำเว็บคุ้นมือ
       ก่อนขึ้นเว็บ ทุกหน้าถูกแปลงเป็น Rust แล้วรวมเป็นโปรแกรมเดียว เร็ว ผิดตรงไหนรู้ตั้งแต่ build และปลอดภัยโดยไม่ต้องจำ</p>
       <div class="cta">
-        <a class="btn" href="/manual/start.html">เริ่มเลย</a>
-        <a class="btn ghost" href="/manual/index.html">อ่านคู่มือ</a>
+        <a class="btn" href="/manual/start">เริ่มเลย</a>
+        <a class="btn ghost" href="/manual">อ่านคู่มือ</a>
       </div>
       <p class="tested">รุ่นทดสอบ <?= version().0 ?> · ยังไม่ออกรุ่นจริง · <a href="/changes">ดูว่าเปลี่ยนอะไรไปบ้าง</a></p>
     </div>
     <div class="hero-art">
       <img class="hero-logo" src="/logo-3d.svg" alt="โลโก้ภาษาไผ่ · PHS" width="428" height="230">
+    </div>
+  </div>
+</section>
+
+<section id="what" class="band">
+  <div class="wrap">
+    <span class="label">คืออะไร</span>
+    <h2>หนึ่งไฟล์คือหนึ่งหน้า</h2>
+    <div class="what">
+      <div>
+        <p class="sub">ไฟล์ <code>pages/shop.phs</code> คือหน้า <code>/shop</code> ข้างในเป็น HTML ตรงไหนอยากแสดงค่าก็ใส่ <code>&lt;?= ค่า ?&gt;</code>
+    งานคิดของหน้า (ดึงข้อมูล รับฟอร์ม) อยู่ในไฟล์ <code>.rs</code> ข้างกัน หน้าจึงอ่านง่าย</p>
+        <p class="sub">ไม่ต้องเรียนภาษาใหม่ทั้งภาษา: แท็กมีแค่ไม่กี่ตัว ส่วนที่เป็น Rust คือ if, for และการเรียกฟังก์ชัน ที่เหลือเป็น HTML ที่คุณรู้จักอยู่แล้ว</p>
+        <a class="btn ghost" href="/manual/start">ดูแท็กทั้งหมด</a>
+      </div>
       <div class="code-win" aria-label="ตัวอย่างหน้า pages/shop.phs">
         <div class="code-bar"><i></i><i></i><i></i><span>pages/shop.phs</span></div>
 <pre><code><span class="t">&lt;h1&gt;</span>สินค้าทั้งหมด<span class="t">&lt;/h1&gt;</span>
@@ -25,15 +40,6 @@
 <span class="k">&lt;?phs</span> } <span class="k">?&gt;</span></code></pre>
       </div>
     </div>
-  </div>
-</section>
-
-<section id="what" class="band">
-  <div class="wrap">
-    <span class="label">คืออะไร</span>
-    <h2>หนึ่งไฟล์คือหนึ่งหน้า</h2>
-    <p class="sub">ไฟล์ <code>pages/shop.phs</code> คือหน้า <code>/shop</code> ข้างในเป็น HTML ตรงไหนอยากแสดงค่าก็ใส่ <code>&lt;?= ค่า ?&gt;</code>
-    งานคิดของหน้า (ดึงข้อมูล รับฟอร์ม) อยู่ในไฟล์ <code>.rs</code> ข้างกัน หน้าจึงอ่านง่าย</p>
     <div class="grid g3">
       <div class="card"><span class="ic red">1</span><b>ผิดตรงไหน รู้ตั้งแต่ build</b><span>พิมพ์ชื่อผิด ลืมกรณีไม่มีข้อมูล ส่งชนิดผิด compiler ไม่ยอมสร้างโปรแกรม และบอกบรรทัดในไฟล์ .phs ที่คุณเขียน คนใช้เว็บจึงไม่เจอหน้าพังกลางคัน</span></div>
       <div class="card"><span class="ic green">2</span><b>เร็ว เบา</b><span>ไม่มีการแปลภาษาตอนมีคนเปิดหน้า ร้านตัวอย่างอ่านสินค้า 100 แถวจากฐานข้อมูลทุกคำขอ ยังตอบได้ราว 2,000 หน้าต่อวินาที ใช้หน่วยความจำ 18 MB</span></div>
@@ -80,8 +86,8 @@
     <p class="sub">เริ่มที่ฐานข้อมูลไผ่ที่อยู่ในโปรแกรมเดียวกับเว็บ ไม่ต้องตั้งเซิร์ฟเวอร์ วันหลังย้ายไปฐานอื่นด้วยการเปลี่ยนที่อยู่ใน <code>PHS_DB</code> อย่างเดียว
     ทุกฐานในรายการนี้ ทดสอบกับร้านตัวอย่างแล้ว ยกเว้น Firebird</p>
     <div class="chips">
-    <?phs for (name, href) in DBS { ?>
-      <a href="<?= href ?>"><?= name ?></a>
+    <?phs for d in DBS { ?>
+      <a href="<?= d.href ?>"><?= d.name ?></a>
     <?phs } ?>
     </div>
   </div>
@@ -94,13 +100,13 @@
       <h2>ยังไม่เคยเขียน Rust ก็เริ่มได้</h2>
       <p class="sub">คู่มือภาษาไทยพาทำร้านแรกทีละขั้น และมีบทเรียน Rust 11 บท ตั้งแต่ตัวแปรจนถึงการจัดการข้อผิดพลาด</p>
       <div class="cta">
-        <a class="btn" href="/manual/tutorial.html">ร้านแรก ทีละขั้น</a>
-        <a class="btn ghost" href="/manual/rust-01.html">เรียน Rust</a>
+        <a class="btn" href="/manual/tutorial">ร้านแรก ทีละขั้น</a>
+        <a class="btn ghost" href="/manual/rust-01">เรียน Rust</a>
       </div>
     </div>
     <div class="card note">
       <b>รุ่นทดสอบ <?= version().0 ?></b>
-      <span>ยังไม่มีตัวติดตั้งสำเร็จรูป ตอนนี้ build จากต้นฉบับตาม<a href="/manual/install.html">หน้าติดตั้ง</a> ทุกการเปลี่ยนแปลงและการแก้บั๊กบันทึกพร้อมวันที่ไว้ที่<a href="/changes">ความเปลี่ยนแปลง</a></span>
+      <span>ยังไม่มีตัวติดตั้งสำเร็จรูป ตอนนี้ build จากต้นฉบับตาม<a href="/manual/install">หน้าติดตั้ง</a> ทุกการเปลี่ยนแปลงและการแก้บั๊กบันทึกพร้อมวันที่ไว้ที่<a href="/changes">ความเปลี่ยนแปลง</a></span>
     </div>
   </div>
 </section>

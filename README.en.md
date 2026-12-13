@@ -246,8 +246,8 @@ phs bench URL           measure speed yourself
 phs export              every page as plain .html files, no server needed
 ```
 
-**The PHS manual (คู่มือภาษาไผ่)**, in Phai Studio's help style and itself a PHS site (in Thai for now): open [manual/html/index.html](manual/html/index.html) in a browser (download the repository and double-click, no server needed),
-or run it as a site with `cd manual && phs dev` and open http://127.0.0.1:8080 · source in [manual/](manual) · the html files are made with `phs export`
+**PHS's website and manual (คู่มือภาษาไผ่)**, itself a PHS site, the manual under `/manual` (in Thai for now): run it with `cd website && phs dev` and open http://127.0.0.1:8080,
+or make the html files with `cd website && sh build.sh` and open `website/html/index.html`, no server needed · source in [website/](website) (the manual in [website/pages/manual](website/pages/manual))
 
 Quick start: [docs/start.md](docs/start.md) · the language specification: [docs/phs.md](docs/phs.md) · example: [examples/raan-phai](examples/raan-phai) (these documents are in Thai)
 

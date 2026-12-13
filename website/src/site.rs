@@ -2,6 +2,11 @@
 
 use phs::prelude::*;
 
+// the manual: its menu, the databases to choose from, the page before and after (src/manual.rs)
+#[path = "manual.rs"] // phs-audit: ok ไฟล์ของเว็บนี้เองใน src/ ที่ phs audit ตรวจด้วย
+mod manual;
+pub use manual::*;
+
 pub fn site_name() -> &'static str {
     "ภาษาไผ่ · PHS"
 }
@@ -94,17 +99,6 @@ pub const FAMILY: &[Kin] = &[
     Kin { href: "https://phai-erp.monrak.net/", name: "บัญชีไผ่ · Phai ERP", about: "ERP ภาษาไทย จัดซื้อ ขาย คลัง บัญชี และภาษีไทย", logo: "/family/phai-erp.svg" },
     Kin { href: "https://phai-desk.monrak.net/", name: "รีโมทไผ่ · Phai Desk", about: "รีโมทและดูแลเครื่องในสำนักงาน", logo: "/family/phai-desk.svg" },
     Kin { href: "https://phai-suite.monrak.net/", name: "ชุดรวมไผ่ · Phai Suite", about: "เซิร์ฟเวอร์สำนักงานสำเร็จรูป ลงครั้งเดียว", logo: "/family/phai-suite.svg" },
-];
-
-/// ฐานข้อมูลที่ต่อได้: ชื่อ และหน้าในคู่มือ
-pub const DBS: &[(&str, &str)] = &[
-    ("ฐานข้อมูลไผ่ในตัวเว็บ", "/manual/database.html"),
-    ("ฐานข้อมูลไผ่แบบเซิร์ฟเวอร์", "/manual/db-phai-sql-server.html"),
-    ("MySQL · MariaDB", "/manual/db-mysql.html"),
-    ("PostgreSQL", "/manual/db-postgresql.html"),
-    ("SQL Server", "/manual/db-sql-server.html"),
-    ("Firebird", "/manual/db-firebird.html"),
-    ("ผ่าน SSH", "/manual/db-ssh.html"),
 ];
 
 #[cfg(test)]

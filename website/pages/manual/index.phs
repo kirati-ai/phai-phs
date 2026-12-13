@@ -1,0 +1,34 @@
+<?phs layout "manual" ?>
+<?phs let title = "หน้าแรก"; ?>
+<div class="hero">
+  <img class="hero-logo" src="/logo-3d.svg" alt="โลโก้ภาษาไผ่ · PHS" width="214" height="115">
+  <div>
+    <h1>คู่มือภาษาไผ่ · PHS</h1>
+    <p class="lead"><b>เร็วแบบ Rust · แข็งแรงและเบาแบบไผ่</b> ภาษาฝั่งเซิร์ฟเวอร์ เขียนง่ายแบบหน้าเว็บ แล้วกลายเป็นโปรแกรม Rust ที่เร็วและปลอดภัย</p>
+  </div>
+</div>
+
+<h2>เริ่มจากตรงไหนดี</h2>
+<div class="cards">
+  <a class="card" href="/manual/start"><b>ภาษาไผ่คืออะไร</b><span>ทำอะไรได้ ต่างจากภาษาเว็บอื่นตรงไหน และเร็วแค่ไหน</span></a>
+  <a class="card" href="/manual/install"><b>ติดตั้ง</b><span>เครื่องที่เขียนต้องมีอะไร และเซิร์ฟเวอร์ต้องมีอะไร (แทบไม่มีเลย)</span></a>
+  <a class="card" href="/manual/tutorial"><b>ร้านแรก ทีละขั้น</b><span>ทำร้านค้าเล็ก ๆ มีหน้ารายการ หน้าสินค้า และฟอร์มสั่งซื้อ</span></a>
+  <a class="card" href="/manual/db"><b>ต่อฐานข้อมูล</b><span>ฐานข้อมูลไผ่ในตัวเว็บ หรือ MySQL, PostgreSQL, SQL Server, Firebird ด้วยโค้ดชุดเดียวกัน</span></a>
+  <a class="card" href="/manual/rust-01"><b>เรียน Rust ตั้งแต่ศูนย์</b><span>11 บท ตั้งแต่ตัวแปรไปจนถึงเธรด พร้อมแบบฝึกหัด ชุดเดียวกับในคู่มือของสตูดิโอไผ่</span></a>
+</div>
+
+<h2>หน้าตาของภาษา</h2>
+<pre><code><?= HELLO ?></code></pre>
+<p>หน้า <code>.phs</code> คือ HTML ที่มีแท็ก <code>&lt;?= ?&gt;</code> แสดงค่า และ <code>&lt;?phs ?&gt;</code> สำหรับ <code>if</code> และ <code>for</code>
+ส่วนงานคิด เช่น ดึงข้อมูลหรือรับฟอร์ม อยู่ในไฟล์ <code>.rs</code> คู่กัน แบบเดียวกับฟอร์ม <code>.phf</code> กับ <code>.rs</code> ของสตูดิโอไผ่</p>
+
+<h2>ถ้าคุณไม่เคยเขียน Rust เลย</h2>
+<p>ไม่เป็นไรครับ หน้า <code>.phs</code> ใช้ Rust แค่นิดเดียว (<code>if</code>, <code>for</code>, เรียกฟังก์ชัน) แนะนำให้ทำตามลำดับนี้:</p>
+<ol>
+  <li>อ่าน <a href="/manual/start">ภาษาไผ่คืออะไร</a> และ <a href="/manual/install">ติดตั้ง</a></li>
+  <li>ทำ <a href="/manual/tutorial">ร้านแรก ทีละขั้น</a> พิมพ์เองทีละขั้น อย่าคัดลอกทั้งก้อน</li>
+  <li>ย้ายร้านไปเก็บข้อมูลใน <a href="/manual/database">ฐานข้อมูลไผ่</a></li>
+  <li>อยากเข้าใจ Rust มากขึ้น อ่าน <a href="/manual/rust-01">เรียน Rust ตั้งแต่ศูนย์</a> 11 บท (ชุดเดียวกับในคู่มือของสตูดิโอไผ่)</li>
+</ol>
+
+<div class="note">ภาษาไผ่ยังเป็นรุ่นทดลอง (2026-12) ทุกอย่างในคู่มือนี้ลองรันจริงแล้ว ส่วนที่ยังไม่พร้อมเขียนบอกไว้ตรง ๆ ในหน้านั้น ๆ</div>
