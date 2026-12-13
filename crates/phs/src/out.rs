@@ -10,6 +10,7 @@ use crate::esc::{self, ToJson};
 /// How much is gathered before it is sent. A page smaller than this goes out with its length
 /// known (`Content-Length`); a larger one in chunks of about this size.
 pub const PIECE: usize = 32 * 1024;
+const _: () = assert!(PIECE < KEPT_MOST);
 
 /// Where an answer goes: a status and fields first, then the body.
 /// The fields an answer may carry onto the wire: a name that is an HTTP token (RFC 9110 5.6.2;
@@ -33,6 +34,13 @@ pub trait Wire {
     fn end(&mut self) -> io::Result<()>;
     /// Whether the head has gone out (after it, a failure can only cut the answer short).
     fn started(&self) -> bool;
+    /// A whole answer whose body is all here: the head, the body and the end. A wire may send it
+    /// in one go (HTTP: one `writev` of the head and the page, no copy, one system call).
+    fn whole(&mut self, status: u16, fields: &[(String, String)], body: &[u8]) -> io::Result<()> {
+        self.head(status, fields, Some(body.len() as u64))?;
+        self.body(body)?;
+        self.end()
+    }
 }
 
 /// HTML that is trusted as it is: from `Html::trusted` in a `.rs` (on purpose, and easy to find),
@@ -105,7 +113,10 @@ impl<'a> Out<'a> {
         String::from_utf8(self.buf).unwrap_or_default()
     }
 
-    /// Text of the page itself, as written in the `.phs`.
+    /// Text of the page itself, as written in the `.phs`. Inlined: the text's length is then known
+    /// where the page calls it, and a short one is copied by a few moves, not a call to `memcpy`
+    /// (musl's starts slowly on small copies: 10 % of a page of 100 rows, perf 2026-12-13).
+    #[inline]
     pub fn text(&mut self, s: &str) -> io::Result<()> {
         self.buf.extend_from_slice(s.as_bytes());
         self.check()
@@ -200,7 +211,17 @@ impl<'a> Out<'a> {
 
     /// Sends what has gathered once it is a piece's worth. Kept in memory (a part made into
     /// `Html`), at most 64 MiB: a page that writes without end is stopped, not the machine (p5).
+    #[inline]
     fn check(&mut self) -> io::Result<()> {
+        // PIECE is far below KEPT_MOST: under it there is nothing to do
+        if self.buf.len() < PIECE {
+            return Ok(());
+        }
+        self.check_full()
+    }
+
+    #[cold]
+    fn check_full(&mut self) -> io::Result<()> {
         if self.wire.is_none() && self.buf.len() > KEPT_MOST {
             self.buf = Vec::new();
             return Err(io::Error::new(io::ErrorKind::OutOfMemory, "a part wrote over 64 MiB"));
@@ -224,7 +245,7 @@ impl<'a> Out<'a> {
         }
         let Some(w) = self.wire.take() else { return Ok(()) };
         if !w.started() {
-            w.head(self.status, &self.fields, Some(self.buf.len() as u64))?;
+            return w.whole(self.status, &self.fields, &self.buf);
         }
         w.body(&self.buf)?;
         w.end()

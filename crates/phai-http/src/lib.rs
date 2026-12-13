@@ -160,6 +160,21 @@ fn is_token(s: &[u8]) -> bool {
 
 /// A control character a field value may not hold: field-vchar is VCHAR or obs-text, with SP and
 /// HTAB between (RFC 9110 5.5), so every other byte below 0x20, and DEL, is out (CR, LF and NUL too).
+/// `n` in decimal, onto the end of `out`.
+fn push_decimal(out: &mut Vec<u8>, mut n: u64) {
+    let mut buf = [0u8; 20];
+    let mut at = buf.len();
+    loop {
+        at -= 1;
+        buf[at] = b'0' + (n % 10) as u8;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    out.extend_from_slice(&buf[at..]);
+}
+
 fn is_field_ctl(b: u8) -> bool {
     (b < 0x20 && b != b'\t') || b == 0x7f
 }
@@ -692,45 +707,70 @@ impl Response {
     /// HTTP/1.1 keeps a connection unless one side says close, RFC 9112 9.3). A body framed by
     /// `Close` ends only when the connection does, so it is never kept.
     pub fn head_framed_kept(&self, now_unix: u64, body: Framing, keep: bool) -> Vec<u8> {
+        let mut out = Vec::with_capacity(256 + self.headers.iter().map(|(n, v)| n.len() + v.len() + 4).sum::<usize>());
+        self.head_framed_kept_into(now_unix, body, keep, &mut out);
+        out
+    }
+
+    /// [`Response::head_framed_kept`] written onto the end of `out`: the head is made in place,
+    /// field by field, with nothing allocated on the way (it runs for every answer).
+    pub fn head_framed_kept_into(&self, now_unix: u64, body: Framing, keep: bool, out: &mut Vec<u8>) {
         let keep = keep && !matches!(body, Framing::Close);
         // the `status` field may have been set after `new`: checked again (outside 100..=599: 500)
         let status = valid_status(self.status);
-        let mut out = format!("HTTP/1.1 {} {}\r\n", status, reason(status)).into_bytes();
+        out.extend_from_slice(b"HTTP/1.1 ");
+        push_decimal(out, status as u64);
+        out.push(b' ');
+        out.extend_from_slice(reason(status).as_bytes());
+        out.extend_from_slice(b"\r\n");
         let no_body = status == 204 || status == 304 || (100..200).contains(&status);
-        let mut fields = vec![("Date".to_string(), date::imf_fixdate(now_unix))];
+        out.extend_from_slice(b"Date: ");
+        date::push_imf_fixdate(out, now_unix);
+        out.extend_from_slice(b"\r\n");
         if self.header("Server").is_none() {
-            fields.push(("Server".to_string(), "phaid".to_string()));
+            out.extend_from_slice(b"Server: phaid\r\n");
         }
         if !no_body {
             match body {
-                Framing::Length(n) => fields.push(("Content-Length".to_string(), n.to_string())),
-                Framing::Chunked => fields.push(("Transfer-Encoding".to_string(), "chunked".to_string())),
+                Framing::Length(n) => {
+                    out.extend_from_slice(b"Content-Length: ");
+                    push_decimal(out, n);
+                    out.extend_from_slice(b"\r\n");
+                }
+                Framing::Chunked => out.extend_from_slice(b"Transfer-Encoding: chunked\r\n"),
                 Framing::Close | Framing::None => {}
             }
         }
-        if status != 101 && !keep {
-            fields.push(("Connection".to_string(), "close".to_string()));
+        let writes_connection = status != 101 && !keep;
+        if writes_connection {
+            out.extend_from_slice(b"Connection: close\r\n");
         }
-        let writes_connection = fields.iter().any(|(n, _)| n == "Connection");
-        let own = self.headers.iter().filter(|(n, _)| {
+        for (n, v) in &self.headers {
             // a name that is not a token could end the line or the head (RFC 9110 5.1): left out
             if !is_token(n.as_bytes()) {
-                return false;
+                continue;
             }
             // The framing is the `body` argument's alone: a second Content-Length or a
             // Transfer-Encoding beside it is how response smuggling starts (RFC 9112 6.3). Date is
             // the server's clock (RFC 9110 6.6.1), sent once; a Connection beside our `close` would
             // contradict it (a 101's or a kept connection's own `Connection: Upgrade` goes through).
-            let n = n.to_ascii_lowercase();
-            !(n == "content-length" || n == "transfer-encoding" || n == "date" || (n == "connection" && writes_connection))
-        });
-        for (n, v) in fields.iter().chain(own) {
-            // a value never carries a line break, NUL or other control into the message (RFC 9110 5.5)
-            let v: String = v.chars().filter(|c| !(c.is_ascii() && is_field_ctl(*c as u8))).collect();
-            out.extend_from_slice(format!("{n}: {v}\r\n").as_bytes());
+            let is = |w: &str| n.eq_ignore_ascii_case(w);
+            if is("content-length") || is("transfer-encoding") || is("date") || (is("connection") && writes_connection) {
+                continue;
+            }
+            out.extend_from_slice(n.as_bytes());
+            out.extend_from_slice(b": ");
+            // a value never carries a line break, NUL or other control into the message (RFC 9110
+            // 5.5); bytes of 0x80 and up are parts of UTF-8 characters, never controls
+            let v = v.as_bytes();
+            if v.iter().any(|b| is_field_ctl(*b)) {
+                out.extend(v.iter().filter(|b| !is_field_ctl(**b)));
+            } else {
+                out.extend_from_slice(v);
+            }
+            out.extend_from_slice(b"\r\n");
         }
         out.extend_from_slice(b"\r\n");
-        out
     }
 
     pub fn write_to<W: Write>(&self, w: &mut W, now_unix: u64, head: bool) -> io::Result<()> {

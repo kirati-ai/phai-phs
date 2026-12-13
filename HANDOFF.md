@@ -721,3 +721,18 @@ Commit 59eaf59 (F-13 ถึง F-19) และ commit นี้ (F-20 ถึง 
   125 ตาราง 8,957 แถว 68,840 ค่า เทียบกับ MySQL ทีละค่า (sqlite3 ของ Python อ่านไฟล์): ต่าง 0. ลบตารางออกจาก phs_test แล้ว (ว่างเหมือนก่อน).
 - ที่แก้ที่อื่น: Studio phai-data `Session::text` (MySQL ไม่ยอม prepare `START TRANSACTION WITH CONSISTENT SNAPSHOT`, 1295);
   phai-sql รับ `b'0101'`. ต่อไป: ก3 หน้าจอ `views/*.php` เป็น `.phs`.
+
+## 2026-12-13 (ต่อ): เร่งความเร็วรอบสอง (phai-phs's session)
+
+เจ้านาย: "ทำรอบต่อไปเลย ลด memcpy กับ alloc" ผลและรายละเอียดอยู่ใน docs/bench.md "รอบสอง": /products 11,000 → 16,500 req/s,
+shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18098, ลบแล้ว)
+- thai.rs `write_money`; phai-http `head_framed_kept_into`, `date::push_imf_fixdate`; out.rs `Wire::whole` (ค่าเริ่มต้น head+body+end),
+  server.rs `HttpWire::whole` (writev, `write_all_vectored`), `Out::text`/`check` inline และ `check_full` ที่ #[cold]
+- FastCGI และ MemoryWire ใช้ `whole` แบบเดิม (head, body, end)
+- เทส serve (`serve_keeps_a_site_running_through_crashes_and_new_versions`) ล้มหนึ่งครั้ง: รุ่น 2pb (หน้า /boom ต้องตอบ 500) ถูกรับ
+  รันซ้ำผ่าน 2 ครั้ง (64 s, 84 s) และเว็บทดสอบที่รันเองตอบ /boom 500 ถูกต้อง; ยังไม่รู้สาเหตุ ถ้าเจออีกให้ดู log ของ probe ก่อน
+- เว็บ: ตัวเลข 16,000 / 37,000 / 2-6 MB ในหน้าแรก manual/start, manual/database (ยังไม่ขึ้นเว็บจริง)
+- วัดด้วย perf: build ด้วย `RUSTFLAGS="-C force-frame-pointers=yes" CARGO_TARGET_DIR=../../target/prof` แล้ว
+  `perf record -F 1999 --call-graph fp -p PID`, `perf report ... | c++filt` (c++filt ของ Ubuntu อ่านชื่อ Rust v0 ได้)
+  ระวัง `pgrep -f`/`pkill -f` ทาง ssh: เจอคำสั่ง ssh ของตัวเองแล้วฆ่าทิ้ง (ใช้ `pgrep -x` ชื่อไม่เกิน 15 ตัว)
+

@@ -401,12 +401,32 @@ struct HttpWire<'a> {
     slot: Option<&'a Slot>,
 }
 
+/// Where an answer is written. A page whose body is all here goes out by [`HttpWire::whole`].
+fn answer_writer(conn: &TcpStream) -> BufWriter<&TcpStream> {
+    BufWriter::new(conn)
+}
+
+/// Every byte of `parts` to `w`, by `writev` (a short write goes on from where it stopped).
+fn write_all_vectored(mut w: impl Write, parts: &mut [io::IoSlice<'_>]) -> io::Result<()> {
+    let mut parts = parts;
+    while !parts.is_empty() {
+        match w.write_vectored(parts) {
+            Ok(0) => return Err(io::Error::new(io::ErrorKind::WriteZero, "the connection took nothing")),
+            Ok(n) => io::IoSlice::advance_slices(&mut parts, n),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
 fn now_unix() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-impl Wire for HttpWire<'_> {
-    fn head(&mut self, status: u16, fields: &[(String, String)], len: Option<u64>) -> io::Result<()> {
+impl HttpWire<'_> {
+    /// The head, as [`Wire::head`] sends it, onto the end of `out`.
+    fn head_into(&mut self, status: u16, fields: &[(String, String)], len: Option<u64>, out: &mut Vec<u8>) -> io::Result<()> {
         let framing = match len {
             Some(n) => phai_http::Framing::Length(n),
             None if self.minor >= 1 => phai_http::Framing::Chunked,
@@ -435,8 +455,28 @@ impl Wire for HttpWire<'_> {
             return Err(io::Error::new(io::ErrorKind::TimedOut, "the page ran past its time limit"));
         }
         self.started = true;
-        self.w.write_all(&r.head_framed_kept(now_unix(), framing, self.keep))
+        r.head_framed_kept_into(now_unix(), framing, self.keep, out);
+        Ok(())
     }
+}
+
+impl Wire for HttpWire<'_> {
+    fn head(&mut self, status: u16, fields: &[(String, String)], len: Option<u64>) -> io::Result<()> {
+        let mut head = Vec::with_capacity(512);
+        self.head_into(status, fields, len, &mut head)?;
+        self.w.write_all(&head)
+    }
+
+    fn whole(&mut self, status: u16, fields: &[(String, String)], body: &[u8]) -> io::Result<()> {
+        let mut head = Vec::with_capacity(512);
+        self.head_into(status, fields, Some(body.len() as u64), &mut head)?;
+        // a HEAD request, 204 or 304: the head alone (head_into has said so)
+        let body = if self.head_only { &[][..] } else { body };
+        // anything already waiting in the buffer goes first, then head and page in one writev
+        self.w.flush()?;
+        write_all_vectored(*self.w.get_ref(), &mut [io::IoSlice::new(&head), io::IoSlice::new(body)])
+    }
+
 
     fn body(&mut self, bytes: &[u8]) -> io::Result<()> {
         if self.head_only || bytes.is_empty() {
@@ -1542,7 +1582,7 @@ fn serve_http<D: 'static>(shared: &Shared<D>, conn: &TcpStream, ticket: &crate::
                 }
                 Streamed::Refused(r) => {
                     // the rest of the body is still on the way: answer, then close gently
-                    let mut wire = HttpWire { w: BufWriter::new(conn), keep: false, head_only: http.method == "HEAD", minor: http.minor, chunked: false, started: false, slot: Some(slot) };
+                    let mut wire = HttpWire { w: answer_writer(conn), keep: false, head_only: http.method == "HEAD", minor: http.minor, chunked: false, started: false, slot: Some(slot) };
                     let _ = send_reply(&mut wire, r, &cfg.root);
                     drop(wire);
                     if let Ok(c) = conn.try_clone() {
@@ -1574,7 +1614,7 @@ fn serve_http<D: 'static>(shared: &Shared<D>, conn: &TcpStream, ticket: &crate::
             && asks_to_keep(&http)
             && !shared.stop.load(Ordering::SeqCst);
         let head_only = http.method == "HEAD";
-        let mut wire = HttpWire { w: BufWriter::new(conn), keep, head_only, minor: http.minor, chunked: false, started: false, slot: Some(slot) };
+        let mut wire = HttpWire { w: answer_writer(conn), keep, head_only, minor: http.minor, chunked: false, started: false, slot: Some(slot) };
         let whole = answer(shared, http, form, &mut wire, ensure_db(shared, db), slot, visitor);
         after_panic(slot, db);
         shared.served.fetch_add(1, Ordering::Relaxed);

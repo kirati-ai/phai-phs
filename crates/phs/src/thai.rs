@@ -13,7 +13,8 @@ macro_rules! money_int {
     ($($t:ty)*) => {$(
         impl Money for $t {
             fn satang(&self) -> i128 {
-                *self as i128 * 100
+                // past what satang can hold (an i128 near its end): the largest, never a panic
+                (*self as i128).saturating_mul(100)
             }
         }
     )*};
@@ -42,28 +43,54 @@ impl<T: Money + ?Sized> Money for &T {
 
 /// `1,234.50 บาท`; `-5.00 บาท`.
 pub fn baht(n: impl Money) -> String {
-    format!("{} บาท", money(n))
+    let mut out = String::with_capacity(40);
+    write_money(n.satang(), &mut out);
+    out.push_str(" บาท");
+    out
 }
 
 /// `1,234.50`, without the word.
 pub fn money(n: impl Money) -> String {
-    let s = n.satang();
-    let neg = s < 0;
-    let s = s.unsigned_abs();
-    let whole = group(s / 100);
-    format!("{}{}.{:02}", if neg { "-" } else { "" }, whole, s % 100)
+    let mut out = String::with_capacity(32);
+    write_money(n.satang(), &mut out);
+    out
 }
 
-fn group(n: u128) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            out.push(',');
-        }
-        out.push(c);
+/// Money written straight into `out`: digits made on the stack, one string, no formatting
+/// machinery (it runs for every row of every price list: 25 % of such a page's time once).
+fn write_money(satang: i128, out: &mut String) {
+    if satang < 0 {
+        out.push('-');
     }
-    out
+    let s = satang.unsigned_abs();
+    // the most an i128 has: 39 digits and 12 commas
+    let mut buf = [0u8; 56];
+    let mut at = buf.len();
+    let (mut whole, cents) = match u64::try_from(s) {
+        // u64 division is a single instruction; u128 a call
+        Ok(v) => ((v / 100) as u128, (v % 100) as u8),
+        Err(_) => (s / 100, (s % 100) as u8),
+    };
+    at -= 3;
+    buf[at] = b'.';
+    buf[at + 1] = b'0' + cents / 10;
+    buf[at + 2] = b'0' + cents % 10;
+    let mut n = 0;
+    loop {
+        if n > 0 && n % 3 == 0 {
+            at -= 1;
+            buf[at] = b',';
+        }
+        at -= 1;
+        buf[at] = b'0' + (whole % 10) as u8;
+        whole /= 10;
+        n += 1;
+        if whole == 0 {
+            break;
+        }
+    }
+    // only ASCII digits, commas and a dot were written
+    out.push_str(std::str::from_utf8(&buf[at..]).unwrap_or_default());
 }
 
 /// Arabic digits written as Thai: `๑๒๓`.
@@ -131,6 +158,14 @@ mod tests {
         assert_eq!(baht(0.005), "0.01 บาท");
         assert_eq!(baht(f64::NAN), "0.00 บาท");
         assert_eq!(money(&999i64), "999.00");
+        assert_eq!(money(0), "0.00");
+        assert_eq!(money(100), "100.00");
+        assert_eq!(money(1000), "1,000.00");
+        assert_eq!(money(-1234567.891), "-1,234,567.89");
+        assert_eq!(money(i64::MIN), "-9,223,372,036,854,775,808.00");
+        assert_eq!(money(u64::MAX), "18,446,744,073,709,551,615.00");
+        assert_eq!(money(i128::MAX / 100), "1,701,411,834,604,692,317,316,873,037,158,841,057.00");
+        assert_eq!(money(i128::MIN / 100), "-1,701,411,834,604,692,317,316,873,037,158,841,057.00");
         assert_eq!(thai_digits(2569), "๒๕๖๙");
         assert_eq!(arabic_digits("๑,๒๓๔"), "1,234");
         assert_eq!(thai_date(2026, 12, 12), "12 ธันวาคม 2569");
