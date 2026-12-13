@@ -1,0 +1,1 @@
+not PHP: a file the site keeps beside its code

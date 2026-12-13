@@ -37,6 +37,8 @@ pub struct SiteOut {
     pub templates: Vec<Template>,
     /// Files not read (with why), not written.
     pub unread: Vec<(String, String)>,
+    /// The site's settings (`config.php`...): never converted (passwords), read when it runs.
+    pub settings: Vec<String>,
     pub app: BTreeSet<AppName>,
     pub files: Vec<String>,
     /// When it started (seconds since 1970) and the zone to show it in.
@@ -169,7 +171,8 @@ pub fn write_site(root: &Path, out: &Path, phs_crate: &str, zone: i32) -> Result
     // the site's code (its classes and functions) as Rust: every file that declares one, but
     // the views
     // views and the site's tests (they test the PHP, they are not the site) left out
-    let is_code = |p: &Path| !p.starts_with(&views) && !rel(&root, p).split('/').any(|d| d.eq_ignore_ascii_case("tests") || d.eq_ignore_ascii_case("test"));
+    let is_code = |p: &Path| !p.starts_with(&views) && !is_settings(&rel(&root, p)) && !rel(&root, p).split('/').any(|d| d.eq_ignore_ascii_case("tests") || d.eq_ignore_ascii_case("test"));
+    so.settings = parsed.iter().map(|(p, _, _)| rel(&root, p)).filter(|r| is_settings(r)).collect();
     let code_in: Vec<(String, Vec<crate::ast::Stmt>)> = parsed.iter().filter(|(p, _, _)| is_code(p)).map(|(p, _, st)| (rel(&root, p), st.clone())).collect();
     let code_src: HashMap<String, String> = parsed.iter().filter(|(p, _, _)| is_code(p)).map(|(p, t, _)| (rel(&root, p), t.clone())).collect();
     let code = crate::code::write(&code_in, &code_src);
@@ -296,6 +299,12 @@ pub fn report(so: &SiteOut, title: &str) -> String {
         }
         o.push('\n');
     }
+    if !so.settings.is_empty() {
+        o.push_str(&format!("\n## ค่าตั้งของเว็บ / the site's settings ({})\n\nไม่ได้แปลงเป็นโค้ด (มีรหัสผ่าน และเว็บอาจเขียนเอง): วางไว้ในโฟลเดอร์ของเว็บใหม่ แล้ว phs อ่านตอนทำงาน ถ้ามีแต่ค่า (`return [...]`) / not converted (passwords; the site may write them): put them in the new site's folder, phs reads them when it runs, if they are only values.\n\n", so.settings.len()));
+        for f in &so.settings {
+            o.push_str(&format!("- `{f}`\n"));
+        }
+    }
     if !so.unread.is_empty() {
         o.push_str(&format!("\n## อ่านไม่ได้ / not read ({})\n\n", so.unread.len()));
         for (f, why) in &so.unread {
@@ -357,6 +366,8 @@ mod tests {
         put(&src, "views/layouts/app.php", "<html><body><?= $content ?></body></html>");
         put(&src, "public/js/app.js", "1");
         put(&src, "public/index.php", "<?php // the PHP site's door");
+        put(&src, "config.php", "<?php return ['db' => ['password' => 'not-in-the-rust-9q7']];");
+        put(&src, "src/Config.php", "<?php class Config { const X = 1; }");
         let out = tmp("out");
         let so = write_site(&src, &out, "../phs", 7 * 3600).expect("written");
         assert_eq!((so.templates.len(), so.written()), (4, 3), "{:?}", so.templates.iter().map(|t| (&t.path, &t.written.cannot)).collect::<Vec<_>>());
@@ -369,6 +380,21 @@ mod tests {
         assert!(out.join("public/js/app.js").is_file() && !out.join("public/index.php").exists());
         let report = std::fs::read_to_string(out.join("CONVERT.md")).unwrap();
         assert!(report.contains("views/a/row.php") && report.contains("$n += 1;"), "{report}");
+        // the settings: never in what is written, said in the report; a class named Config is code
+        assert_eq!(so.settings, vec!["config.php".to_string()]);
+        assert!(report.contains("`config.php`"), "{report}");
+        let mut dirs = vec![out.clone()];
+        while let Some(d) = dirs.pop() {
+            for e in std::fs::read_dir(&d).unwrap().flatten() {
+                if e.path().is_dir() {
+                    dirs.push(e.path());
+                } else {
+                    let t = std::fs::read(e.path()).unwrap();
+                    assert!(!t.windows(19).any(|w| w == b"not-in-the-rust-9q7"), "{}", e.path().display());
+                }
+            }
+        }
+        assert!(std::fs::read_to_string(out.join("src/code/mod.rs")).unwrap().contains("\"src/Config.php\""));
         // written again: a view gone takes its part away; a file of the owner's stays
         std::fs::remove_file(src.join("views/a/old.php")).unwrap();
         put(&out, "parts/mine.phs", "<p>mine</p>");
@@ -385,4 +411,11 @@ mod tests {
             let _ = std::fs::remove_dir_all(d);
         }
     }
+}
+
+/// A file of the site's settings: a PHP file at its top whose name has `config` in it
+/// (`config.php`, `config.example.php`, `app.config.php`). Never converted: it holds passwords and
+/// the site may write it (an installer); phs reads it when it runs (phs::php::include).
+pub fn is_settings(rel: &str) -> bool {
+    !rel.contains('/') && rel.to_ascii_lowercase().contains("config") && rel.to_ascii_lowercase().ends_with(".php")
 }

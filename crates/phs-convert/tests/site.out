@@ -1,0 +1,28 @@
+{"name":"ร้าน \"ไผ่\"\t1","debug":false,"zone":"Asia\/Bangkok"}
+{"host":"127.0.0.1","port":3306,"rate":-150,"hex":31,"list":[1,2,3]}
+root ok data ok 9223372036854775807
+/api/orders/{no} App\Modules\Sales\Api\OrderController::show
+/api/uoms App\Modules\Stock\UomController::index
+/stock/{id} App\Modules\Stock\UomController::show
+{"title":"หน่วยนับ","items":["kg","g"]}
+<b>kept: 7 1,2</b>[kept:by view]
+สวัสดี รุ่ง | stock.missing
+d src/Core 
+d src/Modules 
+d src/Modules/Sales 
+d src/Modules/Sales/Api 
+d src/Modules/Stock 
+f src/Core/App.php php
+f src/Core/Get.php php
+f src/Core/Lang.php php
+f src/Core/Router.php php
+f src/Core/View.php php
+f src/Modules/Sales/Api/OrderController.php php
+f src/Modules/Sales/notes.txt txt
+f src/Modules/Stock/UomController.php php
+f src/autoload.php php
+f src/bootstrap.php php
+f src/helpers.php php
+truefalsetrue
+false
+no file: Error

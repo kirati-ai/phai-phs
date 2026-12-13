@@ -219,7 +219,7 @@ pub type Const = (&'static str, fn() -> R);
 pub fn register(classes: &'static [ClassInfo], functions: &'static [(&'static str, Method)], consts: &'static [Const]) {
     TABLE.get_or_init(|| {
         let mut t = Table { classes: HashMap::new(), functions: HashMap::new(), consts: HashMap::new() };
-        for c in BUILTIN.iter().chain(super::datetime::CLASSES).chain(super::reflect::CLASSES).chain(classes) {
+        for c in BUILTIN.iter().chain(super::datetime::CLASSES).chain(super::reflect::CLASSES).chain(super::include::CLASSES).chain(classes) {
             t.classes.insert(c.name.to_ascii_lowercase(), c);
         }
         for (n, m) in functions {
@@ -235,7 +235,7 @@ pub fn register(classes: &'static [ClassInfo], functions: &'static [(&'static st
 fn table() -> &'static Table {
     TABLE.get_or_init(|| {
         let mut t = Table { classes: HashMap::new(), functions: HashMap::new(), consts: HashMap::new() };
-        for c in BUILTIN.iter().chain(super::datetime::CLASSES).chain(super::reflect::CLASSES) {
+        for c in BUILTIN.iter().chain(super::datetime::CLASSES).chain(super::reflect::CLASSES).chain(super::include::CLASSES) {
             t.classes.insert(c.name.to_ascii_lowercase(), c);
         }
         t
@@ -270,6 +270,7 @@ pub fn begin_request() {
     DEFINES.with(|s| s.borrow_mut().clear());
     OUT.with(|o| *o.borrow_mut() = vec![Vec::new()]);
     NEXT_ID.with(|n| n.set(1));
+    super::include::reset();
 }
 
 // ---- cells: globals, superglobals, a function's static variables ----------------------------
@@ -1083,6 +1084,14 @@ fn php_const(n: &str) -> Option<Value> {
         "PHP_VERSION" => Value::from("8.2.0"),
         "PHP_OS" | "PHP_OS_FAMILY" => Value::from("Linux"),
         "DIRECTORY_SEPARATOR" => Value::from("/"),
+        "EXTR_OVERWRITE" => Value::Int(0),
+        "EXTR_SKIP" => Value::Int(1),
+        "EXTR_PREFIX_SAME" => Value::Int(2),
+        "EXTR_PREFIX_ALL" => Value::Int(3),
+        "EXTR_PREFIX_INVALID" => Value::Int(4),
+        "EXTR_IF_EXISTS" => Value::Int(6),
+        "EXTR_PREFIX_IF_EXISTS" => Value::Int(5),
+        "EXTR_REFS" => Value::Int(256),
         "M_PI" => Value::Float(std::f64::consts::PI),
         "NAN" => Value::Float(f64::NAN),
         "INF" => Value::Float(f64::INFINITY),

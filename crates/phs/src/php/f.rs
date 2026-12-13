@@ -1573,6 +1573,11 @@ pub const MORE_V: &[More<Value>] = &[
     ("session_unset", "sapi::session_unset", super::sapi::session_unset),
     ("session_write_close", "sapi::session_write_close", super::sapi::session_write_close),
     ("session_commit", "sapi::session_write_close", super::sapi::session_write_close),
+    // a site converted from PHP has every class in phs's table before its first request
+    // (php/include.rs): a loader is kept, as PHP keeps it, and has nothing left to load
+    ("spl_autoload_register", "f::spl_autoload_register", spl_autoload_register),
+    ("spl_autoload_unregister", "f::spl_autoload_unregister", spl_autoload_unregister),
+    ("spl_autoload_functions", "f::spl_autoload_functions", spl_autoload_functions),
     ("session_abort", "sapi::session_abort", super::sapi::session_abort),
     ("date_default_timezone_set", "text::date_default_timezone_set", super::text::date_default_timezone_set),
     ("date_default_timezone_get", "text::date_default_timezone_get", super::text::date_default_timezone_get),
@@ -1691,3 +1696,30 @@ fn by_name_v(name: &str) -> Option<fn(&[Value]) -> Value> {
 pub const NAMES: &[&str] = &[
     "htmlspecialchars", "htmlspecialchars_decode", "nl2br", "json_encode", "json_decode", "number_format", "round", "ceil", "floor", "abs", "intval", "floatval", "doubleval", "strval", "boolval", "max", "min", "array_sum", "strlen", "mb_strlen", "trim", "rtrim", "chop", "ltrim", "strtoupper", "strtolower", "mb_strtolower", "mb_strtoupper", "ucfirst", "substr", "mb_substr", "mb_strimwidth", "strpos", "strrpos", "str_contains", "str_starts_with", "str_ends_with", "str_replace", "str_pad", "str_repeat", "explode", "implode", "join", "rawurlencode", "urlencode", "http_build_query", "sprintf", "is_array", "is_string", "is_int", "is_integer", "is_long", "is_float", "is_double", "is_bool", "is_null", "is_numeric", "is_scalar", "is_callable", "count", "sizeof", "array_map", "array_filter", "array_keys", "array_values", "array_reverse", "array_merge", "array_replace", "array_combine", "array_flip", "array_column", "in_array", "array_search", "array_key_exists", "key_exists", "array_key_first", "array_key_last", "array_slice", "array_chunk", "array_unique", "array_diff_key", "array_diff", "array_intersect_key", "array_intersect_assoc", "array_unshift", "array_fill", "range", "date", "strtotime", "time", "mktime", "checkdate",
 ];
+
+thread_local! {
+    static LOADERS: std::cell::RefCell<Vec<Value>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// `spl_autoload_register($f)`: kept (`spl_autoload_functions`), never needed: every class of a
+/// converted site is known before its first request.
+pub fn spl_autoload_register(a: &[Value]) -> Value {
+    if let Some(f) = a.first().filter(|f| !f.is_null()) {
+        LOADERS.with(|l| l.borrow_mut().push(f.clone()));
+    }
+    Value::Bool(true)
+}
+
+pub fn spl_autoload_unregister(a: &[Value]) -> Value {
+    let f = arg(a, 0);
+    LOADERS.with(|l| {
+        let mut l = l.borrow_mut();
+        let before = l.len();
+        l.retain(|x| !x.same(&f));
+        Value::Bool(l.len() != before)
+    })
+}
+
+pub fn spl_autoload_functions(_: &[Value]) -> Value {
+    Value::from(Array::from_values(LOADERS.with(|l| l.borrow().clone())))
+}

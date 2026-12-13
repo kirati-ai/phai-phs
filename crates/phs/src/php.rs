@@ -1136,6 +1136,7 @@ pub mod file;
 pub mod hash;
 pub mod preg;
 pub mod re;
+pub mod include;
 pub mod reflect;
 pub mod sapi;
 pub mod serial;

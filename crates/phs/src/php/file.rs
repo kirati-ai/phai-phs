@@ -42,21 +42,25 @@ pub fn set_input(body: Vec<u8>) {
     INPUT.with(|i| *i.borrow_mut() = body);
 }
 
+// A site converted from PHP: its PHP files are Rust now, and are here still (php/include.rs).
+
 pub fn file_exists(a: &[Value]) -> Value {
-    Value::Bool(path(&arg(a, 0)).exists())
+    let s = arg(a, 0).string();
+    Value::Bool(path(&arg(a, 0)).exists() || super::include::is_converted_file(&s) || super::include::is_converted_dir(&s))
 }
 
 pub fn is_file(a: &[Value]) -> Value {
-    Value::Bool(path(&arg(a, 0)).is_file())
+    Value::Bool(path(&arg(a, 0)).is_file() || super::include::is_converted_file(&arg(a, 0).string()))
 }
 
 pub fn is_dir(a: &[Value]) -> Value {
-    Value::Bool(path(&arg(a, 0)).is_dir())
+    Value::Bool(path(&arg(a, 0)).is_dir() || super::include::is_converted_dir(&arg(a, 0).string()))
 }
 
 pub fn is_readable(a: &[Value]) -> Value {
     let p = path(&arg(a, 0));
-    Value::Bool(if p.is_dir() { std::fs::read_dir(&p).is_ok() } else { std::fs::File::open(&p).is_ok() })
+    let s = arg(a, 0).string();
+    Value::Bool(if p.is_dir() { std::fs::read_dir(&p).is_ok() } else { std::fs::File::open(&p).is_ok() } || super::include::is_converted_file(&s) || super::include::is_converted_dir(&s))
 }
 
 /// `is_writable`: a file that can be opened to write, or a folder a file can be made in.

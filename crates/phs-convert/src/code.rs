@@ -205,16 +205,14 @@ impl Names {
 }
 
 /// Reads every file's declarations, then writes each as Rust. `files`: (path in the site,
-/// statements); only those that declare a function or a class are written.
+/// statements); each is written, its classes and functions, and what runs when it is included
+/// (`__file`, in `FILES` by its path).
 pub fn write(files: &[(String, Vec<Stmt>)], src: &HashMap<String, String>) -> CodeOut {
     let mut out = CodeOut::default();
     let mut index = Index::default();
     let mut modules: HashSet<String> = HashSet::new();
     let mut plan: Vec<(String, String, &Vec<Stmt>)> = Vec::new();
     for (rel, st) in files {
-        if !declares(st) {
-            continue;
-        }
         let m = module_name(rel, &mut modules);
         let mut names = Names::default();
         learn_index(st, &mut names, &m, &mut index);
@@ -272,7 +270,11 @@ pub fn write(files: &[(String, Vec<Stmt>)], src: &HashMap<String, String>) -> Co
     for (n, r) in &registry.consts {
         modrs.push_str(&format!("    ({}, {r}),\n", lit(n)));
     }
-    modrs.push_str("];\n\n/// Gives the site's classes, functions and constants to phs::php::rt (the first call; each later one is nothing).\npub fn ready() {\n    rt::register(CLASSES, FUNCTIONS, CONSTS);\n}\n");
+    modrs.push_str("];\n\n/// The site's PHP files by their paths, each what runs when it is included (`require`).\npub static FILES: &[(&str, Method)] = &[\n");
+    for (rel, m, _) in &plan {
+        modrs.push_str(&format!("    ({}, {m}::__file),\n", lit(rel)));
+    }
+    modrs.push_str("];\n\n/// Gives the site's classes, functions, constants and files to phs::php (the first call; each later one is nothing).\npub fn ready() {\n    rt::register(CLASSES, FUNCTIONS, CONSTS);\n    phs::php::include::register_files(FILES);\n}\n");
     out.files.push(("code/mod.rs".into(), modrs));
     out
 }
@@ -384,8 +386,9 @@ struct FileWriter<'a> {
     missing: BTreeMap<String, usize>,
     src: Vec<String>,
     reg: Registry,
-    /// Statements outside functions and classes (they run when the file is included: ก4.3).
-    top: Vec<u32>,
+    /// Statements outside functions and classes, with the names where they are: they run when
+    /// the file is included (`__file`, ก4.3).
+    top: Vec<(Stmt, Names)>,
 }
 
 /// The class a method is written in.
@@ -398,10 +401,25 @@ struct ClassCx {
 impl<'a> FileWriter<'a> {
     fn file(&mut self, st: &[Stmt]) {
         self.stmts_top(st);
-        if !self.top.is_empty() {
-            let line = self.top[0];
-            self.spot(line, "คำสั่งนอกฟังก์ชันและ class ในไฟล์ที่ประกาศ class: ไม่ได้แปลง (ทำงานเมื่อ include: ก4.3) / statements outside functions and classes: not written (they run when the file is included: ก4.3)".into());
+        // what runs when the file is included: `__file(ctx, [scope])`, the includer's variables in
+        // and out (phs::php::include), 1 when it returns nothing, as PHP
+        let top = std::mem::take(&mut self.top);
+        let names = self.names.clone();
+        if let Some((s, n)) = top.iter().find(|(_, n)| top.first().is_some_and(|(_, f)| f.ns != n.ns)) {
+            let line = s.line;
+            let _ = n;
+            self.spot(line, "คำสั่งนอก class อยู่ในหลาย namespace ของไฟล์เดียว: ใช้ชื่อของ namespace แรก / statements in more than one namespace: the first one's names are used".into());
         }
+        if let Some((_, n)) = top.first() {
+            self.names = n.clone();
+        }
+        let line = top.first().map_or(1, |(s, _)| s.line);
+        let f = Func { name: String::new(), params: Vec::new(), ret: None, by_ref: false, body: Some(top.into_iter().map(|(s, _)| s).collect()), attrs: Vec::new(), line };
+        let mut fx = Fx::new(self, None, format!("{}::(file)", self.rel));
+        fx.file_scope = true;
+        let body = fx.function_body(&f);
+        self.out.push_str(&format!("/// {} itself: what runs when it is included (`require`, `include`).\npub fn __file(ctx: &Ctx, a_: &mut [Value]) -> R {{\n{body}}}\n\n", self.rel));
+        self.names = names;
     }
 
     /// A type as Reflection gives it: each class in it by its full name (`?Request` is
@@ -486,7 +504,7 @@ impl<'a> FileWriter<'a> {
                 }
                 S::Use { kind, items } => self.names.learn_use(*kind, items),
                 S::Declare(_) | S::Nop | S::Halt => {}
-                S::Html(h) if h.trim().is_empty() => {}
+                // text outside <?php ?> is printed when the file is included, spaces too, as PHP
                 S::Function(f) => self.function(f),
                 S::Class(c) => self.class(c, s.line),
                 S::Const(items) => {
@@ -512,7 +530,7 @@ impl<'a> FileWriter<'a> {
                     }
                 }
                 S::Block(b) => self.stmts_top(b),
-                _ => self.top.push(s.line),
+                _ => self.top.push((s.clone(), self.names.clone())),
             }
         }
     }
@@ -679,11 +697,13 @@ struct Fx<'w, 'a> {
     line: u32,
     /// Whether a `finally` is around (a `return` in it is a place to look at).
     in_finally_try: usize,
+    /// A file's own statements (`__file`): its variables are the includer's (`a_[0]`).
+    file_scope: bool,
 }
 
 impl<'w, 'a> Fx<'w, 'a> {
     fn new(fw: &'w mut FileWriter<'a>, class: Option<ClassCx>, key: String) -> Self {
-        Fx { fw, class, locals: BTreeSet::new(), cells: HashMap::new(), loops: Vec::new(), tries: Vec::new(), key, fn_name: String::new(), line: 0, in_finally_try: 0 }
+        Fx { fw, class, locals: BTreeSet::new(), cells: HashMap::new(), loops: Vec::new(), tries: Vec::new(), key, fn_name: String::new(), line: 0, in_finally_try: 0, file_scope: false }
     }
 
     fn tmp(&self, what: &str) -> String {
@@ -726,14 +746,29 @@ impl<'w, 'a> Fx<'w, 'a> {
         vars_in_stmts(&body, &mut vars);
         let mut head = String::new();
         head.push_str(&self.params(&f.params));
+        let mut own = Vec::new();
         for v in &vars {
             if !params.contains(v) && v != "this" && !SUPERGLOBALS.contains(&v.as_str()) && !self.cells.contains_key(v) {
-                head.push_str(&format!("    let mut {}: Value = NULL;\n", ident(v)));
+                if self.file_scope {
+                    head.push_str(&format!("    let mut {}: Value = a_.first().map(|s| s.at({})).unwrap_or_default();\n", ident(v), lit(v)));
+                } else {
+                    head.push_str(&format!("    let mut {}: Value = NULL;\n", ident(v)));
+                }
+                own.push(v.clone());
             }
         }
         self.locals = vars.into_iter().chain(params).collect();
         let mut b = String::new();
         self.stmts(&body, &mut b);
+        if b.contains("__extra") {
+            // what extract() gave that is not one of the function's own variables (for include)
+            head.push_str("    let mut __extra: Array = Array::new();\n");
+        }
+        if self.file_scope {
+            // the file's variables go back to the includer, however it ends
+            let back: String = own.iter().map(|v| format!("        s.set(Key::of_str({}), {}.clone());\n", lit(v), ident(v))).collect();
+            return format!("{head}    let __r = (|| -> R {{\n{b}    Ok(Value::Int(1))\n    }})();\n    if let Some(Value::Array(_)) = a_.first() {{\n        let mut s = a_[0].as_array().cloned().unwrap_or_default();\n{back}        a_[0] = Value::from(s);\n    }}\n    __r\n");
+        }
         let by_ref: Vec<(usize, String)> = f.params.iter().enumerate().filter(|(_, p)| p.by_ref).map(|(i, p)| (i, ident(&p.name))).collect();
         if by_ref.is_empty() {
             format!("{head}{b}    Ok(NULL)\n")
@@ -1568,7 +1603,21 @@ impl<'w, 'a> Fx<'w, 'a> {
                 let x = self.expr(e);
                 format!("{{ rt::echo(&{x}); Value::Int(1) }}")
             }
-            Expr::Include { kind, .. } => self.todo(&format!("{kind} (ก4.3)")),
+            Expr::Include { kind, e } => {
+                // the includer's variables go in, and come back as the file left them
+                let path = self.expr(e);
+                let own: Vec<String> = self.locals.iter().filter(|v| v.as_str() != "this" && !SUPERGLOBALS.contains(&v.as_str()) && !self.cells.contains_key(*v)).cloned().collect();
+                let mut into = String::from("let mut __s = __extra.clone(); ");
+                for v in &own {
+                    into.push_str(&format!("__s.set(Key::of_str({}), {}.clone()); ", lit(v), ident(v)));
+                }
+                let mut back = String::new();
+                for v in &own {
+                    back.push_str(&format!("if let Some(x) = __s.get(&Key::of_str({})) {{ {} = x.clone(); }} ", lit(v), ident(v)));
+                }
+                let call = self.q(&format!("phs::php::include::include({}, &{path}, &mut __s)", lit(&kind.to_ascii_lowercase())));
+                format!("{{ {into}let __r = {call}; {back}__r }}")
+            }
             Expr::Clone(e) => {
                 let x = self.expr(e);
                 self.q(&format!("rt::clone(&{x})"))
@@ -1834,7 +1883,24 @@ impl<'w, 'a> Fx<'w, 'a> {
                 }
                 return format!("arr([{}])", items.join(", "));
             }
-            "extract" => return self.todo("extract()"),
+            "extract" => {
+                // into the function's own variables by name; the rest kept for include (`__extra`);
+                // EXTR_OVERWRITE (0) and EXTR_SKIP (1), the others refused when the page runs
+                let Some(first) = args.first() else { return self.todo("extract() ไม่มีค่า / without a value") };
+                let x = self.expr(&first.value);
+                let flags = match args.get(1) {
+                    Some(a) => self.expr(&a.value),
+                    None => "Value::Int(0)".into(),
+                };
+                let own: Vec<String> = self.locals.iter().filter(|v| v.as_str() != "this" && !SUPERGLOBALS.contains(&v.as_str()) && !self.cells.contains_key(*v)).cloned().collect();
+                let mut set = String::new();
+                for v in &own {
+                    set.push_str(&format!("if let Some(y) = __a.get(&Key::of_str({})) {{ if __f == 0 || {}.is_null() {{ {} = y.clone(); __n += 1; }} }} ", lit(v), ident(v), ident(v)));
+                }
+                let names: Vec<String> = own.iter().map(|v| lit(v)).collect();
+                let rest = self.q(&format!("phs::php::include::extract_rest(&mut __extra, &__a, __f, &[{}])", names.join(", ")));
+                return format!("{{ let __x = {x}; let __f = {flags}.int(); let __a = __x.as_array().cloned().unwrap_or_default(); let mut __n = 0i64; {set}__n += {rest}; Value::Int(__n) }}");
+            }
             "func_get_args" => return "Value::from(Array::from_values(a_.to_vec()))".into(),
             "func_num_args" => return "Value::Int(a_.len() as i64)".into(),
             "get_called_class" => return "Value::from(ctx.class)".into(),
@@ -2010,6 +2076,10 @@ impl<'w, 'a> Fx<'w, 'a> {
             let back: String = by_ref.iter().map(|(i, n)| format!("if let Some(s) = a_.get_mut({i}) {{ *s = {n}.clone(); }} ")).collect();
             format!("let __r = (|| -> R {{ {body_code} }})(); {back}__r")
         };
+        if body_code.contains("__extra") {
+            // a closure's own: what extract() gave in it, for an include in it
+            inner.push_str("let mut __extra: Array = Array::new(); ");
+        }
         format!("{outer}func_r(move |a_: &mut [Value]| -> R {{ {inner}{body_code} }}) }}")
     }
 }
