@@ -883,7 +883,7 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
   (php82 `-S` กับ ERP ชุดเดียวกัน ต่อ phai-sql-server บนสำเนาข้อมูลเดียวกัน): `/api/login` รหัสผิดและรหัสถูก ตอบเหมือนกันทุกไบต์ (CSRF,
   bcrypt, session ใหม่หลัง login), **API อ่านข้อมูล 108 ตัว (ทุก `#[Get('/api/...')]` ที่ไม่มีพารามิเตอร์ ยกเว้น install) เหมือนกันทุกไบต์ 107**
   ตัวที่ 108 `/api/users` ต่างแค่ `us_last_login`/`updated_at` (สองฝั่ง login คนละวินาที). สคริปต์เทียบ: scratchpad `cmp_erp.py` (ไม่ commit)
-- **บั๊กของ phai-sql ที่เจอ (บอกเจ้านายแล้ว ไม่ได้แก้: มี session อื่นแก้ phai-sql ค้างอยู่):** ไฟล์โหมด WAL + ตารางที่มี `DEFAULT CURRENT_TIMESTAMP`
+- **บั๊กของ phai-sql ที่เจอ (แก้แล้ว 2026-12-14 ตามคำเจ้านาย "Fix it here": phai-sql 5dff03d, `Database::inside()`; ลองบัญชีไผ่ที่แปลงแล้วบนไฟล์ WAL: login ผิด 422, ถูก 200, lg_hist ได้ 2 แถวที่มี created_at, integrity ok):** ไฟล์โหมด WAL + ตารางที่มี `DEFAULT CURRENT_TIMESTAMP`
   INSERT แล้ว panic `assertion failed: self.writing` (wal.rs:1019, debug build; release ไม่มี assert = ปล่อย write lock กลางคำสั่ง). ต้นเหตุ:
   `dml.rs` `default_of` เรียก `db.query("SELECT CURRENT_TIMESTAMP")` ซ้อน, `ReadGuard` drop → `unlock_if_idle` → ยังไม่มีการเปลี่ยน →
   `wal_end_write`. ทำซ้ำได้: `Database::create`, `PRAGMA journal_mode=WAL`, `CREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT, b TEXT DEFAULT
