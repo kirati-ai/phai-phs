@@ -251,7 +251,9 @@ fn value(w: &mut W, file: &str, code: &Code, at: At, debug: bool) {
     };
     w.push(&format!("    out.{f}(&("));
     w.code(file, code);
-    w.push("))?;\n");
+    // after a line comment, on a line of its own: `<?= a // note ?>` ended the call inside the
+    // comment (Fable's review F-17)
+    w.push(if code.text.contains("//") { "\n))?;\n" } else { "))?;\n" });
 }
 
 #[cfg(test)]
@@ -304,6 +306,13 @@ mod tests {
         assert_eq!(o.code.matches("let title").count(), 1);
         let line = o.code[..title_at].lines().count() as u32;
         assert_eq!(o.source_of(Pos::new(line, 18)).unwrap().0, "layouts/main.phs");
+    }
+
+    #[test]
+    fn a_line_comment_in_a_value_tag_ends_before_the_call() {
+        // Fable's review F-17: `<?= a // note ?>` put `))?;` inside the comment
+        let o = gen("<p><?= a // the name ?></p>\n", None);
+        assert!(o.code.contains("// the name \n))?;") || o.code.contains("// the name\n))?;"), "{}", o.code);
     }
 
     #[test]

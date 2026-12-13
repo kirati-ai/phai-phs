@@ -316,6 +316,10 @@ fn blocks_of(tokens: &[Token], blocks: &mut Vec<Block>, html: &mut Tokenizer) ->
                     _ => BlockKind::Other,
                 }
             };
+            // `} else {` and `} else if x {`: the else starts where its if did
+            if tokens[..i].iter().filter_map(Token::ident).any(|w| w == "else") {
+                html.start_else();
+            }
             let mark = html.mark();
             let floor = html.enter_block();
             blocks.push(Block { kind, pos: t.pos, mark, floor });
@@ -423,8 +427,39 @@ mod tests {
 
     #[test]
     fn a_url_started_in_an_if_is_still_checked_after_it() {
+        // what the if wrote may stand before it: the value after is a part of the URL,
+        // percent-encoded, so it can never make a scheme with what came before (`java` +
+        // `script:...`; Fable's review F-16). Each branch of an if/else starts at the URL's start.
         let n = nodes("<a href=\"<?phs if a { ?>/p/<?phs } ?><?= x ?>\">");
-        assert!(n.contains(&"Url:x".to_string()), "{n:?}");
+        assert!(n.contains(&"UrlPart:x".to_string()), "{n:?}");
+        let n = nodes("<a href=\"<?phs if c { ?><?= a ?><?phs } ?><?= b ?>\">");
+        assert!(n.contains(&"Url:a".to_string()) && n.contains(&"UrlPart:b".to_string()), "{n:?}");
+        let n = nodes("<a href=\"<?phs if c { ?><?= a ?><?phs } else { ?><?= b ?><?phs } ?>\">");
+        assert!(n.contains(&"Url:a".to_string()) && n.contains(&"Url:b".to_string()), "else starts afresh: {n:?}");
+        let n = nodes("<a href=\"<?phs if c { ?><?= a ?><?phs } else if d { ?><?= b ?><?phs } else { ?><?= e ?><?phs } ?>\">");
+        assert!(["Url:a", "Url:b", "Url:e"].iter().all(|w| n.contains(&w.to_string())), "{n:?}");
+    }
+
+    /// The rest of Fable's review F-16 and F-17 (2026-12-13).
+    #[test]
+    fn the_corners_of_the_review() {
+        // a Thai letter before -> inside a comment does not end it
+        assert!(err("<!-- ก-> <?= v ?> -->").en.contains("comment"), "a value in a comment");
+        assert!(parse("<!-- ก-> --><p><?= v ?></p>", FileKind::Page).is_ok());
+        assert!(parse("<!--><p><?= v ?></p>", FileKind::Page).is_ok(), "<!--> still ends at once");
+        // a / after of, yield, await: no value after it in that script
+        assert!(err("<script>let of = 4; let h = of / 2; let v = <?= v ?>;</script>").en.contains("of, yield or await"));
+        assert!(parse("<script>let v = <?= v ?>; let h = 4 / 2;</script>", FileKind::Page).is_ok());
+        // data: opens a document in a link or a frame; a picture's bytes in <img> are fine
+        assert!(err("<a href=\"data:text/html,<?= v ?>\">x</a>").en.contains("javascript: URL"));
+        assert!(err("<iframe src=\"data:text/html,<?= v ?>\"></iframe>").en.contains("javascript: URL"));
+        assert!(parse("<img src=\"data:image/png;base64,<?= b ?>\">", FileKind::Page).is_ok());
+        // SVG animation sets href from its own values
+        assert!(err("<svg><a><animate attributeName=\"href\" to=\"<?= v ?>\"/></a></svg>").en.contains("SVG animation"));
+        // an attribute given twice: a browser keeps the first
+        assert!(err("<form method=\"get\" method=\"post\"><input></form>").en.contains("given twice"));
+        // F-17: no panic on a comment tag inside <script /...>
+        let _ = parse("<script /<?# x ?>></script>", FileKind::Page);
     }
 
     #[test]

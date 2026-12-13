@@ -279,7 +279,10 @@ pub fn scan(root: &Path) -> Result<Site> {
             }
         }
         let name = rel(root, f);
-        if let Some(other) = from.get(&route).filter(|o| **o != r) {
+        // [id] and [slug] in the same place are one address: either name catches every value
+        // (Fable's review F-17)
+        let key: Vec<String> = route.iter().map(|p| if p.starts_with('[') { "[]".to_string() } else { p.clone() }).collect();
+        if let Some(other) = from.get(&key).filter(|o| **o != r) {
             let shown = format!("/{}", route.join("/"));
             return Err(Error::new(
                 Pos::new(1, 1),
@@ -288,7 +291,7 @@ pub fn scan(root: &Path) -> Result<Site> {
             )
             .in_file(&name));
         }
-        from.insert(route.clone(), r.clone());
+        from.insert(key, r.clone());
         let entry = by_route.entry(route.clone()).or_insert(PageFile { phs: None, rs: None, route });
         if ext == "phs" {
             entry.phs = Some(name);
@@ -766,6 +769,8 @@ impl X { pub fn inner(&self) {} }
             [("pages/shop.phs", "a"), ("pages/shop/index.phs", "b")],
             [("pages/shop.phs", "a"), ("pages/shop/index.rs", "pub fn get(req: &Request, db: &Db) -> Result<Reply> { Ok(Reply::json(&1)) }")],
             [("pages/docs.rs", "pub fn get(req: &Request, db: &Db) -> Result<Reply> { Ok(Reply::json(&1)) }"), ("pages/docs/index.phs", "b")],
+            // Fable's review F-17: two names for one place catch the same values
+            [("pages/item/[id].phs", "a"), ("pages/item/[slug].phs", "b")],
         ] {
             let dir = site(&files);
             let e = scan(&dir).unwrap_err();

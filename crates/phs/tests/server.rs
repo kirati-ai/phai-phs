@@ -1349,3 +1349,29 @@ fn a_get_keeps_no_upload_and_old_ones_are_swept() {
     assert!(fresh.exists(), "one being written stays");
     let _ = std::fs::remove_file(&fresh);
 }
+
+/// Fable's review F-19: a line ended by LF alone is refused (how requests are smuggled past a
+/// proxy that reads it otherwise); `Expect: 100-continue` is answered before the body.
+#[test]
+fn bare_lf_refused_and_continue_answered() {
+    use std::io::{BufRead, Read, Write};
+    let (s, a) = start(Config::default());
+    let mut c = std::net::TcpStream::connect(&a).unwrap();
+    c.write_all(b"GET / HTTP/1.1\nHost: a\n\n").unwrap();
+    let mut r = std::io::BufReader::new(c);
+    assert_eq!(phai_http::read_response(&mut r, false).unwrap().status, 400);
+    let mut c = std::net::TcpStream::connect(&a).unwrap();
+    c.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    c.write_all(b"POST /form HTTP/1.1\r\nHost: a\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 3\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n").unwrap();
+    let mut r = std::io::BufReader::new(c.try_clone().unwrap());
+    let mut first = String::new();
+    r.read_line(&mut first).unwrap();
+    assert!(first.starts_with("HTTP/1.1 100"), "{first:?}");
+    let mut blank = String::new();
+    r.read_line(&mut blank).unwrap();
+    c.write_all(b"a=1").unwrap();
+    let mut rest = Vec::new();
+    let _ = r.read_to_end(&mut rest);
+    assert!(String::from_utf8_lossy(&rest).starts_with("HTTP/1.1 "), "a final answer follows");
+    s.stop();
+}

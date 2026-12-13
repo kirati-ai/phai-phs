@@ -402,6 +402,14 @@ impl Wire for HttpWire<'_> {
             None if self.minor >= 1 => phai_http::Framing::Chunked,
             None => phai_http::Framing::Close,
         };
+        // 204, 304 and 1xx have no body (RFC 9112 6.3): one a page wrote anyway would be read as
+        // the start of the next answer on a kept connection (Fable's review F-19)
+        let framing = if status == 204 || status == 304 || (100..200).contains(&status) {
+            self.head_only = true;
+            phai_http::Framing::Length(0)
+        } else {
+            framing
+        };
         self.chunked = matches!(framing, phai_http::Framing::Chunked);
         if matches!(framing, phai_http::Framing::Close) {
             self.keep = false;
@@ -905,7 +913,17 @@ fn worker<D: 'static>(shared: Arc<Shared<D>>, slot: Arc<Slot>) {
         shared.busy.fetch_add(1, Ordering::SeqCst);
         *slot.conn.lock().unwrap() = visit.conn.try_clone().ok();
         slot.begin(since(&shared));
-        let back = handle(&shared, visit, &mut db, &slot);
+        // a panic outside the page's own catch (opening the database, reading the request) would
+        // end this thread for good and leave `busy` counted: caught here too, the database let go
+        // (Fable's review F-18)
+        let back = match catch_unwind(AssertUnwindSafe(|| handle(&shared, visit, &mut db, &slot))) {
+            Ok(b) => b,
+            Err(_) => {
+                eprintln!("phs: a request panicked outside its page; the thread goes on");
+                db = None;
+                None
+            }
+        };
         shared.busy.fetch_sub(1, Ordering::SeqCst);
         *slot.conn.lock().unwrap() = None;
         if shared.cfg.fastcgi {
@@ -1142,6 +1160,21 @@ fn gather(p: &mut Paced<'_>, limits: &phai_http::Limits, wait: Duration) -> Gath
     }
 }
 
+/// Whether the head at the start of `b` has a line ended by LF alone (up to its empty line).
+fn bare_lf_in_head(b: &[u8]) -> bool {
+    for (i, &c) in b.iter().enumerate() {
+        if c == b'\n' {
+            if i == 0 || b[i - 1] != b'\r' {
+                return true;
+            }
+            if i >= 3 && &b[i - 3..=i] == b"\r\n\r\n" {
+                return false;
+            }
+        }
+    }
+    false
+}
+
 /// One connection in the lobby.
 struct Waiting {
     visit: Visit,
@@ -1341,6 +1374,13 @@ fn serve_http<D: 'static>(shared: &Shared<D>, conn: &TcpStream, ticket: &crate::
             Gather::Pending if shared.stop.load(Ordering::SeqCst) => return None,
             Gather::Pending => return Some(reader.get_mut().take_rest()),
         }
+        // a line ended by LF alone: allowed by RFC 9112 2.2, read differently by proxies in front,
+        // and how a request is smuggled past one (Fable's review F-19); no browser sends it
+        if bare_lf_in_head(&reader.get_ref().pre[reader.get_ref().at..]) {
+            crate::log::refused(400, "a line ended by LF alone", peer, "");
+            say(phai_http::Response::text(400, "400 บรรทัดต้องจบด้วย CRLF (lines end with CRLF)\n"));
+            return None;
+        }
         if *count > 0 && ticket.again().is_err() {
             // one more request than the address may send a second: as for a new connection
             crate::log::refused(429, why_text(crate::guard::TurnedAway::TooFast), peer, "");
@@ -1399,6 +1439,9 @@ fn serve_http<D: 'static>(shared: &Shared<D>, conn: &TcpStream, ticket: &crate::
             Ok(phai_http::Framing::Chunked) => true,
             _ => false,
         };
+        // `Expect: 100-continue`: the sender waits for this before the body (curl a second,
+        // others for ever; Fable's review F-19). Said only once the request may go on.
+        let continue_first = has_body && http.minor >= 1 && http.header("expect").is_some_and(|v| v.trim().eq_ignore_ascii_case("100-continue"));
         let _work = if has_body {
             match visitor.or(peer).map(|ip| shared.door.work(ip, bodies_per_ip(cfg))) {
                 Some(None) => {
@@ -1410,6 +1453,9 @@ fn serve_http<D: 'static>(shared: &Shared<D>, conn: &TcpStream, ticket: &crate::
         } else {
             None
         };
+        if continue_first && slot.claim() {
+            let _ = (&*conn).write_all(b"HTTP/1.1 100 Continue\r\n\r\n");
+        }
         if let (Some(b), Ok(f @ (phai_http::Framing::Length(_) | phai_http::Framing::Chunked))) = (http.header("content-type").and_then(crate::upload::boundary), &framing) {
             let Some(_uploading) = Uploading::take(&shared.uploads, uploads_at_once(cfg)) else {
                 refuse_now(shared, conn, slot, "too many uploads at once", visitor, &http.path);

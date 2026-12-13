@@ -259,7 +259,12 @@ fn audit_code(file: &Path, src: &str, notes: &str) -> Vec<Finding> {
             add(Level::Warning, "Reply::file_anywhere: ส่งไฟล์ที่ไหนก็ได้ในเครื่อง อย่าให้ชื่อมาจากผู้ใช้", "Reply::file_anywhere: any file on the machine; never a name from a visitor");
         }
         if line.contains("Html::trusted") {
-            add(Level::Note, "Html::trusted: HTML ที่ไม่ถูก escape", "Html::trusted: HTML not escaped");
+            // straight from the visitor (Fable's review F-16): a warning, not a note
+            if ["req.", "query(", "form(", "param(", "header(", "cookie("].iter().any(|k| line.contains(k)) {
+                add(Level::Warning, "Html::trusted กับค่าจากผู้ใช้: XSS", "Html::trusted on a value from the visitor: XSS");
+            } else {
+                add(Level::Note, "Html::trusted: HTML ที่ไม่ถูก escape", "Html::trusted: HTML not escaped");
+            }
         }
         if t.contains("CSRF") && t.contains("bool") && t.contains("false") {
             add(Level::Note, "หน้านี้รับคำขอจากเว็บอื่น (CSRF = false)", "this route takes changes from other sites (CSRF = false)");
@@ -427,6 +432,7 @@ mod tests {
         assert!(!found("let q = [\"SELECT * FROM t WHERE id = \", id].join(\"\");").is_empty(), "SQL joined");
         assert!(!found("write!(q, \"DELETE FROM t WHERE id = {}\", id)?;").is_empty(), "SQL written with write!");
         assert!(!found("include!(\"../elsewhere.rs\");").is_empty(), "include!");
+        assert!(found("let h = Html::trusted(req.query(\"q\"));").contains(&Level::Warning), "trusted visitor's HTML");
         assert!(!found("#[path = \"/tmp/x.rs\"]\nmod x;").is_empty(), "#[path]");
         // a hand-written x_page.rs is read; one phs wrote, beside its .phs, is not
         let dir = std::env::temp_dir().join(format!("phs-audit-names-{}", std::process::id()));

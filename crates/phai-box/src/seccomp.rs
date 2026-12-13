@@ -19,12 +19,17 @@ pub struct Insn {
 const LD_ABS: u16 = 0x20; // BPF_LD | BPF_W | BPF_ABS
 const JEQ: u16 = 0x15; // BPF_JMP | BPF_JEQ | BPF_K
 const JGE: u16 = 0x35; // BPF_JMP | BPF_JGE | BPF_K
+const JSET: u16 = 0x45; // BPF_JMP | BPF_JSET | BPF_K
 const RET: u16 = 0x06; // BPF_RET | BPF_K
 
 const RET_KILL_PROCESS: u32 = 0x8000_0000;
 const RET_ERRNO: u32 = 0x0005_0000;
 const RET_ALLOW: u32 = 0x7fff_0000;
 const EPERM: u32 = 1;
+const ENOSYS: u32 = 38;
+/// clone's flags that make new namespaces (CLONE_NEWNS, NEWCGROUP, NEWUTS, NEWIPC, NEWUSER,
+/// NEWPID, NEWNET): refused as unshare is (Fable's review F-13, 2026-12-13).
+const CLONE_NEW_ANY: u32 = 0x0002_0000 | 0x0200_0000 | 0x0400_0000 | 0x0800_0000 | 0x1000_0000 | 0x2000_0000 | 0x4000_0000;
 
 // struct seccomp_data: nr, arch, instruction_pointer, args[6]
 const OFF_NR: u32 = 0;
@@ -121,7 +126,17 @@ const ALWAYS_DENIED: &[Call] = &[
     call(432, 432), // fsmount
     call(433, 433), // fspick
     call(442, 442), // mount_setattr
+    // Fable's review F-13: another process's files and memory, the kernel's log
+    call(438, 438), // pidfd_getfd
+    call(312, 272), // kcmp
+    call(440, 440), // process_madvise
+    call(103, 116), // syslog
 ];
+
+/// clone3 passes its flags in memory, out of a filter's reach: answered ENOSYS, so the C library
+/// falls back to clone, whose flags are read.
+const CLONE3: Call = call(435, 435);
+const CLONE: Call = call(56, 220);
 
 /// Starting a program (a site's process never starts one).
 const EXEC: &[Call] = &[call(59, 221), call(322, 281)]; // execve, execveat
@@ -141,6 +156,9 @@ enum To {
     Next,
     Deny,
     Allow,
+    NoSys,
+    /// Over this many instructions after the next.
+    Over(u8),
 }
 
 /// The filter for `arch`: every call is checked against the list, top to bottom.
@@ -167,6 +185,11 @@ pub fn program(arch: Arch, deny: Deny) -> Vec<Insn> {
     for n in list {
         p.push((JEQ, n, To::Deny, To::Next));
     }
+    p.push((JEQ, nr(&CLONE3), To::NoSys, To::Next));
+    // clone making a namespace: refused; any other clone (a thread, a child) allowed
+    p.push((JEQ, nr(&CLONE), To::Next, To::Over(2)));
+    p.push((LD_ABS, OFF_ARG0, To::Next, To::Next));
+    p.push((JSET, CLONE_NEW_ANY, To::Deny, To::Allow));
     p.push((JEQ, nr(&SOCKET), To::Next, To::Allow));
     p.push((LD_ABS, OFF_ARG0, To::Next, To::Next));
     // local sockets only: not AF_INET(6) alone but every other family too - AF_NETLINK
@@ -182,7 +205,8 @@ pub fn program(arch: Arch, deny: Deny) -> Vec<Insn> {
     }
     p.push((RET, RET_ALLOW, To::Next, To::Next));
     p.push((RET, RET_ERRNO | EPERM, To::Next, To::Next));
-    let (allow, deny_at) = (p.len() - 2, p.len() - 1);
+    p.push((RET, RET_ERRNO | ENOSYS, To::Next, To::Next));
+    let (allow, deny_at, nosys) = (p.len() - 3, p.len() - 2, p.len() - 1);
     let mut out: Vec<Insn> = p
         .iter()
         .enumerate()
@@ -191,6 +215,8 @@ pub fn program(arch: Arch, deny: Deny) -> Vec<Insn> {
                 To::Next => 0,
                 To::Deny => (deny_at - i - 1) as u8,
                 To::Allow => (allow - i - 1) as u8,
+                To::NoSys => (nosys - i - 1) as u8,
+                To::Over(n) => *n,
             };
             Insn { code: *code, jt: rel(t), jf: rel(f), k: *k }
         })
@@ -217,6 +243,7 @@ pub fn run(prog: &[Insn], arch_audit: u32, nr: u32, arg0: u32) -> u32 {
             }
             JEQ => pc += 1 + if a == i.k { i.jt } else { i.jf } as usize,
             JGE => pc += 1 + if a >= i.k { i.jt } else { i.jf } as usize,
+            JSET => pc += 1 + if a & i.k != 0 { i.jt } else { i.jf } as usize,
             RET => return i.k,
             _ => return RET_KILL_PROCESS,
         }
@@ -251,6 +278,25 @@ mod tests {
 
     const X: u32 = 0xC000_003E;
     const A: u32 = 0xC000_00B7;
+
+    #[test]
+    fn namespaces_by_clone_and_the_rest_of_the_review() {
+        // Fable's review F-13
+        for (arch, audit, clone, clone3, kcmp) in [(Arch::X86_64, X, 56, 435, 312), (Arch::Aarch64, A, 220, 435, 272)] {
+            let p = program(arch, Deny { programs: true, network: false });
+            assert_eq!(run(&p, audit, clone, 0x0001_0f00), RET_ALLOW, "a thread");
+            assert_eq!(run(&p, audit, clone, 0x0000_0011), RET_ALLOW, "fork as clone(SIGCHLD)");
+            assert_eq!(run(&p, audit, clone, 0x1000_0011), RET_ERRNO | EPERM, "CLONE_NEWUSER");
+            assert_eq!(run(&p, audit, clone, 0x4000_0011), RET_ERRNO | EPERM, "CLONE_NEWNET");
+            assert_eq!(run(&p, audit, clone3, 0), RET_ERRNO | ENOSYS, "clone3: the library falls back to clone");
+            assert_eq!(run(&p, audit, kcmp, 0), RET_ERRNO | EPERM, "kcmp");
+            assert_eq!(run(&p, audit, 438, 0), RET_ERRNO | EPERM, "pidfd_getfd");
+            assert_eq!(run(&p, audit, 440, 0), RET_ERRNO | EPERM, "process_madvise");
+            // the socket rules still hold after the clone check
+            assert_eq!(run(&p, audit, if arch == Arch::X86_64 { 41 } else { 198 }, 2), RET_ALLOW, "AF_INET with the network");
+            assert_eq!(run(&p, audit, if arch == Arch::X86_64 { 41 } else { 198 }, 16), RET_ERRNO | EPERM, "AF_NETLINK");
+        }
+    }
 
     #[test]
     fn what_is_refused_and_what_is_not() {

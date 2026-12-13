@@ -267,6 +267,34 @@ fn version_of(phsa: &Path) -> Option<String> {
     Some(format!("{}-{:09}-{}-{ino}", t.as_secs(), t.subsec_nanos(), m.len()))
 }
 
+/// The most a `.phsa` may be (what unpacking allows, 4 GiB, and its tar headers).
+const PHSA_MOST: u64 = (4 << 30) + (64 << 20);
+
+/// Copies a `.phsa` into phs's own folder: only a plain file, at most [`PHSA_MOST`], and read from
+/// the very handle checked. A FIFO put at its path held the engine, and every site with it, for
+/// ever; a huge file filled the disk before the check (Fable's review F-14). Opened without
+/// blocking, so a FIFO is refused rather than waited on.
+fn copy_phsa(from: &Path, to: &Path) -> std::io::Result<u64> {
+    let mut o = fs::OpenOptions::new();
+    o.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut o, 0o4000); // O_NONBLOCK
+    let f = o.open(from)?;
+    let m = f.metadata()?;
+    if !m.is_file() {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "ไม่ใช่ไฟล์ธรรมดา / not a plain file"));
+    }
+    if m.len() > PHSA_MOST {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "ใหญ่เกิน 4 GiB / over 4 GiB"));
+    }
+    let mut out = fs::File::create(to)?;
+    let n = std::io::copy(&mut std::io::Read::take(&f, PHSA_MOST + 1), &mut out)?;
+    if n > PHSA_MOST {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "ใหญ่เกิน 4 GiB / over 4 GiB"));
+    }
+    Ok(n)
+}
+
 /// Where a site's last started `built` is kept, across restarts of the engine.
 fn built_file(state: &Path, site: &str) -> PathBuf {
     state.join("run").join(site).join(".built")
@@ -586,7 +614,7 @@ impl Site {
                 let package = self.conf.package.clone().unwrap_or_else(|| self.conf.name.clone());
                 let last_built = if self.conf.allow_rollback { None } else { self.built };
                 let got = fs::create_dir_all(dir.parent().unwrap())
-                    .and_then(|_| fs::copy(&self.conf.phsa, &copy))
+                    .and_then(|_| copy_phsa(&self.conf.phsa, &copy))
                     .map_err(|e| format!("{}: {e}", self.conf.phsa.display()))
                     .and_then(|_| {
                         let (keys, bad) = crate::sign::keys(&keys_dir);
@@ -846,6 +874,17 @@ pub fn ask_to_stop(eng: &Engine, wait: Duration) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_phsa_is_copied_only_as_a_plain_file() {
+        // Fable's review F-14: a folder (or a FIFO, on Linux) at the path is refused, not waited on
+        let d = std::env::temp_dir().join(format!("phs-copy-phsa-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(d.join("folder.phsa"));
+        std::fs::write(d.join("ok.phsa"), b"bytes").unwrap();
+        assert_eq!(super::copy_phsa(&d.join("ok.phsa"), &d.join("copy")).unwrap(), 5);
+        assert!(super::copy_phsa(&d.join("folder.phsa"), &d.join("copy2")).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn a_site_is_given_its_wall_after_the_environment_is_cleared() {
         let mut cmd = std::process::Command::new("site");

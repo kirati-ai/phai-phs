@@ -205,8 +205,10 @@ fn find_end(s: &str, start: Pos) -> Result<Option<usize>> {
             // a char literal ('"', '\'', '\u{3f}'), not a lifetime ('a): its quote is no string
             b'\'' => {
                 let rest = &s[i + 1..];
+                // after `\` its one character, then the end: '\'' and '\n' were read one too far
+                // (Fable's review F-17)
                 let len = if rest.starts_with('\\') {
-                    rest[1..].find('\'').map(|e| e + 2)
+                    rest.get(2..).and_then(|r| r.find('\'')).map(|e| e + 2)
                 } else {
                     rest.chars().next().filter(|c| rest[c.len_utf8()..].starts_with('\'')).map(|c| c.len_utf8())
                 };
@@ -435,6 +437,15 @@ mod tests {
         }
         assert!(read("<?part card ?>").is_err());
         assert_eq!(kinds(&read("<?part \"การ์ด_สินค้า-1\" p ?>").unwrap()), vec!["Pการ์ด_สินค้า-1:p"]);
+    }
+
+    #[test]
+    fn an_escaped_char_is_read_to_its_own_end() {
+        // Fable's review F-17: after '\n' one character more was skipped, here the `?` of `?>`
+        let items = read("<?= '\\n'?> <p>x</p>").unwrap();
+        assert!(items.len() >= 2, "{items:?}");
+        let items = read("<?= ['\\'', '\\u{3f}'].len()?>").unwrap();
+        assert_eq!(items.len(), 1, "{items:?}");
     }
 
     #[test]

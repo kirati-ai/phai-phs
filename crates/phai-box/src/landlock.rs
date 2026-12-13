@@ -60,6 +60,9 @@ const NET_BIND_TCP: u64 = 1 << 0;
 const NET_CONNECT_TCP: u64 = 1 << 1;
 /// ABI 6: signals to processes outside the domain.
 const SCOPE_SIGNAL: u64 = 1 << 1;
+/// ABI 6: abstract unix sockets made outside the domain (a desktop's D-Bus, X11): with the signals
+/// (Fable's review F-13, 2026-12-13).
+const SCOPE_ABSTRACT_UNIX_SOCKET: u64 = 1 << 0;
 
 /// landlock_ruleset_attr, as long as the kernel's ABI knows it (it is given its size).
 #[repr(C)]
@@ -129,7 +132,8 @@ impl Wall {
     }
 
     /// As `new`, and with `no_tcp` no TCP port bound or connected to (ABI 4 and later), and with
-    /// `own_signals` no signal sent outside the wall (ABI 6 and later).
+    /// `own_signals` no signal sent, and no abstract unix socket reached, outside the wall (ABI 6
+    /// and later).
     pub fn with(rules: &[Rule], no_tcp: bool, own_signals: bool) -> Result<Wall, String> {
         let abi = abi().ok_or("this kernel has no Landlock")?;
         if abi < 2 {
@@ -137,7 +141,7 @@ impl Wall {
         }
         let h = handled(abi);
         let net = if no_tcp && abi >= 4 { NET_BIND_TCP | NET_CONNECT_TCP } else { 0 };
-        let scoped = if own_signals && abi >= 6 { SCOPE_SIGNAL } else { 0 };
+        let scoped = if own_signals && abi >= 6 { SCOPE_SIGNAL | SCOPE_ABSTRACT_UNIX_SOCKET } else { 0 };
         let attr = RulesetAttr { handled_access_fs: h, handled_access_net: net, scoped };
         // the size this kernel knows (an older one refuses fields it does not)
         let size = if abi >= 6 { 24 } else if abi >= 4 { 16 } else { 8 };

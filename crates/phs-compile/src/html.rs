@@ -151,6 +151,13 @@ pub struct Tokenizer {
     js_tpl: Vec<usize>,
     /// The last characters of the script, to see `<!--` (WHATWG's "script data escaped" states).
     js_tail: [char; 4],
+    /// A `/` after `of`, `yield` or `await` in this `<script>`: a regex or a division by a name
+    /// spelled so, not known from here; no value goes in after it (Fable's review F-16).
+    js_unsure: bool,
+    /// Characters read inside the comment so far: `>` and `->` end it only at its very start.
+    comment_n: usize,
+    /// The mark of the block that ended last: an `else` starts where its `if` did.
+    last_left: Option<Mark>,
     /// The raw text being read is inside `<svg>` or `<math>`, where a browser may read it as
     /// markup (entities, tags) rather than raw text; and whether a `<` or `&` came in it so far.
     raw_foreign: bool,
@@ -298,6 +305,9 @@ impl Tokenizer {
             js_dash_at_start: false,
             js_tpl: Vec::new(),
             js_tail: [' '; 4],
+            js_unsure: false,
+            comment_n: 0,
+            last_left: None,
             raw_foreign: false,
             raw_markup: false,
             open: Vec::new(),
@@ -364,9 +374,17 @@ impl Tokenizer {
             && (class != 2 || self.attr == m.attr)
             && (class != 3 || (self.raw_end == m.raw_end && self.js == m.js && self.js_tpl == m.js_tpl));
         if place_same {
+            // something written in the block inside an attribute (text or a value) may stand
+            // there or not: after the block the value is no longer "nothing before", so a value
+            // after `<?phs if c { ?><?= a ?><?phs } ?>` is a part of the URL, never its start
+            // again (`java` + `script:...`; Fable's review F-16)
+            let wrote = class == 2 && self.value != m.value;
             self.st = m.st;
             self.attr = m.attr.clone();
             self.value = m.value.clone();
+            if wrote {
+                self.value.push('\u{1}');
+            }
         } else {
             self.problems.push(Problem {
                 pos: at,
@@ -385,6 +403,16 @@ impl Tokenizer {
             }
         }
         self.floor = old_floor;
+        self.last_left = Some(m.clone());
+    }
+
+    /// An `else` begins: it starts where its `if` did, not after what the `if` wrote.
+    pub fn start_else(&mut self) {
+        if let Some(m) = self.last_left.take() {
+            if class_of(self.st) == 2 && class_of(m.st) == 2 && self.attr == m.attr {
+                self.value = m.value;
+            }
+        }
     }
 
     /// A coarse class of state: 0 text-like, 1 inside a tag, 2 inside an attribute value, 3 raw text.
@@ -430,6 +458,10 @@ impl Tokenizer {
                     Place::Refused("ไม่รับค่าในข้อความดิบของแท็กนี้ (xmp, iframe, noembed, noframes, plaintext)", "no values in this tag's raw text (xmp, iframe, noembed, noframes, plaintext)")
                 }
             }
+            St::Script if self.js_unsure => Place::Refused(
+                "ไม่รับค่าใน <script> นี้หลัง / ที่ตามหลัง of, yield หรือ await (อ่านได้ทั้ง regex และการหาร): ส่งค่าผ่าน data-* แทน",
+                "no values in this <script> after a / that follows of, yield or await (a regex or a division, not known): pass the value in data-*",
+            ),
             St::Script => match self.js {
                 Js::Code | Js::Slash(false) => Place::Script,
                 Js::Str(_) => Place::Refused(
@@ -455,6 +487,9 @@ impl Tokenizer {
                 } else if self.tag == "base" && a == "href" {
                     // <base href> changes where every relative link of the page goes
                     Place::Refused("ไม่รับค่าใน <base href>", "no values in <base href>")
+                } else if matches!(self.tag.as_str(), "animate" | "set" | "animatemotion" | "animatetransform") && matches!(a, "to" | "from" | "values" | "by" | "attributename" | "href") {
+                    // SVG animation sets another attribute (href among them) to this, unchecked
+                    Place::Refused("ไม่รับค่าในการเคลื่อนไหวของ SVG (to, from, values, by, attributeName)", "no values in an SVG animation (to, from, values, by, attributeName)")
                 } else if a == "srcdoc" {
                     Place::Refused("ไม่รับค่าใน srcdoc (HTML ในHTML)", "no values in srcdoc (HTML inside HTML)")
                 } else if URL_ATTRS.contains(&a) && self.value.trim().is_empty() {
@@ -646,6 +681,7 @@ impl Tokenizer {
                 self.markup.push(c);
                 if self.markup == "--" {
                     self.st = St::Comment;
+                    self.comment_n = 0;
                     self.markup.clear();
                 } else if !"--".starts_with(self.markup.as_str()) {
                     self.st = if c == '>' { St::Data } else { St::Bogus };
@@ -653,11 +689,14 @@ impl Tokenizer {
             }
             St::Comment => {
                 self.markup.push(c);
-                if self.markup.len() > 4 {
+                self.comment_n += 1;
+                // the last four characters (not bytes: a Thai letter is three, and `ก->` once
+                // looked like `->` at the comment's start; Fable's review F-16)
+                while self.markup.chars().count() > 4 {
                     self.markup.remove(0);
                 }
-                // `<!-->` and `<!--->` end at once (13.2.5.43-44); else `-->` or `--!>`
-                if self.markup == ">" || self.markup == "->" || self.markup.ends_with("-->") || self.markup.ends_with("--!>") {
+                // `<!-->` and `<!--->` end at once (13.2.5.43-44), only at the very start; else `-->` or `--!>`
+                if (self.comment_n == 1 && c == '>') || (self.comment_n == 2 && self.markup == "->") || self.markup.ends_with("-->") || self.markup.ends_with("--!>") {
                     self.st = St::Data;
                     self.markup.clear();
                 }
@@ -684,7 +723,10 @@ impl Tokenizer {
         // javascript: or vbscript: URL: percent-encoding does not keep it from running there
         if URL_ATTRS.contains(&self.attr.as_str()) && self.value.contains('\u{1}') {
             if let Some(scheme) = url_scheme(&self.value) {
-                if scheme.contains('\u{1}') || scheme == "javascript" || scheme == "vbscript" {
+                // data: is a picture's own bytes in <img src>, but a whole document (its own
+                // scripts) where a page is opened: a link, a frame, an object (Fable's review F-16)
+                let picture = matches!(self.tag.as_str(), "img" | "source" | "video" | "audio" | "track" | "input" | "image") && matches!(self.attr.as_str(), "src" | "poster" | "href" | "xlink:href");
+                if scheme.contains('\u{1}') || scheme == "javascript" || scheme == "vbscript" || (scheme == "data" && !picture) {
                     self.problems.push(Problem {
                         pos: self.tag_pos,
                         th: format!("ไม่รับค่าใน {} ที่เป็น javascript: หรือในชื่อ scheme: ใช้ data-* แล้วอ่านจาก JavaScript ใน public/", self.attr),
@@ -694,6 +736,16 @@ impl Tokenizer {
             }
         }
         if !self.attr.is_empty() {
+            // a browser keeps an attribute's first value and drops the rest; read as the last,
+            // <form method=get method=post> was a post form to this page and got the token, which
+            // the browser then sent in the URL (Fable's review F-16)
+            if self.attrs.iter().any(|(n, _)| *n == self.attr) {
+                self.problems.push(Problem {
+                    pos: self.tag_pos,
+                    th: format!("attribute {} ซ้ำในแท็กเดียวกัน: เบราว์เซอร์ใช้ตัวแรกเท่านั้น", self.attr),
+                    en: format!("the attribute {} is given twice in one tag: a browser keeps only the first", self.attr),
+                });
+            }
             self.attrs.push((self.attr.clone(), self.value.clone()));
         }
         self.attr.clear();
@@ -741,7 +793,7 @@ impl Tokenizer {
             });
         }
         if name == "script" && !self.attrs.iter().any(|(n, _)| n == "nonce") {
-            self.scripts.push(self.fed - if self_closing { 2 } else { 1 });
+            self.scripts.push(self.fed.saturating_sub(if self_closing { 2 } else { 1 }));
         }
         // `/>` closes only void elements and those of SVG and MathML: a browser leaves <div/> open
         // (looked for only where it matters: a page may hold many open elements and many tags)
@@ -772,6 +824,7 @@ impl Tokenizer {
         self.raw_seen.clear();
         self.raw_foreign = foreign;
         self.raw_markup = false;
+        self.js_unsure = false;
         self.js = Js::Code;
         self.js_sig = '\0';
         self.js_word.clear();
@@ -890,6 +943,9 @@ impl Tokenizer {
                 }
                 '/' => {
                     let word = !self.js_prop && JS_REGEX_WORDS.contains(&self.js_word.as_str());
+                    if word && matches!(self.js_word.as_str(), "of" | "yield" | "await") {
+                        self.js_unsure = true;
+                    }
                     let op = match self.js_sig {
                         '\0' => true,
                         ')' => self.js_cond,

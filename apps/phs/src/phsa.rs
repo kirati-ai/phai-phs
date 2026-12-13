@@ -231,6 +231,7 @@ fn unpack_into(phsa: &Path, dir: &Path) -> Result<Info, String> {
     let mut info = None;
     let mut has_site = false;
     let mut total = 0u64;
+    let mut members = 0u32;
     let mut first_member = true;
     while let Some(h) = r.next_header().map_err(|e| at(&e))? {
         let rel = safe_name(&h.path).map_err(|e| at(&e))?;
@@ -242,8 +243,18 @@ fn unpack_into(phsa: &Path, dir: &Path) -> Result<Info, String> {
             }
             return Err(at(&"phsa.sig ต้องอยู่ก่อนทุกอย่าง / phsa.sig must come first"));
         }
+        members += 1;
+        if members > 200_000 {
+            return Err(at(&"มีสมาชิกเกิน 200,000 / over 200,000 members"));
+        }
         match h.kind {
+            // a folder only where files may be: public/ and below (Fable's review F-15); others
+            // were made wherever the archive said, and not counted
             phai_tar::Kind::Directory => {
+                let first = rel.components().next().map(|c| c.as_os_str().to_string_lossy().into_owned()).unwrap_or_default();
+                if first != "public" {
+                    return Err(at(&format!("{} ไม่ใช่ส่วนของ .phsa / not part of a .phsa", rel.display())));
+                }
                 fs::create_dir_all(dir.join(&rel)).map_err(|e| at(&e))?;
                 continue;
             }
@@ -371,6 +382,9 @@ mod tests {
             vec![ok, site, site],
             vec![ok, site, ("public/a.css", phai_tar::Kind::File, b"x"), ("public/a.css", phai_tar::Kind::File, b"y")],
             vec![ok, site, ("public/b", phai_tar::Kind::Directory, b""), ("public/b", phai_tar::Kind::File, b"y")],
+            // Fable's review F-15: a folder outside public/
+            vec![ok, site, ("lib", phai_tar::Kind::Directory, b"")],
+            vec![ok, site, ("other/deep", phai_tar::Kind::Directory, b"")],
             vec![("phsa.toml", phai_tar::Kind::File, b"format = 9\nname = \"x\"\narch = \"a\"\nos = \"b\"\n"), site],
         ];
         for (i, members) in cases.iter().enumerate() {
