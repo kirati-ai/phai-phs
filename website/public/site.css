@@ -60,8 +60,9 @@ main, .foot, .top { position: relative; z-index: 2; }
 
 /* header */
 .top { position: sticky; top: 0; z-index: 30; background: rgb(255 255 255 / .9); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
-.top-row { display: flex; align-items: center; gap: 14px; min-height: 66px; flex-wrap: wrap; }
+.top-row { display: flex; align-items: center; gap: 14px; min-height: 72px; flex-wrap: wrap; }
 .brand { display: flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; }
+.brand img { height: 50px; width: auto; filter: drop-shadow(0 4px 8px rgb(var(--red-rgb) / .18)); }
 .brand span { display: flex; flex-direction: column; line-height: 1.15; }
 .brand small { font: 600 9px/1 var(--mono); letter-spacing: .2em; color: var(--green); }
 .brand b { font-size: 1.1rem; }
@@ -168,6 +169,7 @@ main, .foot, .top { position: relative; z-index: 2; }
 }
 @media (max-width: 600px) {
     .top-row { padding: 8px 18px; }
+    .brand img { height: 42px; }
     .nav { width: 100%; margin-left: 0; gap: 16px; overflow-x: auto; }
     .g3, .g2, .steps { grid-template-columns: 1fr; }
     .foot-head { grid-template-columns: 1fr; }

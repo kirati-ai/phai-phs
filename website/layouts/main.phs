@@ -12,7 +12,7 @@
 <div id="grid-bg" aria-hidden="true"></div>
 <header class="top">
   <div class="wrap top-row">
-    <a class="brand" href="/"><img src="/logo.svg" alt="" width="34" height="34"><span><small>PHAI HYPERTEXT SERVER</small><b>ภาษาไผ่ · PHS</b></span></a>
+    <a class="brand" href="/"><img src="/logo-3d.svg" alt="" width="93" height="50"><span><small>PHAI HYPERTEXT SERVER</small><b>ภาษาไผ่ · PHS</b></span></a>
     <span class="badge" title="ยังไม่ออกรุ่นจริง ลองใช้และแจ้งปัญหาได้">รุ่นทดสอบ <?= version().0 ?></span>
     <nav class="nav" aria-label="เมนูหลัก">
       <a href="/#what">คืออะไร</a>
@@ -62,7 +62,7 @@
         <span>ชื่อและโลโก้ภาษาไผ่ เป็นของ Monrak Net</span>
       </div>
     </div>
-    <p class="copy">Copyright © 2026 Phai Family by Monrak Net (กีรติ กิตติคุณ) · ภาษาไผ่ พัฒนาด้วยภาษา Rust · เว็บนี้เขียนด้วยภาษาไผ่</p>
+    <p class="copy">Copyright © 2026 Phai Family by Monrak Net (กีรติ กิจติคุณ) · ภาษาไผ่ พัฒนาด้วยภาษา Rust · เว็บนี้เขียนด้วยภาษาไผ่</p>
   </div>
 </footer>
 </body>
