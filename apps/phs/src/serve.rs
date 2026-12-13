@@ -97,9 +97,79 @@ pub struct SiteConf {
     pub rate_per_ip: Option<i64>,
     /// The most a multipart upload may hold, in megabytes (64; 0: no uploads): `--max-upload`.
     pub max_upload: Option<i64>,
+    /// The site's database, as phs-db reads `PHS_DB`: `mysql://user:password@127.0.0.1/shop`,
+    /// `postgres://...`, `phai-sql:/var/lib/phs/data/shop/site.phdb`; none: phs-db's own file
+    /// in the data folder. `db_key`: an encrypted file's key (`PHS_DB_KEY`).
+    pub db: Option<String>,
+    pub db_key: Option<String>,
 }
 
-const SITE_KEYS: [&str; 16] = ["name", "package", "allow_rollback", "phsa", "listen", "fastcgi", "user", "threads", "page_limit", "session_idle", "data", "trust_proxy", "wall", "max_per_ip", "rate_per_ip", "max_upload"];
+const SITE_KEYS: [&str; 18] = ["name", "package", "allow_rollback", "phsa", "listen", "fastcgi", "user", "threads", "page_limit", "session_idle", "data", "trust_proxy", "wall", "max_per_ip", "rate_per_ip", "max_upload", "db", "db_key"];
+
+/// Whether a database address carries a secret: a password before the `@`, an SSH password or
+/// a file's key after the `?`.
+fn holds_secret(db: &str) -> bool {
+    let login = db.split_once("://").map(|(_, r)| r.split(['/', '?']).next().unwrap_or("")).unwrap_or("");
+    let login = login.rsplit_once('@').map(|(l, _)| l).unwrap_or("");
+    login.contains(':') || db.split_once('?').is_some_and(|(_, q)| q.split('&').any(|kv| kv.starts_with("ssh_password=") || kv.starts_with("key=")))
+}
+
+/// The files a database address names that the site must open itself (a Phai SQL file, an SSH
+/// key file), each with what it is: under the wall a site reads and writes only its data
+/// folder (and its own version), so each must be there.
+fn files_of(db: &str) -> Vec<(&'static str, String)> {
+    let mut out = Vec::new();
+    let (body, query) = db.split_once('?').unwrap_or((db, ""));
+    let lower = body.to_ascii_lowercase();
+    if let Some(p) = ["phai-sql:", "phaisql:", "sqlite:", "file:"].iter().find(|p| lower.starts_with(*p)) {
+        out.push(("the database file", body[p.len()..].trim_start_matches("//").to_string()));
+    } else if !body.contains("://") {
+        out.push(("the database file", body.to_string()));
+    }
+    for kv in query.split('&') {
+        if let Some(v) = kv.strip_prefix("ssh_key_file=") {
+            out.push(("the SSH key file", v.to_string()));
+        }
+    }
+    out
+}
+
+/// A site's database settings checked before it starts: an address with a secret in a file
+/// others may read is refused; a file the wall would keep the site from is refused too.
+fn check_db(file: &Path, db: Option<&str>, db_key: Option<&str>, data: &Path, wall: Option<&str>) -> Result<(), String> {
+    let Some(db) = db.or(db_key.map(|_| "")) else { return Ok(()) };
+    if holds_secret(db) || db_key.is_some() {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let m = fs::metadata(file).map_err(|e| format!("{}: {e}", file.display()))?;
+            if m.mode() & 0o077 != 0 {
+                return Err(format!(
+                    "{}: มีรหัสผ่านของฐานข้อมูล แต่ผู้อื่นอ่านไฟล์ได้: chmod 600 {0} / holds the database's password and others may read it: chmod 600",
+                    file.display()
+                ));
+            }
+        }
+    }
+    if wall != Some("0") {
+        // the site starts in its data folder: a relative path is beneath it unless it climbs out
+        let slash = |s: &str| s.replace('\\', "/");
+        let inside = slash(&data.to_string_lossy()).trim_end_matches('/').to_string() + "/";
+        for (what, path) in files_of(db) {
+            let p = slash(&path);
+            let absolute = p.starts_with('/') || Path::new(&path).is_absolute();
+            let climbs = p.split('/').any(|c| c == "..");
+            if climbs || (absolute && !p.starts_with(&inside)) {
+                return Err(format!(
+                    "{}: {path} ({what}) อยู่นอกโฟลเดอร์ข้อมูลของเว็บ {}: กำแพงของเว็บไม่ให้เปิด ย้ายไปไว้ในนั้น / is outside the site's data folder, which the wall keeps it to: move it there",
+                    file.display(),
+                    data.display()
+                ));
+            }
+        }
+    }
+    Ok(())
+}
 
 pub fn site_conf(file: &Path, state: &Path) -> Result<SiteConf, String> {
     let text = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
@@ -113,9 +183,14 @@ pub fn site_conf(file: &Path, state: &Path) -> Result<SiteConf, String> {
         return Err(format!("{}: ชื่อเว็บ {name:?} ใช้ไม่ได้ / bad site name", file.display()));
     }
     let listen = c.str("listen")?.ok_or_else(|| format!("{}: ต้องมี listen = \"127.0.0.1:9001\" / listen is needed", file.display()))?;
+    let data = c.str("data")?.map(PathBuf::from).unwrap_or_else(|| state.join("data").join(&name));
+    let (db, db_key, wall) = (c.str("db")?, c.str("db_key")?, c.str("wall")?);
+    check_db(file, db.as_deref(), db_key.as_deref(), &data, wall.as_deref())?;
     Ok(SiteConf {
         phsa: c.str("phsa")?.map(PathBuf::from).unwrap_or_else(|| state.join("sites").join(format!("{name}.phsa"))),
-        data: c.str("data")?.map(PathBuf::from).unwrap_or_else(|| state.join("data").join(&name)),
+        data,
+        db,
+        db_key,
         package: c.str("package")?,
         allow_rollback: c.bool("allow_rollback")?.unwrap_or(false),
         name,
@@ -126,7 +201,7 @@ pub fn site_conf(file: &Path, state: &Path) -> Result<SiteConf, String> {
         page_limit: c.int("page_limit")?,
         session_idle: c.int("session_idle")?,
         trust_proxy: c.str("trust_proxy")?,
-        wall: c.str("wall")?,
+        wall,
         max_per_ip: c.int("max_per_ip")?,
         rate_per_ip: c.int("rate_per_ip")?,
         max_upload: c.int("max_upload")?,
@@ -438,12 +513,20 @@ fn low_port_allowed(listen: &str) -> Result<(), String> {
 /// The whole environment a site starts with. On Unix the engine's own is cleared first, and
 /// everything the site needs is set after that: PHS_WALL set before the clear never reached the
 /// site, so its wall never went up (Fable's review F-01).
-fn site_env(cmd: &mut Command, data: &Path, wall: &str, test_site: Option<String>) {
+fn site_env(cmd: &mut Command, data: &Path, wall: &str, test_site: Option<String>, db: (Option<&str>, Option<&str>)) {
     #[cfg(unix)]
     {
         cmd.env_clear().env("PATH", "/usr/local/bin:/usr/bin:/bin").env("LANG", "C.UTF-8").env("HOME", data);
     }
     cmd.env("PHS_DATA", data).env("PHS_WALL", wall);
+    // the site's database (phs-db): only the site's own process sees it (/proc/PID/environ is
+    // its user's and root's), never its pages' visitors
+    if let Some(a) = db.0 {
+        cmd.env("PHS_DB", a);
+    }
+    if let Some(k) = db.1 {
+        cmd.env("PHS_DB_KEY", k);
+    }
     if let Some(k) = test_site {
         cmd.env("PHS_TEST_SITE", k);
     }
@@ -497,7 +580,7 @@ impl Site {
             cmd.arg("--max-upload").arg(n.max(0).to_string());
         }
         cmd.current_dir(&c.data).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        site_env(&mut cmd, &c.data, c.wall.as_deref().unwrap_or("1"), std::env::var("PHS_TEST_SITE").ok());
+        site_env(&mut cmd, &c.data, c.wall.as_deref().unwrap_or("1"), std::env::var("PHS_TEST_SITE").ok(), (c.db.as_deref(), c.db_key.as_deref()));
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
@@ -931,12 +1014,71 @@ mod tests {
     #[test]
     fn a_site_is_given_its_wall_after_the_environment_is_cleared() {
         let mut cmd = std::process::Command::new("site");
-        super::site_env(&mut cmd, std::path::Path::new("/var/lib/phs/data/a"), "strict", None);
+        super::site_env(&mut cmd, std::path::Path::new("/var/lib/phs/data/a"), "strict", None, (Some("mysql://shop:pw@127.0.0.1/shop"), None));
         let env: Vec<(String, Option<String>)> =
             cmd.get_envs().map(|(k, v)| (k.to_string_lossy().into_owned(), v.map(|v| v.to_string_lossy().into_owned()))).collect();
         assert!(env.contains(&("PHS_WALL".into(), Some("strict".into()))), "{env:?}");
         assert!(env.contains(&("PHS_DATA".into(), Some("/var/lib/phs/data/a".into()))), "{env:?}");
         assert!(!env.iter().any(|(k, _)| k == "PHS_TEST_SITE"));
+        assert!(env.contains(&("PHS_DB".into(), Some("mysql://shop:pw@127.0.0.1/shop".into()))), "{env:?}");
+        assert!(!env.iter().any(|(k, _)| k == "PHS_DB_KEY"));
+    }
+
+    /// The database of a site's settings: given to the site; a password in a file others may
+    /// read, or a file the wall keeps the site from, stops it before it starts.
+    #[test]
+    fn a_site_s_database_settings() {
+        let d = std::env::temp_dir().join(format!("phs-conf-db-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        let f = d.join("shop.toml");
+        let mode = |m: u32| {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&f, fs::Permissions::from_mode(m)).unwrap();
+            }
+            let _ = m;
+        };
+        fs::write(&f, "listen = \"x\"\ndb = \"mysql://shop:pa%40ss@127.0.0.1/shop\"\n").unwrap();
+        mode(0o600);
+        let c = site_conf(&f, Path::new("/var/lib/phs")).unwrap();
+        assert_eq!(c.db.as_deref(), Some("mysql://shop:pa%40ss@127.0.0.1/shop"));
+        #[cfg(unix)]
+        {
+            mode(0o644);
+            assert!(site_conf(&f, Path::new("/var/lib/phs")).unwrap_err().contains("chmod 600"));
+        }
+        // no secret: any mode
+        fs::write(&f, "listen = \"x\"\ndb = \"mysql://shop@127.0.0.1/shop\"\n").unwrap();
+        mode(0o644);
+        assert!(site_conf(&f, Path::new("/var/lib/phs")).is_ok());
+        // files the site opens itself: in its data folder, or refused while the wall stands
+        fs::write(&f, "listen = \"x\"\ndb = \"phai-sql:/var/lib/phs/data/shop/shop.phdb\"\n").unwrap();
+        assert!(site_conf(&f, Path::new("/var/lib/phs")).is_ok());
+        fs::write(&f, "listen = \"x\"\ndb = \"phai-sql:/srv/shop.phdb\"\n").unwrap();
+        assert!(site_conf(&f, Path::new("/var/lib/phs")).unwrap_err().contains("/srv/shop.phdb"));
+        fs::write(&f, "listen = \"x\"\nwall = \"0\"\ndb = \"phai-sql:/srv/shop.phdb\"\n").unwrap();
+        assert!(site_conf(&f, Path::new("/var/lib/phs")).is_ok(), "no wall, no limit");
+        fs::write(&f, "listen = \"x\"\ndb = \"phai-sql:shop.phdb\"\n").unwrap();
+        assert!(site_conf(&f, Path::new("/var/lib/phs")).is_ok(), "beneath the data folder, where the site starts");
+        for out in ["phai-sql:../other/shop.phdb", "phai-sql:/var/lib/phs/data/shop/../other/x.phdb", "phai-sql:/var/lib/phs/data/shopping/x.phdb"] {
+            fs::write(&f, format!("listen = \"x\"\ndb = \"{out}\"\n")).unwrap();
+            assert!(site_conf(&f, Path::new("/var/lib/phs")).is_err(), "{out}");
+        }
+        fs::write(&f, "listen = \"x\"\ndb = \"mysql://shop@10.0.0.5/shop?ssh=deploy@db:22&ssh_key_file=/root/.ssh/id_ed25519\"\n").unwrap();
+        assert!(site_conf(&f, Path::new("/var/lib/phs")).unwrap_err().contains("SSH key file"));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn what_a_database_address_holds() {
+        assert!(holds_secret("mysql://u:p@h/x") && holds_secret("postgres://u:p%40@[::1]:5432/x"));
+        assert!(!holds_secret("mysql://u@h/x") && !holds_secret("mysql://u@h:3307/x") && !holds_secret("phai-sql:data/x.phdb"));
+        assert!(holds_secret("phai-sql:/d/x.phdb?key=abc") && holds_secret("mysql://u@h/x?ssh=a@b&ssh_password=p"));
+        assert_eq!(files_of("phai-sql:/d/x.phdb"), [("the database file", "/d/x.phdb".to_string())]);
+        assert_eq!(files_of("/d/x.phdb"), [("the database file", "/d/x.phdb".to_string())]);
+        assert_eq!(files_of("mysql://u@h/x?ssh=a@b&ssh_key_file=/k"), [("the SSH key file", "/k".to_string())]);
+        assert!(files_of("mysql://u@h/x").is_empty());
     }
 
     use super::*;

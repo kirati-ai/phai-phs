@@ -2,7 +2,9 @@
 //! Phai Studio calls the same.
 //!
 //! - `phs new DIR [NAME]`  a new site: pages/index.phs, a layout, public/, src/
-//! - `phs build [DIR] [--release]`  pages checked and written as Rust, then cargo build
+//! - `phs build [DIR] [--release] [--no-window]`  pages checked and written as Rust, then cargo build
+//!   (`--no-window`, Windows: a program with no console window, for Apache or a task to start;
+//!   it goes to `target/no-window/`)
 //! - `phs check [DIR]`  pages checked; the files phs writes must be up to date
 //! - `phs dev [DIR] [--listen ADDR]`  build, run, and build again when a file changes; the page in
 //!   the browser reloads itself
@@ -25,7 +27,9 @@ use phs_compile::Pos;
 
 const USAGE: &str = "ภาษาไผ่ · PHS (Phai Hypertext Server)
   phs new DIR [NAME]              สร้างเว็บใหม่ / a new site
-  phs build [DIR] [--release]     ตรวจหน้าและ build / check the pages and build
+  phs build [DIR] [--release] [--no-window]
+                                  ตรวจหน้าและ build / check the pages and build
+                                  (--no-window: Windows ไม่มีหน้าต่างดำ ไว้ให้ Apache เปิด / no console window)
   phs check [DIR]                 ตรวจหน้าอย่างเดียว / only check the pages
   phs audit [DIR]                 ตรวจความปลอดภัยของโค้ดเว็บ / check the site's code for what is unsafe
   phs dev [DIR] [--listen ADDR]   รัน แก้แล้วเห็นผล / run, rebuilt on every change
@@ -74,11 +78,14 @@ fn main() -> ExitCode {
         PathBuf::from(".")
     };
     let result = match cmd.as_str() {
-        "new" => match rest.first() {
-            Some(d) => new_site(Path::new(d), rest.get(1).map(String::as_str)),
-            None => Err("phs new DIR [NAME]".into()),
-        },
-        "build" => build(&dir(&[]), flag("--release")).map(|_| ()),
+        "new" => {
+            let words: Vec<&String> = rest.iter().filter(|a| !a.starts_with("--")).collect();
+            match words.first() {
+                Some(d) => new_site(Path::new(d.as_str()), words.get(1).map(|s| s.as_str()), !flag("--no-db")),
+                None => Err("phs new DIR [NAME] [--no-db]".into()),
+            }
+        }
+        "build" => build(&dir(&[]), flag("--release"), flag("--no-window")).map(|_| ()),
         "check" => check(&dir(&[])),
         "audit" => audit_cmd(&dir(&[])),
         "dev" => dev(&dir(&["--listen"]), &value("--listen").unwrap_or_else(|| "127.0.0.1:8080".into())),
@@ -185,10 +192,30 @@ fn generate(root: &Path, release: bool) -> Result<Built, String> {
 
 /// `cargo build`, its errors shown at the `.phs` line they came from.
 fn cargo_build(root: &Path, built: &Built, release: bool) -> Result<(), String> {
+    cargo_build_as(root, built, release, false)
+}
+
+/// The link arguments that make a Windows program with no console window (MSVC's linker): Windows
+/// opens a black window for a console program that another starts, as Apache starts a piped log,
+/// and closing that window stops the site (found 2026-12-13 with Apache on Windows).
+const NO_WINDOW_FLAGS: &str = "-C link-arg=/SUBSYSTEM:WINDOWS -C link-arg=/ENTRY:mainCRTStartup";
+
+fn cargo_build_as(root: &Path, built: &Built, release: bool, no_window: bool) -> Result<(), String> {
     let mut cmd = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
     cmd.arg("build").arg("--offline").arg("--color=never").current_dir(root).stdout(Stdio::null()).stderr(Stdio::piped());
     if release {
         cmd.arg("--release");
+    }
+    if no_window {
+        if !cfg!(all(windows, target_env = "msvc")) {
+            return Err("phs: --no-window ใช้ได้บน Windows (MSVC) เท่านั้น / --no-window is for Windows (MSVC) only".into());
+        }
+        // its own folder: the flags change every crate, and the usual build stays as it is
+        let flags = match std::env::var("RUSTFLAGS") {
+            Ok(f) if !f.trim().is_empty() => format!("{f} {NO_WINDOW_FLAGS}"),
+            _ => NO_WINDOW_FLAGS.to_string(),
+        };
+        cmd.env("RUSTFLAGS", flags).env("CARGO_TARGET_DIR", root.join("target").join("no-window"));
     }
     let out = cmd.output().map_err(|e| format!("phs: เรียก cargo ไม่ได้ / cannot run cargo: {e}"))?;
     let text = String::from_utf8_lossy(&out.stderr);
@@ -220,11 +247,15 @@ pub fn map_errors(text: &str, built: &Built) -> String {
     out
 }
 
-fn build(root: &Path, release: bool) -> Result<Built, String> {
+fn build(root: &Path, release: bool, no_window: bool) -> Result<Built, String> {
     let t = Instant::now();
     let built = generate(root, release)?;
-    cargo_build(root, &built, release)?;
+    cargo_build_as(root, &built, release, no_window)?;
     eprintln!("phs: build เสร็จใน {:.2} วินาที / built in {:.2} s", t.elapsed().as_secs_f64(), t.elapsed().as_secs_f64());
+    if no_window {
+        let at = root.join("target").join("no-window").join(if release { "release" } else { "debug" });
+        eprintln!("phs: โปรแกรมไม่มีหน้าต่างอยู่ที่ / the program with no window is in {}", at.display());
+    }
     Ok(built)
 }
 
@@ -729,7 +760,26 @@ fn phs_crate() -> String {
     s.strip_prefix("//?/").unwrap_or(&s).to_string()
 }
 
-fn new_site(dir: &Path, name: Option<&str>) -> Result<(), String> {
+/// phs-db beside phs, when Phai Studio's phai-data is beside phai-phs too (phs-db needs it):
+/// a new site's database. None: a site without one.
+fn phs_db_crate() -> Option<String> {
+    let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/phs-db");
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../phai-studio/crates/phai-data/Cargo.toml");
+    if !here.join("Cargo.toml").is_file() || !data.is_file() {
+        return None;
+    }
+    let p = here.canonicalize().unwrap_or(here);
+    let s = p.to_string_lossy().replace('\\', "/");
+    Some(s.strip_prefix("//?/").unwrap_or(&s).to_string())
+}
+
+/// A new site in `dir`: with a database (phs-db: Phai SQL's file `site.phdb` in its data
+/// folder unless `PHS_DB` names another) when `db` and phs-db is there to use.
+fn new_site(dir: &Path, name: Option<&str>, db: bool) -> Result<(), String> {
+    let db_crate = if db { phs_db_crate() } else { None };
+    if db && db_crate.is_none() {
+        eprintln!("phs: ไม่พบ phs-db (ต้องมี phai-studio อยู่ข้าง phai-phs) จึงสร้างเว็บที่ไม่มีฐานข้อมูล / phs-db not found (it needs phai-studio beside phai-phs): the site has no database");
+    }
     if dir.join("Cargo.toml").exists() || dir.join("pages").exists() {
         return Err(format!("phs: {} มีเว็บอยู่แล้ว / already holds a site", dir.display()));
     }
@@ -743,17 +793,28 @@ fn new_site(dir: &Path, name: Option<&str>) -> Result<(), String> {
         (
             "Cargo.toml",
             format!(
-                "# A site of ภาษาไผ่ · PHS (docs/phs.md). `phs dev` runs it; `phs build --release` builds it to put on a server.\n[package]\nname = \"{pkg}\"\nversion = \"0.1.0\"\nedition = \"2021\"\npublish = false\n\n[package.metadata.phs]\ntitle = {}\n\n[dependencies]\nphs = {{ path = \"{}\" }}\n\n# a site is a workspace of its own\n[workspace]\n\n# phs dev builds again on every change: no debug info to link makes it faster (docs/blueprint.md 7)\n[profile.dev]\ndebug = 0\n\n# passwords take 100,000 rounds of SHA-512 by design: fast even in debug builds\n[profile.dev.package.phai-crypto]\nopt-level = 3\n",
+                "# A site of ภาษาไผ่ · PHS (docs/phs.md). `phs dev` runs it; `phs build --release` builds it to put on a server.\n[package]\nname = \"{pkg}\"\nversion = \"0.1.0\"\nedition = \"2021\"\npublish = false\n\n[package.metadata.phs]\ntitle = {}\n\n[dependencies]\nphs = {{ path = \"{}\" }}\n{}\n# a site is a workspace of its own\n[workspace]\n\n# phs dev builds again on every change: no debug info to link makes it faster (docs/blueprint.md 7)\n[profile.dev]\ndebug = 0\n\n# passwords take 100,000 rounds of SHA-512 by design: fast even in debug builds\n[profile.dev.package.phai-crypto]\nopt-level = 3\n",
                 phs_compile::gen::literal(title),
-                phs_crate()
+                phs_crate(),
+                db_crate.as_ref().map(|p| format!("# the site's database: Phai SQL's file data/site.phdb, or PHS_DB=mysql://... (phs-db)\nphs-db = {{ path = \"{p}\" }}\n")).unwrap_or_default()
             ),
         ),
         (
             &phj,
-            format!("# Phai Studio project: a website of ภาษาไผ่ · PHS (docs/phaiproject.md in phai-studio).\nname = {}\nabout = \"เว็บไซต์ไผ่\"\ncargo = \"Cargo.toml\"\nopen = \"pages/index.phs\"\n", phs_compile::gen::literal(title)),
+            format!("# Phai Studio project: a website of ภาษาไผ่ · PHS (docs/phaiproject.md in phai-studio).\nlanguage = \"phs\"\nname = {}\nabout = \"เว็บไซต์ไผ่\"\ncargo = \"Cargo.toml\"\nopen = \"pages/index.phs\"\n", phs_compile::gen::literal(title)),
         ),
         ("src/main.rs", "// A site of ภาษาไผ่ · PHS: its pages are in pages/, phs writes src/phs_site.rs from them.\n#![forbid(unsafe_code)]\nmod phs_site;\n\nfn main() {\n    phs::run(phs_site::SITE);\n}\n".into()),
-        ("src/site.rs", "//! What every page of this site sees: functions written here can be called from any .phs.\n\nuse phs::prelude::*;\n\n/// The site's name, in the layout's <title>.\npub fn site_name() -> &'static str {\n    t(\"เว็บไซต์ไผ่\")\n}\n".into()),
+        (
+            "src/site.rs",
+            format!(
+                "//! What every page of this site sees: functions written here can be called from any .phs.\n\nuse phs::prelude::*;\n\n/// The site's name, in the layout's <title>.\npub fn site_name() -> &'static str {{\n    t(\"เว็บไซต์ไผ่\")\n}}\n{}",
+                if db_crate.is_some() {
+                    "\n/// The site's database, `db` in every page: one connection for each of the server's threads.\n/// `db.rows(\"SELECT ... WHERE id = ?\", &[&id])?`, `db.execute(...)`, `db.transaction(|| ...)`.\npub type Db = phs_db::Db;\n\n/// Phai SQL's file `site.phdb` in the data folder (made when missing), or what `PHS_DB` names.\npub fn open_db() -> Result<Db> {\n    phs_db::open()\n}\n"
+                } else {
+                    ""
+                }
+            ),
+        ),
         (
             "layouts/main.phs",
             "<!DOCTYPE html>\n<html lang=\"th\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title><?= title ?> · <?= site_name() ?></title>\n<link rel=\"stylesheet\" href=\"/site.css\">\n</head>\n<body>\n<main>\n<?slot ?>\n</main>\n</body>\n</html>\n".into(),
@@ -777,6 +838,38 @@ fn new_site(dir: &Path, name: Option<&str>) -> Result<(), String> {
     std::fs::create_dir_all(dir.join("parts")).map_err(|e| e.to_string())?;
     eprintln!("phs: สร้าง {} แล้ว: cd {} แล้ว phs dev / created; run phs dev in it", dir.display(), dir.display());
     Ok(())
+}
+
+#[cfg(test)]
+mod new_site_tests {
+    use super::*;
+
+    /// A new site says its language for Phai Studio, and has its database unless asked not to
+    /// (when phs-db can be found: phai-studio beside phai-phs).
+    #[test]
+    fn a_new_site_with_its_database_and_without() {
+        let root = std::env::temp_dir().join(format!("phs-new-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let with = root.join("shop");
+        new_site(&with, Some("ร้าน"), true).unwrap();
+        let phj = std::fs::read_to_string(with.join("shop.phj")).unwrap();
+        assert!(phj.lines().nth(1) == Some("language = \"phs\""), "{phj}");
+        let cargo = std::fs::read_to_string(with.join("Cargo.toml")).unwrap();
+        let site = std::fs::read_to_string(with.join("src/site.rs")).unwrap();
+        if phs_db_crate().is_some() {
+            assert!(cargo.contains("phs-db = { path = ") && site.contains("pub type Db = phs_db::Db;") && site.contains("pub fn open_db()"), "{cargo}\n{site}");
+            // the database a page sees, as phs-compile reads site.rs
+            assert!(phs_compile::site::rs_info(&site).unwrap().has_type("Db"));
+        } else {
+            assert!(!cargo.contains("phs-db") && !site.contains("Db"));
+        }
+        let without = root.join("plain");
+        new_site(&without, None, false).unwrap();
+        assert!(!std::fs::read_to_string(without.join("Cargo.toml")).unwrap().contains("phs-db"));
+        assert!(!std::fs::read_to_string(without.join("src/site.rs")).unwrap().contains("Db"));
+        assert!(new_site(&with, None, true).is_err(), "a site is never written over");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
 
 #[cfg(test)]

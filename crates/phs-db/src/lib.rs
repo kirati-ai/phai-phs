@@ -39,6 +39,8 @@ mod ssh;
 /// The site's database, for one thread: `db` in every page.
 pub struct Db {
     s: RefCell<Session>,
+    /// The connection's settings, read while rows are being handed over ([`Db::each`]).
+    conn: Connection,
 }
 
 /// Where the database is, from `PHS_DB`, else the site's own Phai SQL file.
@@ -78,7 +80,7 @@ pub fn open_at(address: &str) -> Result<Db> {
     } else {
         c.session()?
     };
-    Ok(Db { s: RefCell::new(s) })
+    Ok(Db { conn: s.connection().clone(), s: RefCell::new(s) })
 }
 
 /// A value put in a `?`.
@@ -217,18 +219,49 @@ impl Row {
 impl std::fmt::Debug for Db {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         // the address without its password
-        write!(f, "Db({})", self.s.borrow().connection().url_without_password())
+        write!(f, "Db({})", self.conn.url_without_password())
     }
 }
 
 impl Db {
+    /// The session, or why not: `db` used again inside [`Db::each`]'s function, while its rows
+    /// are still coming on the same connection.
+    fn session(&self) -> Result<std::cell::RefMut<'_, Session>> {
+        self.s.try_borrow_mut().map_err(|_| "db ใช้ซ้ำใน each ไม่ได้: แถวยังมาไม่หมด เก็บที่ต้องใช้ไว้ก่อนแล้วค่อยใช้ db / db cannot be used inside each while its rows are still coming: keep what you need, then use db after".into())
+    }
+
+    /// Each row of one statement handed to `f` as it comes off the connection, none held here:
+    /// a page or an export over a whole table without the table in memory (MySQL, PostgreSQL
+    /// and Phai SQL files; SQL Server and Firebird hand over after the rows came whole). An
+    /// error from `f` stops it and is given back. `db` cannot be used inside `f`.
+    pub fn each(&self, sql: &str, params: &[&dyn Param], mut f: impl FnMut(&Row) -> Result<()>) -> Result<()> {
+        let texts = Self::texts(params);
+        let refs: Vec<Option<&str>> = texts.iter().map(|t| t.as_deref()).collect();
+        let sql = self.sql(sql);
+        let mut columns: Option<Rc<[String]>> = None;
+        let mut failed: Option<phs::Error> = None;
+        self.session()?.each(&sql, &refs, &mut |c, values| {
+            let cols = columns.get_or_insert_with(|| c.to_vec().into()).clone();
+            match f(&Row { columns: cols, values }) {
+                Ok(()) => true,
+                Err(e) => {
+                    failed = Some(e);
+                    false
+                }
+            }
+        })?;
+        match failed {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
+    }
+
     fn texts(params: &[&dyn Param]) -> Vec<Option<String>> {
         params.iter().map(|p| p.text()).collect()
     }
 
     fn sql<'a>(&self, sql: &'a str) -> std::borrow::Cow<'a, str> {
-        let s = self.s.borrow();
-        let c = s.connection();
+        let c = &self.conn;
         if c.mark(1) == "?" {
             std::borrow::Cow::Borrowed(sql)
         } else {
@@ -246,7 +279,7 @@ impl Db {
         let texts = Self::texts(params);
         let refs: Vec<Option<&str>> = texts.iter().map(|t| t.as_deref()).collect();
         let sql = self.sql(sql);
-        let (r, _) = self.s.borrow_mut().rows_max(&sql, &refs, max)?;
+        let (r, _) = self.session()?.rows_max(&sql, &refs, max)?;
         let columns: Rc<[String]> = r.columns.into();
         Ok(r.rows.into_iter().map(|values| Row { columns: columns.clone(), values }).collect())
     }
@@ -269,25 +302,27 @@ impl Db {
         let texts = Self::texts(params);
         let refs: Vec<Option<&str>> = texts.iter().map(|t| t.as_deref()).collect();
         let sql = self.sql(sql);
-        Ok(self.s.borrow_mut().execute(&sql, &refs)?)
+        Ok(self.session()?.execute(&sql, &refs)?)
     }
 
     /// The id the last INSERT on this connection gave its row (PostgreSQL: `RETURNING id`).
     pub fn last_insert_id(&self) -> Result<i64> {
-        Ok(self.s.borrow_mut().last_insert_id()?)
+        Ok(self.session()?.last_insert_id()?)
     }
 
     /// `work` kept whole when it returns `Ok`, undone whole when it fails or a page panics in it
     /// (phs lets the connection go after a panic, and that undoes it). Not inside another.
     pub fn transaction<T>(&self, work: impl FnOnce() -> Result<T>) -> Result<T> {
-        self.s.borrow_mut().begin()?;
+        self.session()?.begin()?;
         match work() {
             Ok(v) => {
-                self.s.borrow_mut().commit()?;
+                self.session()?.commit()?;
                 Ok(v)
             }
             Err(e) => {
-                let _ = self.s.borrow_mut().rollback();
+                if let Ok(mut s) = self.session() {
+                    let _ = s.rollback();
+                }
                 Err(e)
             }
         }
@@ -295,7 +330,7 @@ impl Db {
 
     /// Which database it is: `Phai SQL file`, `MySQL`, `PostgreSQL`...
     pub fn kind(&self) -> &'static str {
-        match self.s.borrow().connection().kind {
+        match self.conn.kind {
             Kind::Sqlite => "Phai SQL file",
             k => k.name(),
         }
@@ -401,6 +436,24 @@ mod tests {
         db.transaction(|| db.execute("UPDATE product SET stock = stock - 1 WHERE id = ?", &[&1]).map(|_| ())).unwrap();
         assert_eq!(db.value::<i64>("SELECT stock FROM product WHERE id = 1", &[]).unwrap(), Some(11));
         assert!(db.transaction(|| db.transaction(|| Ok(()))).is_err(), "not one inside another");
+        // rows one at a time; an error from the page's function stops it and comes back; db
+        // used again inside is an error, never a panic
+        let mut names = Vec::new();
+        db.each("SELECT name FROM product ORDER BY id", &[], |r| {
+            names.push(r.get::<String>("name")?);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(names, ["ตะกร้าไผ่", "หมวกงอบ"]);
+        let mut n = 0;
+        let e = db.each("SELECT id FROM product", &[], |_| {
+            n += 1;
+            Err("enough".into())
+        });
+        assert_eq!((e.unwrap_err().to_string(), n), ("enough".to_string(), 1));
+        let e = db.each("SELECT id FROM product", &[], |_| db.execute("DELETE FROM product", &[]).map(|_| ()));
+        assert!(e.unwrap_err().to_string().contains("each"));
+        assert_eq!(db.value::<i64>("SELECT count(*) FROM product", &[]).unwrap(), Some(2), "nothing was deleted");
         // the session goes on after a mistake
         assert!(db.rows("SELEC nonsense", &[]).is_err());
         assert_eq!(db.value::<i64>("SELECT count(*) FROM product", &[]).unwrap(), Some(2));

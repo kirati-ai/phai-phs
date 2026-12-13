@@ -174,6 +174,8 @@ phs: refused and 4812 more not written (over 20 a second)\n";
             max_per_ip: None,
             rate_per_ip: None,
             max_upload: None,
+            db: None,
+            db_key: None,
         };
         let text = firewall_lines(&[site("shop", "0.0.0.0:8080", false), site("intra", "192.168.1.5:8081", false), site("behind", "127.0.0.1:9001", false), site("fcgi", "0.0.0.0:9002", true)]);
         let ports = phai_fw::conf::parse(&text).unwrap();
