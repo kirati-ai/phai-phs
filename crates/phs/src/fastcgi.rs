@@ -338,11 +338,18 @@ pub struct FcgiWire<'a, W: Write> {
     head_only: bool,
     started: bool,
     buf: Vec<u8>,
+    began: Option<std::time::Instant>,
 }
 
 impl<'a, W: Write> FcgiWire<'a, W> {
     pub fn new(w: &'a mut W, id: u16, head_only: bool) -> Self {
-        FcgiWire { w, id, head_only, started: false, buf: Vec::new() }
+        FcgiWire { w, id, head_only, started: false, buf: Vec::new(), began: None }
+    }
+
+    /// The answer's head says how long it took from `began` (`Server-Timing`).
+    pub fn timed(mut self, began: std::time::Instant) -> Self {
+        self.began = Some(began);
+        self
     }
 }
 
@@ -355,6 +362,9 @@ impl<W: Write> crate::out::Wire for FcgiWire<'_, W> {
         }
         if let Some(n) = len {
             h.push_str(&format!("Content-Length: {n}\r\n"));
+        }
+        if let Some(t) = self.began {
+            h.push_str(&format!("Server-Timing: {}\r\n", crate::out::server_timing(t.elapsed())));
         }
         h.push_str("\r\n");
         self.buf.extend_from_slice(h.as_bytes());

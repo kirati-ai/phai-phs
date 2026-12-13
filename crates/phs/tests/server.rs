@@ -307,6 +307,7 @@ fn fastcgi_behind_a_web_server() {
     let (status, fields, body) = read_response(&mut r, 1).unwrap();
     assert_eq!(status, 200);
     assert!(fields.iter().any(|(n, v)| n == "Content-Type" && v.starts_with("text/html")));
+    assert!(fields.iter().any(|(n, v)| n == "Server-Timing" && timing_ok(v)), "{fields:?}");
     assert_eq!(String::from_utf8(body).unwrap(), "<p>ไผ่ &amp; &lt;b&gt;</p>");
 
     w.write_all(&request_bytes(2, true, &params("GET", "/big"), b"")).unwrap();
@@ -1398,6 +1399,12 @@ fn files_not_sent_again_when_unchanged() {
     let field = |got: &str, name: &str| got.lines().find_map(|l| l.split_once(": ").filter(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.to_string()));
     let first = raw(b"GET /site.css HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n");
     assert!(first.starts_with("HTTP/1.1 200") && first.ends_with("body{color:red}"), "{first}");
+    // every answer says how long it took: a file, a page, a page not found
+    assert!(field(&first, "server-timing").is_some_and(|v| timing_ok(&v)), "{first}");
+    for path in ["/", "/nosuch"] {
+        let got = raw(format!("GET {path} HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n").as_bytes());
+        assert!(field(&got, "server-timing").is_some_and(|v| timing_ok(&v)), "{got}");
+    }
     let tag = field(&first, "etag").expect("an ETag");
     assert_eq!(field(&first, "cache-control").as_deref(), Some("no-cache"));
     // the browser has it: 304, no body; then a second request on the same connection
@@ -1415,4 +1422,9 @@ fn files_not_sent_again_when_unchanged() {
     assert!(raw(format!("HEAD /site.css HTTP/1.1\r\nHost: a\r\nIf-None-Match: *\r\nConnection: close\r\n\r\n").as_bytes()).starts_with("HTTP/1.1 304"));
     s.stop();
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// `phs;dur=` then milliseconds with exactly three decimals (W3C Server Timing).
+fn timing_ok(v: &str) -> bool {
+    v.strip_prefix("phs;dur=").and_then(|d| d.split_once('.')).is_some_and(|(ms, frac)| !ms.is_empty() && ms.bytes().all(|b| b.is_ascii_digit()) && frac.len() == 3 && frac.bytes().all(|b| b.is_ascii_digit()))
 }

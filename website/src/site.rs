@@ -7,6 +7,53 @@ use phs::prelude::*;
 mod manual;
 pub use manual::*;
 
+/// หนึ่งรอบที่วัด (docs/bench.md): หน้าเดียวกัน เครื่องเดียวกัน คำสั่งเดียวกัน ทีละรุ่นของเราเอง
+pub struct Round {
+    pub th: &'static str,
+    pub en: &'static str,
+    /// หน้าต่อวินาที (ค่ากลางของ 3 รอบ ปัดเป็นร้อย) และครึ่งหนึ่งตอบภายใน (ms)
+    pub per_sec: u32,
+    pub p50: &'static str,
+}
+
+impl Round {
+    pub fn name(&self, lang: &str) -> &'static str {
+        if lang == "en" { self.en } else { self.th }
+    }
+}
+
+/// หน้า /products 100 แถว (bench/phs-mem) และหน้าที่อ่านฐานข้อมูลไผ่ทุกคำขอ (website/examples/shop-db),
+/// Linux 4 core (Intel Xeon Skylake, 8 GB), 2026-12-13, `phs bench URL --conns 8 --seconds 4 --keep`
+pub const SPEED_ROWS: [Round; 3] = [
+    Round { th: "ก่อนเร่ง", en: "Before", per_sec: 1_500, p50: "5.1" },
+    Round { th: "allocator ของไผ่", en: "Phai's allocator", per_sec: 11_600, p50: "0.61" },
+    Round { th: "ตัดการคัดลอก", en: "Fewer copies", per_sec: 16_900, p50: "0.42" },
+];
+pub const SPEED_DB: [Round; 3] = [
+    Round { th: "ก่อนเร่ง", en: "Before", per_sec: 5_700, p50: "1.3" },
+    Round { th: "allocator ของไผ่", en: "Phai's allocator", per_sec: 32_300, p50: "0.23" },
+    Round { th: "ตัดการคัดลอก", en: "Fewer copies", per_sec: 37_400, p50: "0.19" },
+];
+
+/// ความยาวแท่งของรอบหนึ่ง เทียบกับรอบที่เร็วที่สุดของชุดเดียวกัน (0 ถึง 100)
+pub fn bar(r: &Round, all: &[Round]) -> u32 {
+    let most = all.iter().map(|r| r.per_sec).max().unwrap_or(1).max(1);
+    (r.per_sec as u64 * 100 / most as u64).max(1) as u32
+}
+
+/// `16,800`
+pub fn grouped(n: u32) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
 pub fn site_name() -> &'static str {
     "ภาษาไผ่ · PHS"
 }
@@ -148,6 +195,19 @@ pub fn kin_name_in(k: &Kin, lang: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn speed_bars() {
+        assert_eq!(grouped(16_900), "16,900");
+        assert_eq!(grouped(999), "999");
+        assert_eq!(grouped(1_000_000), "1,000,000");
+        for all in [&SPEED_ROWS[..], &SPEED_DB[..]] {
+            assert_eq!(bar(&all[2], all), 100);
+            assert!(all.iter().all(|r| (1..=100).contains(&bar(r, all))));
+        }
+        let none = [Round { th: "", en: "", per_sec: 0, p50: "" }];
+        assert_eq!(bar(&none[0], &none), 1);
+    }
 
     #[test]
     fn the_changelog_reads_whole() {

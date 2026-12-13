@@ -6,7 +6,7 @@ pub mod site;
 pub type Db = ();
 
 /// Which build of the site this is (phs build writes it from what the site is made of).
-pub const BUILD: phs::Build = phs::Build { id: "5d9fc840ddb0", at: 1797164369 };
+pub const BUILD: phs::Build = phs::Build { id: "91af86ea2b78", at: 1797164893 };
 
 /// What every page and `.rs` of this site sees.
 pub mod prelude {
@@ -88,6 +88,8 @@ pub mod page_25_tutorial;
 pub mod page_25_tutorial_page;
 #[path = "../pages/manual/windows_page.rs"]
 pub mod page_26_windows_page;
+#[path = "../pages/speed_page.rs"]
+pub mod page_27_speed_page;
 
 pub static ROUTES: &[phs::Route] = &[
     phs::Route { segs: &[], file: "pages/index.phs", open: false },
@@ -116,6 +118,7 @@ pub static ROUTES: &[phs::Route] = &[
     phs::Route { segs: &[phs::Seg::Lit("manual"), phs::Seg::Lit("start")], file: "pages/manual/start.phs", open: false },
     phs::Route { segs: &[phs::Seg::Lit("manual"), phs::Seg::Lit("tutorial")], file: "pages/manual/tutorial.phs", open: false },
     phs::Route { segs: &[phs::Seg::Lit("manual"), phs::Seg::Lit("windows")], file: "pages/manual/windows.phs", open: false },
+    phs::Route { segs: &[phs::Seg::Lit("speed")], file: "pages/speed.phs", open: false },
 ];
 
 fn open_db() -> phs::Result<Db> {
@@ -150,6 +153,7 @@ fn call(i: usize, req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs
         23 => page_24(req, db, ans),
         24 => page_25(req, db, ans),
         25 => page_26(req, db, ans),
+        26 => page_27(req, db, ans),
         _ => Err(phs::not_found()),
     }
 }
@@ -312,6 +316,12 @@ ans.page(200, |out| page_25_tutorial_page::render(&page, req, out)) }
 fn page_26(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
     match req.method() {
         "GET" | "HEAD" => { ans.page(200, |out| page_26_windows_page::render(req, out)) }
+        _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
+    }
+}
+fn page_27(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
+    match req.method() {
+        "GET" | "HEAD" => { ans.page(200, |out| page_27_speed_page::render(req, out)) }
         _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
     }
 }

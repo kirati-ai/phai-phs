@@ -736,3 +736,15 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
   `perf record -F 1999 --call-graph fp -p PID`, `perf report ... | c++filt` (c++filt ของ Ubuntu อ่านชื่อ Rust v0 ได้)
   ระวัง `pgrep -f`/`pkill -f` ทาง ssh: เจอคำสั่ง ssh ของตัวเองแล้วฆ่าทิ้ง (ใช้ `pgrep -x` ชื่อไม่เกิน 15 ตัว)
 
+## 2026-12-13 (ต่อ): โชว์ความเร็วบนเว็บ (phai-phs's session)
+
+เจ้านาย: "ฉันอยากเอาความเร็วไปโชว์บนเว็บ" แล้ว "Build it" (ข้อเสนอ: เวลาท้ายทุกหน้า, หน้า /speed, ปุ่มวัดจากเครื่องคนดู)
+- phs: `out::server_timing`, `HttpWire.began` (ตั้งตอนสร้าง wire ของคำตอบ หลังอ่านเนื้อคำขอ), `FcgiWire::timed`; docs/phs.md 11
+  เทส: `how_long_an_answer_took`, ไฟล์/หน้า/404 มี header (files_not_sent_again_when_unchanged), FastCGI (fastcgi_behind_a_web_server)
+- เว็บ: `pages/speed.phs`, `public/speed.js` (โหลดใน layout ทั้งสอง, defer), ท้ายหน้า `#took` ซ่อนไว้จนกว่า script อ่านเวลาได้,
+  ตัวเลขใน `src/site.rs` `SPEED_ROWS`/`SPEED_DB` (ค่ากลาง 3 รอบจาก docs/bench.md ปัดเป็นร้อย), แท่งเป็น SVG `<rect width>`
+  เพราะ `<?= ?>` ใน `style=` ไม่ผ่าน build; ปุ่มวัดขอ `/` 20 ครั้งทีละคำขอ แล้วพัก 5 วินาที (ไม่ใช่ทางยิงเซิร์ฟเวอร์)
+- ตรวจบนเครื่องนี้ (`phs deploy --to local`, รุ่นเว็บ 45d27c8dd48a+): 1280 และ 375 px ทั้งสองภาษา ไม่มีเลื่อนข้าง ปุ่มบรรทัดเดียว
+  ปุ่มวัดได้ phs 0.12 ms ไปกลับ 0.60 ms; หน้าคู่มือก็แสดงเวลา
+- ยังไม่ขึ้นเว็บจริง (รอคำเจ้านาย)
+

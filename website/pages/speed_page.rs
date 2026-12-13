@@ -1,0 +1,125 @@
+// Written by phs from pages/speed.phs and layouts/main.phs: do not edit here; change the .phs (docs/phs.md).
+#![allow(unused_variables, unused_imports, unused_parens, unreachable_code, clippy::all)]
+use crate::phs_site::prelude::*;
+
+pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
+     let title = req.tr("ความเร็ว · ภาษาไผ่ · PHS", "Speed · PHS"); 
+    out.text("<!doctype html>\n<html lang=\"")?;
+    out.value(&( req.lang() ))?;
+    out.text("\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>")?;
+    out.value(&( title ))?;
+    out.text("</title>\n<meta name=\"description\" content=\"")?;
+    out.value(&(req.tr("ภาษาไผ่ · PHS: เขียนเว็บเป็นหน้า HTML ผสมโค้ด แล้วทำงานเป็นโปรแกรม Rust เร็ว ปลอดภัยตั้งแต่ต้น ฟรี ภาษาไทยก่อน", "PHS: write the web as HTML pages with code inside, run as one Rust program. Fast, safe from the start, free, Thai first.")))?;
+    out.text("\">\n<link rel=\"stylesheet\" href=\"")?;
+    out.url(&( BUILD.asset("/site.css") ))?;
+    out.text("\">\n<link rel=\"icon\" href=\"")?;
+    out.url(&( BUILD.asset("/logo.svg") ))?;
+    out.text("\">\n<script src=\"")?;
+    out.local_url(&( BUILD.asset("/speed.js") ))?;
+    out.text("\" defer")?;
+    out.text(&req.nonce_attr())?;
+    out.text("></script>\n</head>\n<body>\n<div id=\"grid-bg\" aria-hidden=\"true\"></div>\n")?;
+    { let part: &crate::phs_site::part_3_top::Part = &( "main" ); crate::phs_site::part_3_top_part::render(part, req, out)?; }
+    out.text("\n<main>\n")?;
+    out.text("<section class=\"band\">\n  <div class=\"wrap narrow\">\n    <span class=\"label\">")?;
+    out.value(&(req.tr("ความเร็ว", "Speed")))?;
+    out.text("</span>\n    <h1 class=\"page-h\">")?;
+    out.value(&(req.tr("เร็วจริง และวัดได้เอง", "Fast, and you can measure it")))?;
+    out.text("</h1>\n")?;
+    if req.lang() == "th" {
+    out.text("    <p class=\"sub\">ทุกตัวเลขในหน้านี้วัดบนเครื่องจริง บอกเครื่อง วันที่ และคำสั่งที่ใช้ ใครก็วัดซ้ำได้ และทุกหน้าของเว็บนี้บอกเวลาของตัวเองไว้ท้ายหน้า</p>\n")?;
+    } else if req.lang() == "en" {
+    out.text("    <p class=\"sub\">Every number on this page was measured on a real machine, with the machine, the date and the command written down, so anyone can measure again. Every page of this site also shows its own time at the bottom.</p>\n")?;
+    }
+    out.text("\n    <div class=\"live\" id=\"live\"\n      data-wait=\"")?;
+    out.value(&(req.tr("กำลังวัด…", "Measuring…")))?;
+    out.text("\"\n      data-fail=\"")?;
+    out.value(&(req.tr("วัดไม่ได้ ลองใหม่อีกครั้ง", "Could not measure, try again")))?;
+    out.text("\"\n      data-server=\"")?;
+    out.value(&(req.tr("phs ใช้เวลาสร้างหน้า (ค่ากลาง)", "phs took to make the page (median)")))?;
+    out.text("\"\n      data-total=\"")?;
+    out.value(&(req.tr("ไปกลับถึงเครื่องคุณ (ค่ากลาง)", "the round trip to your machine (median)")))?;
+    out.text("\"\n      data-times=\"")?;
+    out.value(&(req.tr("ครั้ง", "requests")))?;
+    out.text("\">\n      <div class=\"live-now\">\n        <span>")?;
+    out.value(&(req.tr("หน้านี้ phs สร้างใน", "phs made this page in")))?;
+    out.text("</span>\n        <b class=\"took-n\">–</b>\n        <span>")?;
+    out.value(&(req.tr("มิลลิวินาที", "ms")))?;
+    out.text("</span>\n      </div>\n      <p>")?;
+    out.value(&(req.tr("กดปุ่ม เบราว์เซอร์ของคุณจะขอหน้าแรกของเว็บนี้ 20 ครั้ง แล้วบอกว่า phs ใช้เวลาเท่าไร และทางไปกลับใช้เวลาเท่าไร", "Press the button: your browser asks for this site's home page 20 times and shows how long phs took, and how long the round trip took.")))?;
+    out.text("</p>\n      <button type=\"button\" class=\"btn sm\" id=\"measure\">")?;
+    out.value(&(req.tr("วัดเลย", "Measure")))?;
+    out.text("</button>\n      <dl class=\"live-out\" id=\"live-out\" hidden></dl>\n    </div>\n\n    <h2>")?;
+    out.value(&(req.tr("หน้า 100 แถว", "A page of 100 rows")))?;
+    out.text("</h2>\n    <p class=\"sub\">")?;
+    out.value(&(req.tr("ตารางสินค้า 100 แถว ขนาด 19 KB ราคาเป็นบาททุกแถว ทุกคำขอสร้างหน้าใหม่ทั้งหน้า", "A table of 100 products, 19 KB, a price in baht on every row; every request makes the whole page again.")))?;
+    out.text("</p>\n    <div class=\"bars\">\n")?;
+     for r in &SPEED_ROWS { 
+    out.text("      <div class=\"bar-row\">\n        <span class=\"bar-name\">")?;
+    out.value(&( r.name(req.lang()) ))?;
+    out.text("</span>\n        <svg class=\"bar\" viewBox=\"0 0 100 10\" preserveAspectRatio=\"none\" aria-hidden=\"true\"><rect width=\"")?;
+    out.value(&( bar(r, &SPEED_ROWS) ))?;
+    out.text("\" height=\"10\" rx=\"1.5\"/></svg>\n        <span class=\"bar-n\"><b>")?;
+    out.value(&( grouped(r.per_sec) ))?;
+    out.text("</b> ")?;
+    out.value(&(req.tr("หน้า/วินาที", "pages/s")))?;
+    out.text(" · ")?;
+    out.value(&( r.p50 ))?;
+    out.text(" ms</span>\n      </div>\n")?;
+     } 
+    out.text("    </div>\n\n    <h2>")?;
+    out.value(&(req.tr("หน้าที่อ่านฐานข้อมูลทุกคำขอ", "A page that reads its database on every request")))?;
+    out.text("</h2>\n    <p class=\"sub\">")?;
+    out.value(&(req.tr("หน้าร้านอ่านสินค้าจากฐานข้อมูลไผ่ทุกครั้งที่มีคนเปิด ไม่มีแคช", "A shop page reads its products from Phai SQL every time it is opened, with no cache.")))?;
+    out.text("</p>\n    <div class=\"bars\">\n")?;
+     for r in &SPEED_DB { 
+    out.text("      <div class=\"bar-row\">\n        <span class=\"bar-name\">")?;
+    out.value(&( r.name(req.lang()) ))?;
+    out.text("</span>\n        <svg class=\"bar\" viewBox=\"0 0 100 10\" preserveAspectRatio=\"none\" aria-hidden=\"true\"><rect width=\"")?;
+    out.value(&( bar(r, &SPEED_DB) ))?;
+    out.text("\" height=\"10\" rx=\"1.5\"/></svg>\n        <span class=\"bar-n\"><b>")?;
+    out.value(&( grouped(r.per_sec) ))?;
+    out.text("</b> ")?;
+    out.value(&(req.tr("หน้า/วินาที", "pages/s")))?;
+    out.text(" · ")?;
+    out.value(&( r.p50 ))?;
+    out.text(" ms</span>\n      </div>\n")?;
+     } 
+    out.text("    </div>\n    <p class=\"note-s\">")?;
+    out.value(&(req.tr("ตัวเลขหลัง · คือเวลาที่ครึ่งหนึ่งของคำขอตอบเสร็จภายในนั้น", "The number after · is the time within which half of the requests were answered.")))?;
+    out.text("</p>\n\n    <h2>")?;
+    out.value(&(req.tr("วัดอย่างไร", "How it was measured")))?;
+    out.text("</h2>\n    <table class=\"spec\">\n      <tr><td>")?;
+    out.value(&(req.tr("เครื่อง", "Machine")))?;
+    out.text("</td><td>")?;
+    out.value(&(req.tr("เซิร์ฟเวอร์ Linux 4 core (Intel Xeon Skylake) หน่วยความจำ 8 GB", "A Linux server, 4 cores (Intel Xeon Skylake), 8 GB of memory")))?;
+    out.text("</td></tr>\n      <tr><td>")?;
+    out.value(&(req.tr("ตัววัด", "Load")))?;
+    out.text("</td><td>")?;
+    out.value(&(req.tr("รันบนเครื่องเดียวกัน แย่ง 4 core เดียวกัน (ตัวเลขจริงจึงสูงกว่านี้)", "Run on the same machine, sharing the same 4 cores (so the real numbers are higher)")))?;
+    out.text("</td></tr>\n      <tr><td>")?;
+    out.value(&(req.tr("ผู้ใช้พร้อมกัน", "At once")))?;
+    out.text("</td><td>")?;
+    out.value(&(req.tr("8 การเชื่อมต่อ ใช้การเชื่อมต่อเดิมต่อ ครั้งละ 4 วินาที 3 รอบ (ค่ากลาง)", "8 connections kept open, 4 seconds each, 3 rounds (the median)")))?;
+    out.text("</td></tr>\n      <tr><td>")?;
+    out.value(&(req.tr("วันที่", "Date")))?;
+    out.text("</td><td>")?;
+    out.value(&(req.tr("13 ธันวาคม 2569", "13 December 2026")))?;
+    out.text("</td></tr>\n    </table>\n    <p>")?;
+    out.value(&(req.tr("วัดเว็บของคุณเองด้วยคำสั่งเดียวกัน:", "Measure your own site with the same command:")))?;
+    out.text("</p>\n    <pre><code>phs bench http://127.0.0.1:8080/ --conns 8 --seconds 4 --keep</code></pre>\n\n    <h2>")?;
+    out.value(&(req.tr("ทำไมเร็ว", "Why it is fast")))?;
+    out.text("</h2>\n    <ul class=\"why\">\n      <li>")?;
+    out.value(&(req.tr("หน้า .phs ถูกแปลเป็นโปรแกรม Rust ตั้งแต่ตอน build ตอนมีคนเปิดหน้าจึงไม่มีอะไรต้องแปลอีก", "A .phs page becomes Rust when the site is built, so nothing is interpreted when someone opens it.")))?;
+    out.text("</li>\n      <li>")?;
+    out.value(&(req.tr("ตัวจองหน่วยความจำของไผ่เอง แบ่งเป็นหลายส่วน หลาย thread ทำงานพร้อมกันโดยไม่ต้องต่อคิว", "Phai's own memory allocator, split into shards, so many threads work at once without queueing.")))?;
+    out.text("</li>\n      <li>")?;
+    out.value(&(req.tr("หน้าที่เสร็จทั้งหน้าออกไปพร้อมหัวในการเขียนครั้งเดียว ไม่คัดลอกซ้ำ", "A finished page leaves with its head in a single write, copied no more than it must.")))?;
+    out.text("</li>\n      <li>")?;
+    out.value(&(req.tr("ไฟล์ css และ js ที่มีรหัสรุ่นในที่อยู่ เบราว์เซอร์เก็บไว้หนึ่งปี ไม่ต้องถามอีก", "Files whose address carries the build id are kept by the browser for a year, never asked for again.")))?;
+    out.text("</li>\n    </ul>\n  </div>\n</section>\n")?;
+    out.text("</main>\n")?;
+    crate::phs_site::part_2_foot_part::render(req, out)?;
+    out.text("\n</body>\n</html>\n")?;
+    Ok(())
+}

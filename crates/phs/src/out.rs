@@ -43,6 +43,15 @@ pub trait Wire {
     }
 }
 
+/// The `Server-Timing` value of an answer that took `took` (W3C Server Timing): `phs;dur=0.213`,
+/// milliseconds with three decimals. Every answer carries it, so a page can show how long it took
+/// (the browser gives it to scripts of the same site: `performance.getEntriesByType("navigation")
+/// [0].serverTiming`) and anyone can check it in the browser's own tools.
+pub fn server_timing(took: std::time::Duration) -> String {
+    let us = took.as_micros();
+    format!("phs;dur={}.{:03}", us / 1000, us % 1000)
+}
+
 /// HTML that is trusted as it is: from `Html::trusted` in a `.rs` (on purpose, and easy to find),
 /// or made by a `.phs` ([`render_html`]). `<?raw ?>` takes only this (docs/phs.md 2).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -350,6 +359,16 @@ mod tests {
         assert!(w.pieces > 5, "{}", w.pieces); // about 230 KB in pieces of PIECE (32 KB)
         assert!(w.ended);
         assert!(String::from_utf8(w.body).unwrap().ends_with("<tr><td>9999</td></tr>\n"));
+    }
+
+    #[test]
+    fn how_long_an_answer_took() {
+        use std::time::Duration;
+        assert_eq!(server_timing(Duration::ZERO), "phs;dur=0.000");
+        assert_eq!(server_timing(Duration::from_micros(213)), "phs;dur=0.213");
+        assert_eq!(server_timing(Duration::from_micros(12_005)), "phs;dur=12.005");
+        assert_eq!(server_timing(Duration::from_nanos(999)), "phs;dur=0.000");
+        assert_eq!(server_timing(Duration::from_secs(90)), "phs;dur=90000.000");
     }
 
     #[test]

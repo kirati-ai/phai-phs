@@ -24,6 +24,10 @@ pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
     out.local_url(&( BUILD.asset("/help.js") ))?;
     out.text("\" defer")?;
     out.text(&req.nonce_attr())?;
+    out.text("></script>\n<script src=\"")?;
+    out.local_url(&( BUILD.asset("/speed.js") ))?;
+    out.text("\" defer")?;
+    out.text(&req.nonce_attr())?;
     out.text("></script>\n</head>\n<body>\n<div id=\"grid-bg\" aria-hidden=\"true\"></div>\n")?;
     { let part: &crate::phs_site::part_3_top::Part = &( "manual" ); crate::phs_site::part_3_top_part::render(part, req, out)?; }
     out.text("\n<div class=\"doc\">\n<nav id=\"nav\">\n<div class=\"nav-head\"><a class=\"brand\" href=\"/manual\">")?;

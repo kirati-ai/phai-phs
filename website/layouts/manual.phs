@@ -9,6 +9,7 @@
 <link rel="icon" href="<?= BUILD.asset("/logo.svg") ?>">
 <script>try{if(JSON.parse(localStorage.getItem('phai-help-hidden'))&&innerWidth>860)document.documentElement.classList.add('nav-hidden')}catch(e){}</script>
 <script src="<?= BUILD.asset("/help.js") ?>" defer></script>
+<script src="<?= BUILD.asset("/speed.js") ?>" defer></script>
 </head>
 <body>
 <div id="grid-bg" aria-hidden="true"></div>

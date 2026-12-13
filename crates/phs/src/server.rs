@@ -399,6 +399,9 @@ struct HttpWire<'a> {
     chunked: bool,
     started: bool,
     slot: Option<&'a Slot>,
+    /// When the request was ready for the page: its head says how long the answer took
+    /// (`Server-Timing`, [`crate::out::server_timing`]).
+    began: Option<Instant>,
 }
 
 /// Where an answer is written. A page whose body is all here goes out by [`HttpWire::whole`].
@@ -448,6 +451,9 @@ impl HttpWire<'_> {
         r.headers = crate::out::clean_fields(fields);
         if r.header("Server").is_none() {
             r.headers.push(("Server".into(), "phs".into()));
+        }
+        if let Some(t) = self.began {
+            r.headers.push(("Server-Timing".into(), crate::out::server_timing(t.elapsed())));
         }
         // the watch may have given up on this page and answered 503 itself: then not a byte more
         if self.slot.is_some_and(|s| !s.claim()) {
@@ -1582,7 +1588,7 @@ fn serve_http<D: 'static>(shared: &Shared<D>, conn: &TcpStream, ticket: &crate::
                 }
                 Streamed::Refused(r) => {
                     // the rest of the body is still on the way: answer, then close gently
-                    let mut wire = HttpWire { w: answer_writer(conn), keep: false, head_only: http.method == "HEAD", minor: http.minor, chunked: false, started: false, slot: Some(slot) };
+                    let mut wire = HttpWire { w: answer_writer(conn), keep: false, head_only: http.method == "HEAD", minor: http.minor, chunked: false, started: false, slot: Some(slot), began: None };
                     let _ = send_reply(&mut wire, r, &cfg.root);
                     drop(wire);
                     if let Ok(c) = conn.try_clone() {
@@ -1614,7 +1620,7 @@ fn serve_http<D: 'static>(shared: &Shared<D>, conn: &TcpStream, ticket: &crate::
             && asks_to_keep(&http)
             && !shared.stop.load(Ordering::SeqCst);
         let head_only = http.method == "HEAD";
-        let mut wire = HttpWire { w: answer_writer(conn), keep, head_only, minor: http.minor, chunked: false, started: false, slot: Some(slot) };
+        let mut wire = HttpWire { w: answer_writer(conn), keep, head_only, minor: http.minor, chunked: false, started: false, slot: Some(slot), began: Some(Instant::now()) };
         let whole = answer(shared, http, form, &mut wire, ensure_db(shared, db), slot, visitor);
         after_panic(slot, db);
         shared.served.fetch_add(1, Ordering::Relaxed);
@@ -1731,7 +1737,7 @@ fn fastcgi_conn<D: 'static>(shared: &Shared<D>, conn: &TcpStream, db: &mut Optio
                     }
                 }
                 let whole = {
-                    let mut wire = fastcgi::FcgiWire::new(&mut d.w, inc.id, head_only);
+                    let mut wire = fastcgi::FcgiWire::new(&mut d.w, inc.id, head_only).timed(Instant::now());
                     answer(shared, inc.request, form, &mut wire, ensure_db(shared, db), slot, visitor)
                 };
                 after_panic(slot, db);
@@ -2151,7 +2157,7 @@ mod reply_tests {
         slot.begin(5);
         let w = slot.work.load(Ordering::SeqCst);
         assert!(slot.work.compare_exchange(w, (w & !3) | GIVEN_UP, Ordering::SeqCst, Ordering::SeqCst).is_ok());
-        let mut wire = HttpWire { w: BufWriter::new(&server), keep: true, head_only: false, minor: 1, chunked: false, started: false, slot: Some(&slot) };
+        let mut wire = HttpWire { w: BufWriter::new(&server), keep: true, head_only: false, minor: 1, chunked: false, started: false, slot: Some(&slot), began: None };
         assert!(wire.head(200, &[], Some(2)).is_err());
         assert!(!wire.started() && !wire.keep);
         let _ = wire.end();
@@ -2163,7 +2169,7 @@ mod reply_tests {
         let slot = Slot::new();
         slot.begin(5);
         let seen = slot.work.load(Ordering::SeqCst);
-        let mut wire = HttpWire { w: BufWriter::new(&server), keep: true, head_only: false, minor: 1, chunked: false, started: false, slot: Some(&slot) };
+        let mut wire = HttpWire { w: BufWriter::new(&server), keep: true, head_only: false, minor: 1, chunked: false, started: false, slot: Some(&slot), began: None };
         wire.head(200, &[], Some(2)).unwrap();
         assert!(slot.work.compare_exchange(seen, (seen & !3) | GIVEN_UP, Ordering::SeqCst, Ordering::SeqCst).is_err());
         // a request over and the next begun: what the watch saw of the one before is no claim

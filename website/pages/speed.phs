@@ -1,0 +1,72 @@
+<?phs layout "main" ?>
+<?phs let title = req.tr("ความเร็ว · ภาษาไผ่ · PHS", "Speed · PHS"); ?>
+<section class="band">
+  <div class="wrap narrow">
+    <span class="label"><?t "ความเร็ว" | "Speed" ?></span>
+    <h1 class="page-h"><?t "เร็วจริง และวัดได้เอง" | "Fast, and you can measure it" ?></h1>
+    <?th ?>
+    <p class="sub">ทุกตัวเลขในหน้านี้วัดบนเครื่องจริง บอกเครื่อง วันที่ และคำสั่งที่ใช้ ใครก็วัดซ้ำได้ และทุกหน้าของเว็บนี้บอกเวลาของตัวเองไว้ท้ายหน้า</p>
+    <?en ?>
+    <p class="sub">Every number on this page was measured on a real machine, with the machine, the date and the command written down, so anyone can measure again. Every page of this site also shows its own time at the bottom.</p>
+    <?/lang ?>
+
+    <div class="live" id="live"
+      data-wait="<?t "กำลังวัด…" | "Measuring…" ?>"
+      data-fail="<?t "วัดไม่ได้ ลองใหม่อีกครั้ง" | "Could not measure, try again" ?>"
+      data-server="<?t "phs ใช้เวลาสร้างหน้า (ค่ากลาง)" | "phs took to make the page (median)" ?>"
+      data-total="<?t "ไปกลับถึงเครื่องคุณ (ค่ากลาง)" | "the round trip to your machine (median)" ?>"
+      data-times="<?t "ครั้ง" | "requests" ?>">
+      <div class="live-now">
+        <span><?t "หน้านี้ phs สร้างใน" | "phs made this page in" ?></span>
+        <b class="took-n">–</b>
+        <span><?t "มิลลิวินาที" | "ms" ?></span>
+      </div>
+      <p><?t "กดปุ่ม เบราว์เซอร์ของคุณจะขอหน้าแรกของเว็บนี้ 20 ครั้ง แล้วบอกว่า phs ใช้เวลาเท่าไร และทางไปกลับใช้เวลาเท่าไร" | "Press the button: your browser asks for this site's home page 20 times and shows how long phs took, and how long the round trip took." ?></p>
+      <button type="button" class="btn sm" id="measure"><?t "วัดเลย" | "Measure" ?></button>
+      <dl class="live-out" id="live-out" hidden></dl>
+    </div>
+
+    <h2><?t "หน้า 100 แถว" | "A page of 100 rows" ?></h2>
+    <p class="sub"><?t "ตารางสินค้า 100 แถว ขนาด 19 KB ราคาเป็นบาททุกแถว ทุกคำขอสร้างหน้าใหม่ทั้งหน้า" | "A table of 100 products, 19 KB, a price in baht on every row; every request makes the whole page again." ?></p>
+    <div class="bars">
+      <?phs for r in &SPEED_ROWS { ?>
+      <div class="bar-row">
+        <span class="bar-name"><?= r.name(req.lang()) ?></span>
+        <svg class="bar" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect width="<?= bar(r, &SPEED_ROWS) ?>" height="10" rx="1.5"/></svg>
+        <span class="bar-n"><b><?= grouped(r.per_sec) ?></b> <?t "หน้า/วินาที" | "pages/s" ?> · <?= r.p50 ?> ms</span>
+      </div>
+      <?phs } ?>
+    </div>
+
+    <h2><?t "หน้าที่อ่านฐานข้อมูลทุกคำขอ" | "A page that reads its database on every request" ?></h2>
+    <p class="sub"><?t "หน้าร้านอ่านสินค้าจากฐานข้อมูลไผ่ทุกครั้งที่มีคนเปิด ไม่มีแคช" | "A shop page reads its products from Phai SQL every time it is opened, with no cache." ?></p>
+    <div class="bars">
+      <?phs for r in &SPEED_DB { ?>
+      <div class="bar-row">
+        <span class="bar-name"><?= r.name(req.lang()) ?></span>
+        <svg class="bar" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect width="<?= bar(r, &SPEED_DB) ?>" height="10" rx="1.5"/></svg>
+        <span class="bar-n"><b><?= grouped(r.per_sec) ?></b> <?t "หน้า/วินาที" | "pages/s" ?> · <?= r.p50 ?> ms</span>
+      </div>
+      <?phs } ?>
+    </div>
+    <p class="note-s"><?t "ตัวเลขหลัง · คือเวลาที่ครึ่งหนึ่งของคำขอตอบเสร็จภายในนั้น" | "The number after · is the time within which half of the requests were answered." ?></p>
+
+    <h2><?t "วัดอย่างไร" | "How it was measured" ?></h2>
+    <table class="spec">
+      <tr><td><?t "เครื่อง" | "Machine" ?></td><td><?t "เซิร์ฟเวอร์ Linux 4 core (Intel Xeon Skylake) หน่วยความจำ 8 GB" | "A Linux server, 4 cores (Intel Xeon Skylake), 8 GB of memory" ?></td></tr>
+      <tr><td><?t "ตัววัด" | "Load" ?></td><td><?t "รันบนเครื่องเดียวกัน แย่ง 4 core เดียวกัน (ตัวเลขจริงจึงสูงกว่านี้)" | "Run on the same machine, sharing the same 4 cores (so the real numbers are higher)" ?></td></tr>
+      <tr><td><?t "ผู้ใช้พร้อมกัน" | "At once" ?></td><td><?t "8 การเชื่อมต่อ ใช้การเชื่อมต่อเดิมต่อ ครั้งละ 4 วินาที 3 รอบ (ค่ากลาง)" | "8 connections kept open, 4 seconds each, 3 rounds (the median)" ?></td></tr>
+      <tr><td><?t "วันที่" | "Date" ?></td><td><?t "13 ธันวาคม 2569" | "13 December 2026" ?></td></tr>
+    </table>
+    <p><?t "วัดเว็บของคุณเองด้วยคำสั่งเดียวกัน:" | "Measure your own site with the same command:" ?></p>
+    <pre><code>phs bench http://127.0.0.1:8080/ --conns 8 --seconds 4 --keep</code></pre>
+
+    <h2><?t "ทำไมเร็ว" | "Why it is fast" ?></h2>
+    <ul class="why">
+      <li><?t "หน้า .phs ถูกแปลเป็นโปรแกรม Rust ตั้งแต่ตอน build ตอนมีคนเปิดหน้าจึงไม่มีอะไรต้องแปลอีก" | "A .phs page becomes Rust when the site is built, so nothing is interpreted when someone opens it." ?></li>
+      <li><?t "ตัวจองหน่วยความจำของไผ่เอง แบ่งเป็นหลายส่วน หลาย thread ทำงานพร้อมกันโดยไม่ต้องต่อคิว" | "Phai's own memory allocator, split into shards, so many threads work at once without queueing." ?></li>
+      <li><?t "หน้าที่เสร็จทั้งหน้าออกไปพร้อมหัวในการเขียนครั้งเดียว ไม่คัดลอกซ้ำ" | "A finished page leaves with its head in a single write, copied no more than it must." ?></li>
+      <li><?t "ไฟล์ css และ js ที่มีรหัสรุ่นในที่อยู่ เบราว์เซอร์เก็บไว้หนึ่งปี ไม่ต้องถามอีก" | "Files whose address carries the build id are kept by the browser for a year, never asked for again." ?></li>
+    </ul>
+  </div>
+</section>

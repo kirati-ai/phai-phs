@@ -7,6 +7,7 @@
 <meta name="description" content="<?t "ภาษาไผ่ · PHS: เขียนเว็บเป็นหน้า HTML ผสมโค้ด แล้วทำงานเป็นโปรแกรม Rust เร็ว ปลอดภัยตั้งแต่ต้น ฟรี ภาษาไทยก่อน" | "PHS: write the web as HTML pages with code inside, run as one Rust program. Fast, safe from the start, free, Thai first." ?>">
 <link rel="stylesheet" href="<?= BUILD.asset("/site.css") ?>">
 <link rel="icon" href="<?= BUILD.asset("/logo.svg") ?>">
+<script src="<?= BUILD.asset("/speed.js") ?>" defer></script>
 </head>
 <body>
 <div id="grid-bg" aria-hidden="true"></div>

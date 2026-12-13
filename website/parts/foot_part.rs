@@ -27,6 +27,8 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     out.value(&(req.tr("ความปลอดภัย", "Safety")))?;
     out.text("</a>\n        <a href=\"/#db\">")?;
     out.value(&(req.tr("ฐานข้อมูล", "Databases")))?;
+    out.text("</a>\n        <a href=\"/speed\">")?;
+    out.value(&(req.tr("ความเร็ว", "Speed")))?;
     out.text("</a>\n        <a href=\"/changes\">")?;
     out.value(&(req.tr("ความเปลี่ยนแปลง", "Changes")))?;
     out.text("</a>\n      </div>\n      <div>\n        <h4>")?;
@@ -57,7 +59,13 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     out.value(&(req.tr("กีรติ กิจติคุณ", "Kirati Kittikhun")))?;
     out.text(") · ")?;
     out.value(&(req.tr("ภาษาไผ่ พัฒนาด้วยภาษา Rust · เว็บนี้เขียนด้วยภาษาไผ่", "PHS is made in Rust · this site is written in PHS")))?;
-    out.text("</p>\n    <p class=\"copy build\" title=\"")?;
+    out.text("</p>\n    <p class=\"copy took\" id=\"took\" hidden>")?;
+    out.value(&(req.tr("หน้านี้ phs สร้างใน", "phs made this page in")))?;
+    out.text(" <b class=\"took-n\"></b> ")?;
+    out.value(&(req.tr("มิลลิวินาที", "ms")))?;
+    out.text(" · <a href=\"/speed\">")?;
+    out.value(&(req.tr("วัดอย่างไร", "how it is measured")))?;
+    out.text("</a></p>\n    <p class=\"copy build\" title=\"")?;
     out.value(&(req.tr("รหัสรุ่นคำนวณจากทุกไฟล์ของเว็บ เปลี่ยนเมื่อเว็บเปลี่ยน", "The build id comes from every file of the site and changes whenever the site does")))?;
     out.text("\">")?;
     out.value(&(req.tr("รุ่นเว็บ", "Site build")))?;

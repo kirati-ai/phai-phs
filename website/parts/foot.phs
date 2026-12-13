@@ -21,6 +21,7 @@
         <a href="/#what"><?t "คืออะไร" | "What it is" ?></a>
         <a href="/#safe"><?t "ความปลอดภัย" | "Safety" ?></a>
         <a href="/#db"><?t "ฐานข้อมูล" | "Databases" ?></a>
+        <a href="/speed"><?t "ความเร็ว" | "Speed" ?></a>
         <a href="/changes"><?t "ความเปลี่ยนแปลง" | "Changes" ?></a>
       </div>
       <div>
@@ -43,6 +44,7 @@
       </div>
     </div>
     <p class="copy">Copyright © 2026 Phai Family by Monrak Net (<?t "กีรติ กิจติคุณ" | "Kirati Kittikhun" ?>) · <?t "ภาษาไผ่ พัฒนาด้วยภาษา Rust · เว็บนี้เขียนด้วยภาษาไผ่" | "PHS is made in Rust · this site is written in PHS" ?></p>
+    <p class="copy took" id="took" hidden><?t "หน้านี้ phs สร้างใน" | "phs made this page in" ?> <b class="took-n"></b> <?t "มิลลิวินาที" | "ms" ?> · <a href="/speed"><?t "วัดอย่างไร" | "how it is measured" ?></a></p>
     <p class="copy build" title="<?t "รหัสรุ่นคำนวณจากทุกไฟล์ของเว็บ เปลี่ยนเมื่อเว็บเปลี่ยน" | "The build id comes from every file of the site and changes whenever the site does" ?>"><?t "รุ่นเว็บ" | "Site build" ?> <code><?= BUILD.id ?></code> · <?t "build เมื่อ" | "built" ?> <?phs if req.lang() == "en" { ?><?= BUILD.utc() ?><?phs } else { ?><?= BUILD.thai() ?><?phs } ?></p>
   </div>
 </footer>
