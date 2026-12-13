@@ -201,7 +201,8 @@ pub fn crc32(data: &[u8]) -> u32 {
 
 // ---- random -------------------------------------------------------------------------------
 
-fn fill(b: &mut [u8]) {
+/// Bytes from the kernel's randomness (sessions' ids, tokens).
+pub fn fill(b: &mut [u8]) {
     crate::secure::random(b);
 }
 

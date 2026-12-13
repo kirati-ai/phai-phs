@@ -1790,6 +1790,16 @@ pub fn ini_set(a: &[Value]) -> Value {
     old.map_or(Value::Bool(false), Value::from)
 }
 
+/// A new request: what the last one set with `ini_set` is gone, as PHP starts each anew.
+pub fn ini_reset() {
+    INI.with(|i| i.borrow_mut().clear());
+}
+
+/// A setting now (what `ini_set` gave this request, else its first value).
+pub fn ini(k: &str) -> Option<String> {
+    INI.with(|i| i.borrow().get(k).cloned()).or_else(|| ini_default(k).map(str::to_string))
+}
+
 pub fn ini_get(a: &[Value]) -> Value {
     let k = s(a, 0);
     INI.with(|i| i.borrow().get(&k).cloned()).or_else(|| ini_default(&k).map(str::to_string)).map_or(Value::Bool(false), Value::from)

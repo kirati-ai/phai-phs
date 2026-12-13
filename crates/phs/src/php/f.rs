@@ -654,17 +654,22 @@ pub fn join(a: &[Value]) -> Value {
 
 /// `rawurlencode`: every byte but `A-Z a-z 0-9 - _ . ~` as %XX.
 pub fn rawurlencode(a: &[Value]) -> Value {
-    Value::from(url_encode(&s(a, 0), false))
+    Value::from(url_bytes(&a.first().map(|v| v.bytes().into_owned()).unwrap_or_default(), false))
 }
 
 /// `urlencode`: as rawurlencode, a space as `+` and `~` encoded.
 pub fn urlencode(a: &[Value]) -> Value {
-    Value::from(url_encode(&s(a, 0), true))
+    Value::from(url_bytes(&a.first().map(|v| v.bytes().into_owned()).unwrap_or_default(), true))
 }
 
 fn url_encode(t: &str, form: bool) -> String {
+    url_bytes(t.as_bytes(), form)
+}
+
+/// Bytes %-encoded: `form` as urlencode (a space `+`), else as rawurlencode.
+pub fn url_bytes(t: &[u8], form: bool) -> String {
     let mut out = String::new();
-    for b in t.bytes() {
+    for &b in t {
         match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' => out.push(b as char),
             b'~' if !form => out.push('~'),
@@ -1399,6 +1404,7 @@ pub const MORE_R: &[More<rt::R>] = &[
     ("hash_file", "hash::hash_file", super::hash::hash_file),
     ("hash_equals", "hash::hash_equals", super::hash::hash_equals),
     ("random_bytes", "hash::random_bytes", super::hash::random_bytes),
+    ("serialize", "serial::serialize", super::serial::serialize),
     ("random_int", "hash::random_int", super::hash::random_int),
     ("password_hash", "hash::password_hash", super::hash::password_hash),
     ("intdiv", "text::intdiv", super::text::intdiv),
@@ -1544,9 +1550,30 @@ pub const MORE_V: &[More<Value>] = &[
     ("set_time_limit", "text::set_time_limit", super::text::set_time_limit),
     ("extension_loaded", "text::extension_loaded", super::text::extension_loaded),
     ("set_error_handler", "text::set_handler", super::text::set_handler),
-    ("set_exception_handler", "text::set_handler", super::text::set_handler),
+    ("set_exception_handler", "sapi::set_exception_handler", super::sapi::set_exception_handler),
     ("restore_error_handler", "text::restore_handler", super::text::restore_handler),
-    ("restore_exception_handler", "text::restore_handler", super::text::restore_handler),
+    ("restore_exception_handler", "sapi::restore_exception_handler", super::sapi::restore_exception_handler),
+    // a site converted from PHP: its request, answer and sessions (sapi.rs)
+    ("unserialize", "serial::unserialize", super::serial::unserialize),
+    ("header", "sapi::header", super::sapi::header),
+    ("header_remove", "sapi::header_remove", super::sapi::header_remove),
+    ("headers_list", "sapi::headers_list", super::sapi::headers_list),
+    ("headers_sent", "sapi::headers_sent", super::sapi::headers_sent),
+    ("http_response_code", "sapi::http_response_code", super::sapi::http_response_code),
+    ("setcookie", "sapi::setcookie", super::sapi::setcookie),
+    ("setrawcookie", "sapi::setrawcookie", super::sapi::setrawcookie),
+    ("session_start", "sapi::session_start", super::sapi::session_start),
+    ("session_status", "sapi::session_status", super::sapi::session_status),
+    ("session_name", "sapi::session_name", super::sapi::session_name),
+    ("session_id", "sapi::session_id", super::sapi::session_id),
+    ("session_set_cookie_params", "sapi::session_set_cookie_params", super::sapi::session_set_cookie_params),
+    ("session_get_cookie_params", "sapi::session_get_cookie_params", super::sapi::session_get_cookie_params),
+    ("session_regenerate_id", "sapi::session_regenerate_id", super::sapi::session_regenerate_id),
+    ("session_destroy", "sapi::session_destroy", super::sapi::session_destroy),
+    ("session_unset", "sapi::session_unset", super::sapi::session_unset),
+    ("session_write_close", "sapi::session_write_close", super::sapi::session_write_close),
+    ("session_commit", "sapi::session_write_close", super::sapi::session_write_close),
+    ("session_abort", "sapi::session_abort", super::sapi::session_abort),
     ("date_default_timezone_set", "text::date_default_timezone_set", super::text::date_default_timezone_set),
     ("date_default_timezone_get", "text::date_default_timezone_get", super::text::date_default_timezone_get),
     ("date_create", "datetime::date_create", super::datetime::date_create),

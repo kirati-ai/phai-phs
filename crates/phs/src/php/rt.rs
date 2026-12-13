@@ -210,7 +210,7 @@ thread_local! {
     /// `define('X', v)`.
     static DEFINES: RefCell<HashMap<String, Value>> = RefCell::new(HashMap::new());
     /// What `echo` writes, one buffer for each `ob_start()` (the first: the answer).
-    static OUT: RefCell<Vec<String>> = RefCell::new(vec![String::new()]);
+    static OUT: RefCell<Vec<Vec<u8>>> = RefCell::new(vec![Vec::new()]);
 }
 
 /// A new request: static properties, globals and what was echoed start again, as PHP starts
@@ -219,7 +219,7 @@ pub fn begin_request() {
     STATICS.with(|s| s.borrow_mut().clear());
     CELLS.with(|s| s.borrow_mut().clear());
     DEFINES.with(|s| s.borrow_mut().clear());
-    OUT.with(|o| *o.borrow_mut() = vec![String::new()]);
+    OUT.with(|o| *o.borrow_mut() = vec![Vec::new()]);
     NEXT_ID.with(|n| n.set(1));
 }
 
@@ -258,17 +258,20 @@ pub fn cell_unset(key: &'static str, path: &[Value]) {
 
 /// `echo`, `print`, HTML outside `<?php ?>`.
 pub fn echo(v: &Value) {
-    use std::fmt::Write;
     OUT.with(|o| {
         if let Some(b) = o.borrow_mut().last_mut() {
-            let _ = write!(b, "{v}");
+            match v {
+                // every byte as it is (a picture, a PDF): never turned into text on the way
+                Value::Str(_) | Value::Bytes(_) => b.extend_from_slice(&v.bytes()),
+                _ => b.extend_from_slice(v.to_string().as_bytes()),
+            }
         }
     });
 }
 
 /// `ob_start()`.
 pub fn ob_start() -> Value {
-    OUT.with(|o| o.borrow_mut().push(String::new()));
+    OUT.with(|o| o.borrow_mut().push(Vec::new()));
     Value::Bool(true)
 }
 
@@ -277,7 +280,7 @@ pub fn ob_get_clean() -> Value {
     OUT.with(|o| {
         let mut o = o.borrow_mut();
         if o.len() > 1 {
-            Value::from(o.pop().unwrap_or_default())
+            Value::from_bytes(o.pop().unwrap_or_default())
         } else {
             Value::Bool(false)
         }
@@ -286,7 +289,7 @@ pub fn ob_get_clean() -> Value {
 
 /// `ob_get_contents()`.
 pub fn ob_get_contents() -> Value {
-    OUT.with(|o| o.borrow().last().map(|b| Value::from(b.as_str())).unwrap_or(Value::Bool(false)))
+    OUT.with(|o| o.borrow().last().map(|b| Value::from_bytes(b.clone())).unwrap_or(Value::Bool(false)))
 }
 
 /// `ob_end_clean()`.
@@ -301,7 +304,12 @@ pub fn ob_get_level() -> Value {
 
 /// What the request echoed, all of it (the buffers left open included, as PHP sends them).
 pub fn take_output() -> String {
-    OUT.with(|o| std::mem::replace(&mut *o.borrow_mut(), vec![String::new()]).concat())
+    String::from_utf8_lossy(&take_output_bytes()).into_owned()
+}
+
+/// [`take_output`] as the bytes they are: the answer's body.
+pub fn take_output_bytes() -> Vec<u8> {
+    OUT.with(|o| std::mem::replace(&mut *o.borrow_mut(), vec![Vec::new()]).concat())
 }
 
 /// What a page does with what may throw: a page catches nothing (PHP's views do not), so an
@@ -324,6 +332,18 @@ impl Page for R {
 /// `new Class(...)`: its properties' first values, from the first parent down, then its
 /// constructor.
 pub fn new(class_name: &str, args: &mut [Value]) -> R {
+    let o = new_bare(class_name)?;
+    let Value::Obj(obj) = &o else { return Ok(o) };
+    let c = obj.class;
+    if let Some((_, m)) = find_method(c, "__construct") {
+        (m.code)(&Ctx { this: o.clone(), class: c.name }, args)?;
+    }
+    Ok(o)
+}
+
+/// An object of the class with its properties' first values and no constructor run: what
+/// `unserialize` and `ReflectionClass::newInstanceWithoutConstructor` give.
+pub fn new_bare(class_name: &str) -> R {
     let c = class_or_throw(class_name)?;
     if c.interface {
         return Err(error("Error", &format!("Cannot instantiate interface {}", c.name)));
@@ -340,9 +360,6 @@ pub fn new(class_name: &str, args: &mut [Value]) -> R {
     }
     for c in chain.iter().rev() {
         (c.props)(&o)?;
-    }
-    if let Some((_, m)) = find_method(c, "__construct") {
-        (m.code)(&Ctx { this: o.clone(), class: c.name }, args)?;
     }
     Ok(o)
 }

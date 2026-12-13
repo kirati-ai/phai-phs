@@ -8,6 +8,10 @@ pub enum Seg {
     Lit(&'static str),
     /// `[id]`: anything, given to the page as `req.param("id")`.
     Param(&'static str),
+    /// `[...rest]`, last only: every part left, none too (`a/b`, or ``), as `req.param("rest")`.
+    /// A page with it answers only the paths no other page fits: a site's front controller
+    /// (a PHP site's `index.php` that every address goes to), a folder's own not-found page.
+    Rest(&'static str),
 }
 
 /// A page or API route: its path and the file it came from.
@@ -47,7 +51,57 @@ pub fn decode_path(raw: &str) -> Option<String> {
 /// from the left, so `/product/new` is `new.phs` and `/product/42` is `[id].phs`.
 pub fn find(routes: &[Route], path: &str) -> Option<(usize, Vec<(String, String)>)> {
     let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
-    best_of(routes, 0..routes.len(), &parts)
+    let (rest, whole): (Vec<usize>, Vec<usize>) = (0..routes.len()).partition(|&i| is_rest(&routes[i]));
+    best_of(routes, whole.into_iter(), &parts).or_else(|| best_rest(routes, &rest, &parts))
+}
+
+fn is_rest(r: &Route) -> bool {
+    matches!(r.segs.last(), Some(Seg::Rest(_)))
+}
+
+/// The `[...rest]` route that fits: the one with the most parts before its rest, then the most
+/// names among them (the earlier part first), then the one written first.
+fn best_rest(routes: &[Route], rest: &[usize], parts: &[&str]) -> Option<(usize, Vec<(String, String)>)> {
+    let mut best: Option<(usize, usize, u128)> = None;
+    for &i in rest {
+        let head = &routes[i].segs[..routes[i].segs.len() - 1];
+        if head.len() > parts.len() {
+            continue;
+        }
+        let mut score = 0u128;
+        let mut fits = true;
+        for (k, (s, p)) in head.iter().zip(parts).enumerate() {
+            match s {
+                Seg::Lit(l) if l != p => {
+                    fits = false;
+                    break;
+                }
+                Seg::Lit(_) if k < 128 => score |= 1u128 << (127 - k),
+                Seg::Rest(_) => {
+                    fits = false; // only last
+                    break;
+                }
+                _ => {}
+            }
+        }
+        if fits && best.is_none_or(|(b, bn, bs)| head.len() > bn || (head.len() == bn && (score > bs || (score == bs && i < b)))) {
+            best = Some((i, head.len(), score));
+        }
+    }
+    let (i, n, _) = best?;
+    let mut params: Vec<(String, String)> = routes[i]
+        .segs
+        .iter()
+        .zip(parts)
+        .filter_map(|(s, p)| match s {
+            Seg::Param(name) => Some((name.to_string(), p.to_string())),
+            _ => None,
+        })
+        .collect();
+    if let Some(Seg::Rest(name)) = routes[i].segs.last() {
+        params.push((name.to_string(), parts[n..].join("/")));
+    }
+    Some((i, params))
 }
 
 /// The routes of a site sorted for finding: by how many parts, then by the first part, so a
@@ -58,12 +112,18 @@ pub struct Router {
     named: std::collections::HashMap<(usize, &'static str), Vec<usize>>,
     /// parts -> routes whose first part is a parameter (or that have no parts)
     open: std::collections::HashMap<usize, Vec<usize>>,
+    /// routes that end in `[...rest]`: looked at only when no other fits
+    rest: Vec<usize>,
 }
 
 impl Router {
     pub fn new(routes: &'static [Route]) -> Router {
-        let mut r = Router { routes, named: Default::default(), open: Default::default() };
+        let mut r = Router { routes, named: Default::default(), open: Default::default(), rest: Vec::new() };
         for (i, route) in routes.iter().enumerate() {
+            if is_rest(route) {
+                r.rest.push(i);
+                continue;
+            }
             match route.segs.first() {
                 Some(Seg::Lit(l)) => r.named.entry((route.segs.len(), *l)).or_default().push(i),
                 _ => r.open.entry(route.segs.len()).or_default().push(i),
@@ -77,7 +137,7 @@ impl Router {
         let n = parts.len();
         let named = parts.first().and_then(|f| self.named.get(&(n, *f))).map(Vec::as_slice).unwrap_or(&[]);
         let open = self.open.get(&n).map(Vec::as_slice).unwrap_or(&[]);
-        best_of(self.routes, named.iter().chain(open).copied(), &parts)
+        best_of(self.routes, named.iter().chain(open).copied(), &parts).or_else(|| best_rest(self.routes, &self.rest, &parts))
     }
 }
 
@@ -105,6 +165,10 @@ fn best_of(routes: &[Route], candidates: impl Iterator<Item = usize>, parts: &[&
                     }
                 }
                 Seg::Param(_) => {}
+                Seg::Rest(_) => {
+                    fits = false; // never here: those are looked at apart
+                    break;
+                }
             }
         }
         if fits && best.is_none_or(|(b, bs)| score > bs || (score == bs && i < b)) {
@@ -118,7 +182,7 @@ fn best_of(routes: &[Route], candidates: impl Iterator<Item = usize>, parts: &[&
         .zip(parts)
         .filter_map(|(s, p)| match s {
             Seg::Param(n) => Some((n.to_string(), p.to_string())),
-            Seg::Lit(_) => None,
+            _ => None,
         })
         .collect();
     Some((i, params))
@@ -165,6 +229,31 @@ mod tests {
         assert_eq!(file("/product"), None);
         let (_, p) = find(ROUTES, &decode_path("/product/%E0%B9%84%E0%B8%9C%E0%B9%88").unwrap()).unwrap();
         assert_eq!(p, vec![("id".to_string(), "ไผ่".to_string())]);
+    }
+
+    #[test]
+    fn a_rest_takes_what_no_other_page_fits() {
+        const R: &[Route] = &[
+            Route { segs: &[Seg::Rest("path")], file: "pages/[...path].phs", open: false },
+            Route { segs: &[Seg::Lit("shop")], file: "pages/shop.phs", open: false },
+            Route { segs: &[Seg::Lit("api"), Seg::Rest("rest")], file: "pages/api/[...rest].phs", open: false },
+            Route { segs: &[Seg::Lit("api"), Seg::Lit("ping")], file: "pages/api/ping.phs", open: false },
+        ];
+        let at = |path: &str| {
+            let p = decode_path(path).unwrap();
+            let a = find(R, &p);
+            assert_eq!(Router::new(R).find(&p), a, "{path}");
+            a.map(|(i, ps)| (R[i].file, ps))
+        };
+        let one = |k: &str, v: &str| vec![(k.to_string(), v.to_string())];
+        assert_eq!(at("/shop").unwrap().0, "pages/shop.phs");
+        assert_eq!(at("/api/ping").unwrap().0, "pages/api/ping.phs");
+        assert_eq!(at("/"), Some(("pages/[...path].phs", one("path", ""))));
+        assert_eq!(at("/shop/x/ไผ่"), Some(("pages/[...path].phs", one("path", "shop/x/ไผ่"))));
+        assert_eq!(at("/api"), Some(("pages/api/[...rest].phs", one("rest", ""))));
+        assert_eq!(at("/api/uoms/1"), Some(("pages/api/[...rest].phs", one("rest", "uoms/1"))));
+        // without a rest of its own, nothing new answers
+        assert_eq!(file("/nowhere/at/all"), None);
     }
 
     #[test]

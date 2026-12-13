@@ -1136,6 +1136,8 @@ pub mod file;
 pub mod hash;
 pub mod preg;
 pub mod re;
+pub mod sapi;
+pub mod serial;
 pub mod text;
 pub mod rt;
 
@@ -1144,7 +1146,7 @@ pub mod prelude {
     pub use super::rt::{self, Ctx, Page, Throw, K, R};
     pub use super::{arr, func, func_r, v, Array, Key, Value, NULL};
     pub use super::f;
-    pub use super::{datetime, file, hash, preg, text};
+    pub use super::{datetime, file, hash, preg, sapi, serial, text};
 }
 
 #[cfg(test)]

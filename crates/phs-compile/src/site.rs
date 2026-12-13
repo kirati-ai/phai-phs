@@ -287,8 +287,14 @@ pub fn scan(root: &Path) -> Result<Site> {
         if route.last().is_some_and(|l| l == "index") {
             route.pop();
         }
-        for part in &route {
-            if part.starts_with('[') != part.ends_with(']') || (part.starts_with('[') && !part[1..part.len() - 1].chars().all(|c| c.is_alphanumeric() || c == '_') ) || part == "[]" {
+        for (k, part) in route.iter().enumerate() {
+            // `[...rest]`: the last part only (route.rs Seg::Rest)
+            let inner = part.strip_prefix('[').and_then(|p| p.strip_suffix(']')).map(|p| match p.strip_prefix("...") {
+                Some(r) if k + 1 == route.len() => r,
+                Some(_) => "",
+                None => p,
+            });
+            if part.starts_with('[') != part.ends_with(']') || inner.is_some_and(|n| n.is_empty() || !n.chars().all(|c| c.is_alphanumeric() || c == '_')) {
                 return Err(Error::new(Pos::new(1, 1), format!("ชื่อ {part} ใช้ไม่ได้: [ชื่อ] ใช้ตัวอักษร ตัวเลข _"), format!("the name {part} is not allowed: [name] takes letters, digits, _")).in_file(&rel(root, f)));
             }
         }
@@ -511,7 +517,11 @@ pub fn build(site: &Site, name: &str, release: bool) -> std::result::Result<Buil
             .route
             .iter()
             .map(|s| match s.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-                Some(param) => format!("phs::Seg::Param({})", gen::literal(param)),
+                // `[...rest].phs`: every part left (route.rs Seg::Rest)
+                Some(param) => match param.strip_prefix("...") {
+                    Some(rest) => format!("phs::Seg::Rest({})", gen::literal(rest)),
+                    None => format!("phs::Seg::Param({})", gen::literal(param)),
+                },
                 None => format!("phs::Seg::Lit({})", gen::literal(s)),
             })
             .collect();
