@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title><?= title ?></title>
+<meta name="description" content="ภาษาไผ่ · PHS: เขียนเว็บเป็นหน้า HTML ผสมโค้ด แล้วทำงานเป็นโปรแกรม Rust เร็ว ปลอดภัยตั้งแต่ต้น ฟรี ภาษาไทยก่อน">
+<link rel="stylesheet" href="/site.css">
+<link rel="icon" href="/logo.svg">
+</head>
+<body>
+<div id="grid-bg" aria-hidden="true"></div>
+<header class="top">
+  <div class="wrap top-row">
+    <a class="brand" href="/"><img src="/logo.svg" alt="" width="34" height="34"><span><small>PHAI HYPERTEXT SERVER</small><b>ภาษาไผ่ · PHS</b></span></a>
+    <span class="badge" title="ยังไม่ออกรุ่นจริง ลองใช้และแจ้งปัญหาได้">รุ่นทดสอบ <?= version().0 ?></span>
+    <nav class="nav" aria-label="เมนูหลัก">
+      <a href="/#what">คืออะไร</a>
+      <a href="/#db">ฐานข้อมูล</a>
+      <a href="/changes"<?phs if req.path() == "/changes" { ?> aria-current="page"<?phs } ?>>ความเปลี่ยนแปลง</a>
+      <a class="btn sm" href="/manual/index.html">คู่มือ</a>
+    </nav>
+  </div>
+</header>
+<main>
+<?slot ?>
+</main>
+<footer class="foot">
+  <div class="wrap">
+    <div class="foot-head">
+      <img src="/logo-3d.svg" alt="ภาษาไผ่ · PHS" width="180" height="97">
+      <div>
+        <p class="foot-lead">ภาษาไผ่ · PHS เป็นวิทยาทาน: ใช้ฟรีทุกงาน เรียนได้ ต่อยอดได้ (MIT) พัฒนาโดยครอบครัวไผ่ของ <a href="https://www.monrak.net/">Monrak Net</a>
+        เราได้เรียนรู้มากมายจากซอฟต์แวร์ของคนอื่น จึงให้ซอฟต์แวร์ตระกูลไผ่คืนกลับไป</p>
+        <p class="foot-note">ตอนนี้เป็น<b>รุ่นทดสอบ <?= version().0 ?></b> ยังไม่ออกรุ่นจริง ทุกการเปลี่ยนแปลงและการแก้บั๊กบันทึกพร้อมวันที่ใน <a href="/changes">ความเปลี่ยนแปลง</a></p>
+      </div>
+    </div>
+    <div class="foot-cols">
+      <div>
+        <h4>ภาษาไผ่</h4>
+        <a href="/#what">คืออะไร</a>
+        <a href="/#safe">ความปลอดภัย</a>
+        <a href="/#db">ฐานข้อมูล</a>
+        <a href="/changes">ความเปลี่ยนแปลง</a>
+      </div>
+      <div>
+        <h4>เรียน</h4>
+        <a href="/manual/start.html">ภาษาไผ่คืออะไร</a>
+        <a href="/manual/install.html">ติดตั้ง</a>
+        <a href="/manual/tutorial.html">ร้านแรก ทีละขั้น</a>
+        <a href="/manual/rust-01.html">เรียน Rust 11 บท</a>
+      </div>
+      <div>
+        <h4>ตระกูลไผ่</h4>
+        <?phs for k in FAMILY { ?>
+        <a href="<?= k.href ?>"><?= k.name ?></a>
+        <?phs } ?>
+      </div>
+      <div>
+        <h4>สิทธิ์</h4>
+        <span>MIT License</span>
+        <span>ชื่อและโลโก้ภาษาไผ่ เป็นของ Monrak Net</span>
+      </div>
+    </div>
+    <p class="copy">Copyright © 2026 Phai Family by Monrak Net (กีรติ กิตติคุณ) · ภาษาไผ่ พัฒนาด้วยภาษา Rust · เว็บนี้เขียนด้วยภาษาไผ่</p>
+  </div>
+</footer>
+</body>
+</html>

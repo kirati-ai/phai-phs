@@ -1,0 +1,106 @@
+<?phs layout "main" ?>
+<?phs let title = "ภาษาไผ่ · PHS: เขียนเว็บง่าย ทำงานเป็น Rust"; ?>
+<section class="hero">
+  <div class="wrap hero-grid">
+    <div>
+      <span class="label">วิทยาทาน · ฟรี · ภาษาไทยก่อน</span>
+      <h1>เขียนเว็บง่าย<br><em>ทำงานเป็น Rust</em></h1>
+      <p class="lead">ภาษาไผ่ · PHS ให้คุณเขียนหน้าเว็บเป็น HTML ที่มีโค้ดแทรกอยู่ ไฟล์ละหน้า แบบที่คนทำเว็บคุ้นมือ
+      ก่อนขึ้นเว็บ ทุกหน้าถูกแปลงเป็น Rust แล้วรวมเป็นโปรแกรมเดียว เร็ว ผิดตรงไหนรู้ตั้งแต่ build และปลอดภัยโดยไม่ต้องจำ</p>
+      <div class="cta">
+        <a class="btn" href="/manual/start.html">เริ่มเลย</a>
+        <a class="btn ghost" href="/manual/index.html">อ่านคู่มือ</a>
+      </div>
+      <p class="tested">รุ่นทดสอบ <?= version().0 ?> · ยังไม่ออกรุ่นจริง · <a href="/changes">ดูว่าเปลี่ยนอะไรไปบ้าง</a></p>
+    </div>
+    <div class="hero-art">
+      <img class="hero-logo" src="/logo-3d.svg" alt="โลโก้ภาษาไผ่ · PHS" width="428" height="230">
+      <div class="code-win" aria-label="ตัวอย่างหน้า pages/shop.phs">
+        <div class="code-bar"><i></i><i></i><i></i><span>pages/shop.phs</span></div>
+<pre><code><span class="t">&lt;h1&gt;</span>สินค้าทั้งหมด<span class="t">&lt;/h1&gt;</span>
+<span class="k">&lt;?phs</span> for p in &amp;page.products { <span class="k">?&gt;</span>
+  <span class="t">&lt;a</span> <span class="a">href</span>=<span class="s">"/product/<span class="k">&lt;?=</span> p.id <span class="k">?&gt;</span>"</span><span class="t">&gt;</span>
+    <span class="k">&lt;?=</span> p.name <span class="k">?&gt;</span> · <span class="k">&lt;?=</span> baht(p.price) <span class="k">?&gt;</span>
+  <span class="t">&lt;/a&gt;</span>
+<span class="k">&lt;?phs</span> } <span class="k">?&gt;</span></code></pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="what" class="band">
+  <div class="wrap">
+    <span class="label">คืออะไร</span>
+    <h2>หนึ่งไฟล์คือหนึ่งหน้า</h2>
+    <p class="sub">ไฟล์ <code>pages/shop.phs</code> คือหน้า <code>/shop</code> ข้างในเป็น HTML ตรงไหนอยากแสดงค่าก็ใส่ <code>&lt;?= ค่า ?&gt;</code>
+    งานคิดของหน้า (ดึงข้อมูล รับฟอร์ม) อยู่ในไฟล์ <code>.rs</code> ข้างกัน หน้าจึงอ่านง่าย</p>
+    <div class="grid g3">
+      <div class="card"><span class="ic red">1</span><b>ผิดตรงไหน รู้ตั้งแต่ build</b><span>พิมพ์ชื่อผิด ลืมกรณีไม่มีข้อมูล ส่งชนิดผิด compiler ไม่ยอมสร้างโปรแกรม และบอกบรรทัดในไฟล์ .phs ที่คุณเขียน คนใช้เว็บจึงไม่เจอหน้าพังกลางคัน</span></div>
+      <div class="card"><span class="ic green">2</span><b>เร็ว เบา</b><span>ไม่มีการแปลภาษาตอนมีคนเปิดหน้า ร้านตัวอย่างอ่านสินค้า 100 แถวจากฐานข้อมูลทุกคำขอ ยังตอบได้ราว 2,000 หน้าต่อวินาที ใช้หน่วยความจำ 18 MB</span></div>
+      <div class="card"><span class="ic red">3</span><b>ปลอดภัยโดยไม่ต้องจำ</b><span>ทุกค่าถูก escape ตามที่ที่มันอยู่ ทุกฟอร์มมีตัวกัน CSRF และบน Linux แต่ละเว็บอยู่ในกำแพงของตัวเอง</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="band tint">
+  <div class="wrap">
+    <span class="label">ทำงานอย่างไร</span>
+    <h2>จากเครื่องที่เขียน ถึงเซิร์ฟเวอร์</h2>
+    <ol class="steps">
+      <li><code>phs new ร้าน</code><span>สร้างเว็บใหม่ พร้อมหน้าแรก</span></li>
+      <li><code>phs dev</code><span>เปิดดูที่เครื่องตัวเอง แก้ไฟล์แล้วบันทึก เบราว์เซอร์รีเฟรชให้เอง</span></li>
+      <li><code>phs pack --sign</code><span>ห่อทั้งเว็บเป็นไฟล์ .phsa ไฟล์เดียว พร้อมลายเซ็นของคุณ</span></li>
+      <li><code>phs serve</code><span>บนเซิร์ฟเวอร์ Linux: รันทุกเว็บของเครื่อง เปลี่ยนรุ่นใหม่โดยคนใช้ไม่หลุด</span></li>
+    </ol>
+    <p class="sub">เครื่องที่เขียนต้องมี Rust ส่วนเซิร์ฟเวอร์ไม่ต้องมีอะไรนอกจาก <code>phs</code> ไฟล์เดียวกับไฟล์ของเว็บ ไม่มีตัวแปลภาษาให้ต้องอัปเดต</p>
+  </div>
+</section>
+
+<section id="safe" class="band">
+  <div class="wrap">
+    <span class="label">ความปลอดภัย</span>
+    <h2>ค่าเริ่มต้นที่ปลอดภัย ตั้งแต่บรรทัดแรก</h2>
+    <div class="grid g2 checks">
+      <p><b>escape ตามที่</b>ข้อความ attribute URL และใน script แต่ละที่ escape คนละแบบ ภาษาไผ่รู้เองว่าค่าอยู่ที่ไหน</p>
+      <p><b>CSRF ทุกฟอร์ม</b>ใส่ให้เองทุก <code>&lt;form method="post"&gt;</code> และตรวจทั้งหัวคำขอและตัวกันก่อนอ่านฟอร์ม</p>
+      <p><b>CSP ทุกหน้า</b>script วิ่งได้เฉพาะจากเว็บเองหรือที่มีรหัสของคำตอบนั้น</p>
+      <p><b>กำแพงต่อเว็บ</b>บน Linux แต่ละเว็บอ่านได้แค่ของตัวเอง เขียนได้แค่โฟลเดอร์ข้อมูลของมัน และเรียกโปรแกรมอื่นไม่ได้</p>
+      <p><b>phs audit</b>ตรวจโค้ดของเว็บหาสิ่งที่ไม่ปลอดภัย เช่น SQL ที่ต่อข้อความเอง</p>
+      <p><b>ลงนามทุกรุ่น</b>เซิร์ฟเวอร์รันเฉพาะไฟล์เว็บที่ลงนามด้วยกุญแจที่คุณให้ไว้</p>
+      <p><b>ทนการถล่ม</b>คนที่ส่งช้า ๆ ค้างไว้ หรือเปิดการเชื่อมต่อทีละมาก ๆ ถูกตัด เว็บยังตอบคนอื่นได้</p>
+      <p><b>ทดสอบด้วยการโจมตี</b>ทุกส่วนที่รับข้อมูลจากข้างนอกถูก fuzz และมีชุดโจมตีที่รู้จักเป็นเทสต์ประจำ</p>
+    </div>
+  </div>
+</section>
+
+<section id="db" class="band tint">
+  <div class="wrap">
+    <span class="label">ฐานข้อมูล</span>
+    <h2>โค้ดชุดเดียว ต่อได้หลายฐาน</h2>
+    <p class="sub">เริ่มที่ฐานข้อมูลไผ่ที่อยู่ในโปรแกรมเดียวกับเว็บ ไม่ต้องตั้งเซิร์ฟเวอร์ วันหลังย้ายไปฐานอื่นด้วยการเปลี่ยนที่อยู่ใน <code>PHS_DB</code> อย่างเดียว
+    ทุกฐานในรายการนี้ ทดสอบกับร้านตัวอย่างแล้ว ยกเว้น Firebird</p>
+    <div class="chips">
+    <?phs for (name, href) in DBS { ?>
+      <a href="<?= href ?>"><?= name ?></a>
+    <?phs } ?>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap learn">
+    <div>
+      <span class="label">เรียน</span>
+      <h2>ยังไม่เคยเขียน Rust ก็เริ่มได้</h2>
+      <p class="sub">คู่มือภาษาไทยพาทำร้านแรกทีละขั้น และมีบทเรียน Rust 11 บท ตั้งแต่ตัวแปรจนถึงการจัดการข้อผิดพลาด</p>
+      <div class="cta">
+        <a class="btn" href="/manual/tutorial.html">ร้านแรก ทีละขั้น</a>
+        <a class="btn ghost" href="/manual/rust-01.html">เรียน Rust</a>
+      </div>
+    </div>
+    <div class="card note">
+      <b>รุ่นทดสอบ <?= version().0 ?></b>
+      <span>ยังไม่มีตัวติดตั้งสำเร็จรูป ตอนนี้ build จากต้นฉบับตาม<a href="/manual/install.html">หน้าติดตั้ง</a> ทุกการเปลี่ยนแปลงและการแก้บั๊กบันทึกพร้อมวันที่ไว้ที่<a href="/changes">ความเปลี่ยนแปลง</a></span>
+    </div>
+  </div>
+</section>

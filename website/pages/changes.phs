@@ -1,0 +1,26 @@
+<?phs layout "main" ?>
+<?phs let title = "ความเปลี่ยนแปลง · ภาษาไผ่ · PHS"; ?>
+<section class="band">
+  <div class="wrap narrow">
+    <span class="label">ความเปลี่ยนแปลง</span>
+    <h1 class="page-h">ทุกรุ่น ทุกการแก้บั๊ก บอกวันที่</h1>
+    <p class="sub">บันทึกนี้มาจากไฟล์ <code>CHANGELOG.md</code> ของโครงการโดยตรง ทุกครั้งที่ออกรุ่นหรือแก้บั๊ก จะเพิ่มบรรทัดที่นี่พร้อมวันที่</p>
+    <div class="legend"><span class="k new">ใหม่</span><span class="k fix">แก้บั๊ก</span><span class="k sec">ความปลอดภัย</span><span class="k rel">ออกรุ่น</span></div>
+    <?phs for r in &releases() { ?>
+    <div class="rel-head">
+      <h2><?= r.version ?></h2>
+      <span class="badge"><?= r.status ?></span>
+    </div>
+    <?phs for d in &r.days { ?>
+    <div class="day">
+      <h3><time datetime="<?= d.date ?>"><?= day_name(d.date) ?></time></h3>
+      <ul>
+      <?phs for c in &d.changes { ?>
+        <li><span class="k <?= kind_class(c.kind) ?>"><?= c.kind ?></span><span><?= c.text ?></span></li>
+      <?phs } ?>
+      </ul>
+    </div>
+    <?phs } ?>
+    <?phs } ?>
+  </div>
+</section>

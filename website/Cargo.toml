@@ -1,0 +1,21 @@
+# phai-phs.monrak.net: ภาษาไผ่'s own website, itself a site of ภาษาไผ่ · PHS. `phs dev` runs it;
+# `sh build.sh` exports it with the manual under /manual/ (html/), for the web server.
+[package]
+name = "phai-phs-website"
+version = "0.1.0"
+edition = "2021"
+publish = false
+authors = ["Phai Family by Monrak Net (Kirati Kittikhun)"]
+license = "MIT"
+
+[package.metadata.phs]
+title = "ภาษาไผ่ · PHS"
+
+[dependencies]
+phs = { path = "../crates/phs" }
+
+# a site is a workspace of its own
+[workspace]
+
+[profile.dev]
+debug = 0
