@@ -246,7 +246,8 @@ PHS ใช้ตัวนี้ตัวเดียว ทุกฐานข้
   (workspace ของตัวเอง: phai-data อยู่ใน phai-studio) ใช้ `phai-data` แบบไม่มี SSH; ร้านไผ่ใช้ phs-db แล้ว ล1ค ยังไม่ทำ:
   Cargo.lock ของร้านไผ่จึงมี native-tls, rsa และอื่นๆ เพิ่ม SSH: phai-ssh คัดลอกจาก phai-os มาไว้ที่ `crates/phai-ssh`
   (บน phai-crypto ของ phai-phs) และ phs-db ให้ phai-data ใช้ผ่าน `net::set_ssh` (`?ssh=user@host&ssh_key_file=...`)
-  ลองจริงกับ OpenSSH และ MariaDB 11.8.9 ใน Alpine-Phai แล้ว: ใช้ได้ทั้งหมด แต่คำสั่งละ 32-43 ms (ดู Studio docs/phs_blueprint.md พ2)
+  ลองจริงกับ OpenSSH และ MariaDB 11.8.9 ใน Alpine-Phai แล้ว: ใช้ได้ทั้งหมด ความช้าเพราะ phai-data เขียนคำขอเป็นหลายท่อน แก้แล้ว
+  (Studio): หลังแก้ 9-11 ms ต่อคำสั่ง เร็วกว่า `ssh -L` ของ OpenSSH ในเส้นทางเดียวกัน (12-15 ms) ดู Studio docs/phs_blueprint.md พ2
 - **ระหว่างรอ ล1ค:** บน Linux ให้ต่อฐานข้อมูลในเครื่องเดียวกัน หรือผ่าน SSH ด้วย phai-ssh ซึ่งเป็นของไผ่ทั้งเส้น ส่วนบน Windows ใช้ได้ทันที
 - **เสร็จเมื่อ:**
   - คำสั่ง SQL ของ API ของ Phai Desk รันผ่าน `phs::db` ได้ผลตรงกับเทสต์ PDO เดิม
