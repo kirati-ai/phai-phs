@@ -170,7 +170,7 @@ pub type Const = (&'static str, fn() -> R);
 pub fn register(classes: &'static [ClassInfo], functions: &'static [(&'static str, Method)], consts: &'static [Const]) {
     TABLE.get_or_init(|| {
         let mut t = Table { classes: HashMap::new(), functions: HashMap::new(), consts: HashMap::new() };
-        for c in BUILTIN.iter().chain(classes) {
+        for c in BUILTIN.iter().chain(super::datetime::CLASSES).chain(classes) {
             t.classes.insert(c.name.to_ascii_lowercase(), c);
         }
         for (n, m) in functions {
@@ -186,7 +186,7 @@ pub fn register(classes: &'static [ClassInfo], functions: &'static [(&'static st
 fn table() -> &'static Table {
     TABLE.get_or_init(|| {
         let mut t = Table { classes: HashMap::new(), functions: HashMap::new(), consts: HashMap::new() };
-        for c in BUILTIN.iter() {
+        for c in BUILTIN.iter().chain(super::datetime::CLASSES) {
             t.classes.insert(c.name.to_ascii_lowercase(), c);
         }
         t
@@ -608,6 +608,38 @@ pub fn own_function(lower: &str) -> Option<fn(&mut [Value]) -> R> {
                 }
             }
             Ok(Value::from(out))
+        },
+        "preg_match" => super::preg::preg_match,
+        "preg_match_all" => super::preg::preg_match_all,
+        "preg_replace" => super::preg::preg_replace,
+        "preg_replace_callback" => super::preg::preg_replace_callback,
+        "preg_split" => super::preg::preg_split,
+        "preg_quote" => super::preg::preg_quote,
+        "preg_grep" => super::preg::preg_grep,
+        "preg_last_error" => super::preg::preg_last_error,
+        "preg_last_error_msg" => super::preg::preg_last_error_msg,
+        "parse_str" => |a| {
+            let r = super::text::parse_query(&a.first().map(|v| v.bytes().into_owned()).unwrap_or_default());
+            if let Some(out) = a.get_mut(1) {
+                *out = Value::from(r);
+            }
+            Ok(Value::Null)
+        },
+        "array_walk" => |a| {
+            let cb = a.get(1).cloned().unwrap_or_default();
+            let extra = a.get(2).cloned();
+            let Some(Value::Array(items)) = a.first().cloned() else { return Ok(Value::Bool(false)) };
+            let mut out = (*items).clone();
+            for (k, v) in items.iter() {
+                let mut args = vec![v.clone(), Value::from(k.clone())];
+                if let Some(e) = &extra {
+                    args.push(e.clone());
+                }
+                invoke(&cb, &mut args)?;
+                out.set(k.clone(), args.swap_remove(0));
+            }
+            a[0] = Value::from(out);
+            Ok(Value::Bool(true))
         },
         "define" => |a| Ok(define(&a.first().cloned().unwrap_or_default(), &a.get(1).cloned().unwrap_or_default())),
         "defined" => |a| Ok(defined(&a.first().cloned().unwrap_or_default())),
@@ -1171,7 +1203,7 @@ pub fn type_name(v: &Value) -> String {
         Value::Bool(_) => "bool".into(),
         Value::Int(_) => "int".into(),
         Value::Float(_) => "float".into(),
-        Value::Str(_) => "string".into(),
+        Value::Str(_) | Value::Bytes(_) => "string".into(),
         Value::Array(_) => "array".into(),
         Value::Func(_) => "Closure".into(),
         Value::Obj(o) => o.class.name.into(),

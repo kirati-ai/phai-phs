@@ -10,7 +10,8 @@ license.workspace = true
 [dependencies]
 # where a value lands in HTML, read as phs build reads it (one tokenizer for both)
 phs-compile = { path = "../phs-compile" }
+# PHP's functions phs has and where (phs::php::f::rust_path, rt::own_function): the writer calls
+# only those, so its list and phs's never part
+phs = { path = "../phs" }
 
 [dev-dependencies]
-# the names of PHP's functions a page may call (phs::php::f::NAMES), checked against the writer's
-phs = { path = "../phs" }

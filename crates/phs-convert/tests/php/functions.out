@@ -1,0 +1,32 @@
+month 2026 12 4
+no thai
+2 [["1 0 obj","1","0"],["22 0 obj","22","0"]]
+world hello 1
+a2 b44 c666
+["decimal","12"," 2)"]
+a\.b\*c\? 0105512345678
+{"a":"1","b":["2","3"],"c":{"x":"ไทย"}}
+10,21,32
+ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+5031fe3d989c6d1537a013fa6e739da23463fdaec3b70137d828e36ace221bd0
+1cad4c8c354f9a8b13dfe7d12d75835d da39a3ee5e6b4b0d3255bfef95601890afd80709 1144481282
+11 00000102ffffffff020307 {"a":258,"b":4294967295,"c":515,"d":7}
+AAABAv////8CAwc= same 255
+3 a\'b\n -1 255
+DivisionByZeroError: Division by zero
+ValueError
+60 ok bad
+16 48
+array (
+  'a' => 1.5,
+  'b' => 
+  array (
+    0 => true,
+    1 => NULL,
+  ),
+)
+["a@b.co",false,true]
+newer {"scheme":"https","host":"phai.monrak.net","port":8443,"path":"\/a","query":"x=1"}
+file 11 same a
+gone
+00012 Hello World ["a","b,c","d"]

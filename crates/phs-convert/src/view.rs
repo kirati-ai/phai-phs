@@ -1141,9 +1141,9 @@ impl Writer<'_> {
                     } else if self.site.functions.contains(&lower) {
                         self.w.app.insert(AppName::Function(lower.clone()));
                         format!("app::{}({a}).page()", ident(&lower))
-                    } else if f_knows(&lower) {
-                        // one that calls back may throw, as the function it calls
-                        format!("f::{lower}({a}){}", if CALLS_BACK.contains(&lower.as_str()) { ".page()" } else { "" })
+                    } else if let Some(path) = phs::php::f::rust_path(&lower) {
+                        // one that may throw (it calls back, or PHP 8 throws from it): `.page()`
+                        format!("{path}({a}){}", if phs::php::f::throws(&lower) { ".page()" } else { "" })
                     } else {
                         self.todo(&format!("ฟังก์ชัน {bare}() ของ PHP ที่ phs::php ยังไม่มี"))
                     }
@@ -1424,18 +1424,6 @@ fn mentions(e: &Expr, name: &str) -> bool {
     });
     found
 }
-
-fn f_knows(name: &str) -> bool {
-    F_NAMES.contains(&name)
-}
-
-/// The functions `phs::php::f` has (kept in step with its `NAMES`; a test checks).
-/// PHP's functions in `phs::php::f` that call back and so may throw (`f::CALLS_BACK`).
-pub const CALLS_BACK: &[&str] = &["array_map", "array_filter"];
-
-pub const F_NAMES: &[&str] = &[
-    "htmlspecialchars", "htmlspecialchars_decode", "nl2br", "json_encode", "json_decode", "number_format", "round", "ceil", "floor", "abs", "intval", "floatval", "doubleval", "strval", "boolval", "max", "min", "array_sum", "strlen", "mb_strlen", "trim", "rtrim", "chop", "ltrim", "strtoupper", "strtolower", "mb_strtolower", "mb_strtoupper", "ucfirst", "substr", "mb_substr", "mb_strimwidth", "strpos", "strrpos", "str_contains", "str_starts_with", "str_ends_with", "str_replace", "str_pad", "str_repeat", "explode", "implode", "join", "rawurlencode", "urlencode", "http_build_query", "sprintf", "is_array", "is_string", "is_int", "is_integer", "is_long", "is_float", "is_double", "is_bool", "is_null", "is_numeric", "is_scalar", "is_callable", "count", "sizeof", "array_map", "array_filter", "array_keys", "array_values", "array_reverse", "array_merge", "array_replace", "array_combine", "array_flip", "array_column", "in_array", "array_search", "array_key_exists", "key_exists", "array_key_first", "array_key_last", "array_slice", "array_chunk", "array_unique", "array_diff_key", "array_diff", "array_intersect_key", "array_intersect_assoc", "array_unshift", "array_fill", "range", "date", "strtotime", "time", "mktime", "checkdate",
-];
 
 fn stmt_name(s: &S) -> &'static str {
     match s {

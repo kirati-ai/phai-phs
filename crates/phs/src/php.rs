@@ -26,6 +26,11 @@ pub enum Value {
     Int(i64),
     Float(f64),
     Str(Arc<str>),
+    /// A string that is not UTF-8 (PHP's strings are bytes: `random_bytes`, `pack`, a PDF read
+    /// from a file): made by [`Value::from_bytes`], which gives `Str` whenever the bytes are UTF-8.
+    /// What reads it as text sees it as UTF-8 with U+FFFD for what is not; what works on bytes
+    /// ([`Value::bytes`]: strlen, substr, ord, `.`, hash, base64, pack, files) sees the bytes.
+    Bytes(Arc<[u8]>),
     Array(Arc<Array>),
     Func(Func),
     /// An object: a handle, so every copy names the same one ([`rt`]).
@@ -129,6 +134,7 @@ impl fmt::Debug for Value {
             Value::Int(n) => write!(f, "{n}"),
             Value::Float(x) => write!(f, "{}", float_text(*x)),
             Value::Str(s) => write!(f, "{s:?}"),
+            Value::Bytes(b) => write!(f, "b{:?}", String::from_utf8_lossy(b)),
             Value::Array(a) => f.debug_map().entries(a.iter().map(|(k, v)| (Value::from(k.clone()), v))).finish(),
             Value::Func(_) => f.write_str("Closure"),
             Value::Obj(o) => write!(f, "{}#{} {:?}", o.class.name, o.id, Value::from(o.to_array())),
@@ -153,6 +159,7 @@ impl Key {
         match v {
             Value::Int(n) => Key::Int(*n),
             Value::Str(s) => Key::of_str(s),
+            Value::Bytes(b) => Key::of_str(&String::from_utf8_lossy(b)),
             Value::Bool(b) => Key::Int(*b as i64),
             Value::Float(x) if x.is_finite() => Key::Int(x.trunc() as i64),
             Value::Float(_) => Key::Int(0),
@@ -360,6 +367,7 @@ impl Value {
             Value::Int(n) => *n != 0,
             Value::Float(x) => *x != 0.0,
             Value::Str(s) => !(s.is_empty() || &**s == "0"),
+            Value::Bytes(_) => true,
             Value::Array(a) => !a.is_empty(),
             Value::Func(_) | Value::Obj(_) => true,
         }
@@ -388,6 +396,17 @@ impl Value {
                     let i = if n < 0 { b.len() as i64 + n } else { n };
                     if i >= 0 && (i as usize) < b.len() {
                         Value::from(String::from_utf8_lossy(&b[i as usize..i as usize + 1]).into_owned())
+                    } else {
+                        Value::Null
+                    }
+                }
+                Key::Str(_) => Value::Null,
+            },
+            Value::Bytes(b) => match k {
+                Key::Int(n) => {
+                    let i = if n < 0 { b.len() as i64 + n } else { n };
+                    if i >= 0 && (i as usize) < b.len() {
+                        Value::from_bytes(vec![b[i as usize]])
                     } else {
                         Value::Null
                     }
@@ -467,6 +486,7 @@ impl Value {
                 None => 0,
             },
             Value::Array(a) => !a.is_empty() as i64,
+            Value::Bytes(b) => Value::from(String::from_utf8_lossy(b).into_owned()).int(),
             Value::Func(_) | Value::Obj(_) => 1,
         }
     }
@@ -480,6 +500,7 @@ impl Value {
                 Some(Num::Float(x)) => x,
                 None => 0.0,
             },
+            Value::Bytes(b) => Value::from(String::from_utf8_lossy(b).into_owned()).float(),
             other => other.int() as f64,
         }
     }
@@ -489,12 +510,35 @@ impl Value {
         self.to_string()
     }
 
+    /// A string of bytes as PHP keeps it: `Str` when they are UTF-8, else `Bytes`.
+    pub fn from_bytes(b: Vec<u8>) -> Value {
+        match String::from_utf8(b) {
+            Ok(s) => Value::from(s),
+            Err(e) => Value::Bytes(e.into_bytes().into()),
+        }
+    }
+
+    /// `(string)` as bytes: a `Bytes` string's own, any other value's text.
+    pub fn bytes(&self) -> std::borrow::Cow<'_, [u8]> {
+        match self {
+            Value::Str(s) => std::borrow::Cow::Borrowed(s.as_bytes()),
+            Value::Bytes(b) => std::borrow::Cow::Borrowed(b),
+            other => std::borrow::Cow::Owned(other.to_string().into_bytes()),
+        }
+    }
+
+    /// Whether the value is a string (of either kind).
+    pub fn is_string(&self) -> bool {
+        matches!(self, Value::Str(_) | Value::Bytes(_))
+    }
+
     /// The number a value is in arithmetic.
     fn num(&self) -> Num {
         match self {
             Value::Int(n) => Num::Int(*n),
             Value::Float(x) => Num::Float(*x),
             Value::Str(s) => number_prefix(s).unwrap_or(Num::Int(0)),
+            Value::Bytes(_) => Value::from(self.to_string()).num(),
             other => Num::Int(other.int()),
         }
     }
@@ -572,6 +616,11 @@ impl Value {
 
     /// `.`.
     pub fn concat(&self, o: &Value) -> Value {
+        if matches!(self, Value::Bytes(_)) || matches!(o, Value::Bytes(_)) {
+            let mut b = self.bytes().into_owned();
+            b.extend_from_slice(&o.bytes());
+            return Value::from_bytes(b);
+        }
         let mut s = self.to_string();
         s.push_str(&o.to_string());
         Value::from(s)
@@ -579,6 +628,9 @@ impl Value {
 
     /// `===`.
     pub fn same(&self, o: &Value) -> bool {
+        if matches!(self, Value::Bytes(_)) || matches!(o, Value::Bytes(_)) {
+            return self.is_string() && o.is_string() && self.bytes() == o.bytes();
+        }
         match (self, o) {
             (Value::Null, Value::Null) => true,
             (Value::Bool(a), Value::Bool(b)) => a == b,
@@ -627,6 +679,10 @@ impl Value {
     pub fn cmp_loose(&self, o: &Value) -> Option<std::cmp::Ordering> {
         use Value::*;
         match (self, o) {
+            // a string that is not UTF-8: by its bytes against another string, else as its text
+            (Bytes(_), Bytes(_) | Str(_)) | (Str(_), Bytes(_)) => Some(self.bytes().cmp(&o.bytes())),
+            (Bytes(b), _) => Value::from(String::from_utf8_lossy(b).into_owned()).cmp_loose(o),
+            (_, Bytes(b)) => self.cmp_loose(&Value::from(String::from_utf8_lossy(b).into_owned())),
             (Null, Null) => Some(std::cmp::Ordering::Equal),
             (Bool(_), _) | (_, Bool(_)) | (Null, _) | (_, Null) => {
                 // with null on one side a string compares as a string ("" == null)
@@ -922,6 +978,7 @@ impl fmt::Display for Value {
             Value::Int(n) => write!(f, "{n}"),
             Value::Float(x) => f.write_str(&float_text(*x)),
             Value::Str(s) => f.write_str(s),
+            Value::Bytes(b) => f.write_str(&String::from_utf8_lossy(b)),
             Value::Array(_) => f.write_str("Array"),
             Value::Func(_) => f.write_str("Closure"),
             // `(string) $o`: its __toString (an object without one is a TypeError in PHP: its class's name here)
@@ -982,6 +1039,8 @@ fn json_at(v: &Value, flags: i64, depth: usize, out: &mut String) {
             }
         }
         Value::Str(s) => json_str(s, flags, out),
+        // not UTF-8: json_encode gives false unless JSON_INVALID_UTF8_SUBSTITUTE (f::json_encode)
+        Value::Bytes(b) => json_str(&String::from_utf8_lossy(b), flags, out),
         Value::Array(a) => {
             let pretty = flags & PRETTY_PRINT != 0;
             let nl = |out: &mut String, d: usize| {
@@ -1071,7 +1130,13 @@ impl ToJson for Value {
 
 /// PHP's functions the converted pages use, each taking its arguments as a list (as PHP passes
 /// them): a missing argument is PHP's default.
+pub mod datetime;
 pub mod f;
+pub mod file;
+pub mod hash;
+pub mod preg;
+pub mod re;
+pub mod text;
 pub mod rt;
 
 /// What a converted page sees: the value, its makers and PHP's functions.
@@ -1079,6 +1144,7 @@ pub mod prelude {
     pub use super::rt::{self, Ctx, Page, Throw, K, R};
     pub use super::{arr, func, func_r, v, Array, Key, Value, NULL};
     pub use super::f;
+    pub use super::{datetime, file, hash, preg, text};
 }
 
 #[cfg(test)]

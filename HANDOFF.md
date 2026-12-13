@@ -816,3 +816,37 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
 
 - Pushed to GitHub (เจ้านาย "แล้ว push เอาตัวนี้ละไปไว้บนเว็บ"): b0a10bc..b5ee81a, 17 commits (this session's and Studio's convert work); then deployed live
   from a clean worktree of b5ee81a (Studio's uncommitted php work left out) as 299254473ba4, 66 s, 27 pages checked before the swap
+
+## 2026-12-13 (ต่อ): พ4 ก4.2 ฟังก์ชันของ PHP ที่บัญชีไผ่ใช้ (Phai Studio's session, Studio's phs_blueprint พ4)
+
+เจ้านาย: "Go on to ก4.2". ทุกตัวเทียบกับ `D:\DesktopServer\php82\php.exe` (php 8.2)
+- **`phs::php::re`** regex ของเราเอง (เขียนจากเอกสารของ PCRE ไม่ใช่ wrapper): backtracking มี stack ของตัวเอง, `/../flags` ตัวคั่นใดก็ได้
+  (`i m s x u D U A`), class, `\d\w\s\h\v\R\N`, `\p{L,Lu,Ll,N,Nd,P,S,Z,M,Thai,Latin,Han,Any}`, POSIX class, anchor, group ชื่อ (สามแบบ),
+  lookahead/lookbehind (ยาวคงที่ต่อทางเลือก), back reference, quantifier greedy/lazy/possessive, inline flag, `\Q..\E`. ไม่มี `u` อ่านเป็น byte.
+  **ไม่ค้าง:** จำนวนก้าวมีเพดาน 20 ล้าน + 20 ต่อ byte ของข้อความ: `(a+)+$` กับ a 40 ตัวแล้ว b คืน false เหมือน PHP (backtrack limit),
+  `.*?` บน 5 MB ทำเสร็จ. pattern compile ครั้งเดียวต่อ thread (เก็บ 4096)
+- **`phs::php::preg`**: `preg_match`, `preg_match_all` (PATTERN/SET order, OFFSET_CAPTURE, UNMATCHED_AS_NULL, ชื่อ group), `preg_replace`
+  (array, `$1 \1 ${1}`, limit, count), `preg_replace_callback`, `preg_split` (NO_EMPTY, DELIM_CAPTURE, OFFSET_CAPTURE), `preg_quote`, `preg_grep`,
+  `preg_last_error(_msg)`; test `tests/preg.rs` 123 กรณีตรงกับ php 8.2
+- **`Value::Bytes`**: string ที่ไม่ใช่ UTF-8 (ผลของ `pack`, `random_bytes`, `hash(.., true)`, `base64_decode`, ไฟล์) อยู่เป็น byte ครบ
+  (`Value::from_bytes` ให้ `Str` เมื่อเป็น UTF-8), `strlen`/`substr`/`.`/`===`/`$s[i]` เป็น byte; `json_encode` ให้ false เหมือน PHP
+- **`phs::php::hash`**: `hash`/`hash_hmac`/`hash_file` (md5 sha1 sha256 sha384 sha512 crc32b; ตัวอื่น ValueError), `hash_equals` (เวลาคงที่),
+  `md5` `sha1` `crc32`, `random_bytes`/`random_int` (จาก kernel ไม่มี modulo bias), `password_hash`/`password_verify` (bcrypt `$2y$` ของเรา:
+  ตาราง Blowfish คำนวณจากเลขฐานสิบหกของ π โดย `tools/pi-hex.py` ไม่ได้คัดลอก; ตรวจกับ hash ที่ `crypt()`/`password_hash` ของ PHP ทำ
+  ทั้งสองทาง, รหัสยาวเกิน 72 byte ตัดเหมือน PHP; อ่าน `$6$` ด้วย), `password_needs_rehash`, `password_get_info`
+- **`phs::php::text`**: string, base64 (strict), `pack`/`unpack` (ทุกรหัส), `iconv`/`mb_convert_encoding` (TIS-620, Windows-874 ใน iconv;
+  mbstring ปฏิเสธเหมือน PHP), `parse_url`, `version_compare`, `filter_var`, `var_export`, คณิต, array ที่ขาด, `ini_*`, เขตเวลา
+- **`phs::php::file`**: ไฟล์ในโฟลเดอร์ของเว็บ (`site_path`): อ่าน เขียน (LOCK_EX เขียนไฟล์ชั่วคราวแล้ว rename) `mkdir` `glob` (ไม่ระเบิดเวลา)
+  `scandir` `realpath` `pathinfo`...; URL ใน `file_get_contents` เป็น false พร้อมจุดนี้ต้องดู
+- **`phs::php::datetime`**: `DateTime`/`DateTimeImmutable`/`DateTimeZone`/`DateInterval`, `strtotime` (รูปแบบที่ ERP ใช้ + `next month`,
+  `first day of`, `ago`...), `createFromFormat`, `diff` (เดือนนับแบบ PHP), `modify`, `setTimezone`; เขตเวลาที่ไม่มีเวลาฤดูร้อน
+- **`f.rs`**: ฟังก์ชันในโมดูลอื่นอยู่ในตาราง `MORE_R`/`MORE_V` พร้อมทางของมันใน Rust: `f::rust_path`, `knows`, `throws`.
+  **phs-convert ถามที่นี่** (`F_NAMES`/`CALLS_BACK`/`RT_OWN` ของมันเองหายไป, phs เป็น dependency ปกติ): รายชื่อของตัวเขียนกับของ phs
+  ไม่มีวันแยกกัน. closure ที่รับ `&$v` (ที่ `array_walk` ส่ง) เขียนกลับให้ผู้เรียกแล้ว (เดิมเป็นจุดนี้ต้องดู)
+- **ตรวจผ่านตัวแปลง:** `tests/php/dates.php`, `functions.php` (preg ที่เขียนลง `$m`, `parse_str`, `array_walk` by-ref, hash, pack, bytes,
+  ไฟล์, exception ของ `intdiv` และ `hash`, bcrypt) แปลง build รัน: ตรงกับ php 8.2 ทุกตัวอักษร (`run_php` 5 โปรแกรม)
+- **บัญชีไผ่:** แปลงใหม่ 10.3 วินาที, `phs build` ผ่าน 126.6 วินาที. ฟังก์ชันของ PHP ที่ยังไม่มี **119 → 39 ชื่อ**: เหลือแต่ของทีหลัง
+  (session/header/`http_response_code` ของ ก4.3; curl, openssl, proc_open, stream/socket, gz/inflate, `getimagesizefromstring`)
+- Tests: phs 82 + 40 + more 5 + preg 2, phs-convert 24 + run_php 1; clippy ไฟล์ของงานนี้สะอาด (เหลือ 2 ของ test เก่าใน rt.rs)
+- ยังขาด: output ของ `echo`/`ob_*` เป็น String: ส่ง byte ออก (รูป, PDF) ต้องมี Response ที่เป็น byte ใน ก4.3
+- ต่อไป: ก4.3 ชั้น pure (route, Request/Response/session/superglobals/CSRF, PDO บน phs-db), ก4.4 view ที่ทำงานเอง 45

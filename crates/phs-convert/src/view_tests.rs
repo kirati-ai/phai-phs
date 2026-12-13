@@ -133,9 +133,10 @@ fn copies_only_where_a_value_is_kept() {
 }
 
 #[test]
-fn php_functions_a_page_calls_are_there() {
-    for n in F_NAMES {
-        assert!(phs::php::f::NAMES.contains(n), "{n} is not in phs::php::f");
-    }
-    assert_eq!(CALLS_BACK, phs::php::f::CALLS_BACK);
+fn php_functions_are_found_where_they_are() {
+    assert_eq!(phs::php::f::rust_path("strlen").as_deref(), Some("f::strlen"));
+    assert_eq!(phs::php::f::rust_path("ADDCSLASHES").as_deref(), Some("text::addcslashes"));
+    assert_eq!(phs::php::f::rust_path("sha1").as_deref(), Some("hash::sha1_fn"));
+    assert!(phs::php::f::throws("array_map") && phs::php::f::throws("intdiv") && !phs::php::f::throws("strlen"));
+    assert!(phs::php::f::rust_path("no_such_function").is_none());
 }

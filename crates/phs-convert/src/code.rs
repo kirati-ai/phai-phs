@@ -25,7 +25,7 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::ast::*;
-use crate::view::{lit, php_const, php_int, CALLS_BACK, F_NAMES};
+use crate::view::{lit, php_const, php_int};
 
 /// A place the writer could not write as the PHP means it.
 #[derive(Clone, Debug)]
@@ -120,14 +120,6 @@ const PHP_BY_REF: &[(&str, &[usize])] = &[
     ("similar_text", &[2]),
     ("end", &[]),
     ("reset", &[]),
-];
-
-/// PHP's functions `rt` has (objects, classes, output, those that write into an argument).
-const RT_OWN: &[&str] = &[
-    "sort", "rsort", "usort", "asort", "arsort", "uasort", "ksort", "krsort", "uksort", "array_push", "array_pop", "array_shift", "array_unshift", "array_splice", "end", "reset", "current", "key",
-    "get_class", "get_parent_class", "get_object_vars", "is_object", "is_a", "is_subclass_of", "class_exists", "interface_exists", "enum_exists", "function_exists", "method_exists",
-    "property_exists", "spl_object_id", "spl_object_hash", "call_user_func", "call_user_func_array", "is_callable", "iterator_to_array", "define", "defined", "ob_start", "ob_get_clean",
-    "ob_get_contents", "ob_end_clean", "ob_get_level",
 ];
 
 const SUPERGLOBALS: &[&str] = &["_GET", "_POST", "_SERVER", "_SESSION", "_COOKIE", "_FILES", "_REQUEST", "_ENV", "GLOBALS"];
@@ -1769,12 +1761,13 @@ impl<'w, 'a> Fx<'w, 'a> {
             _ => {}
         }
         let by_ref: Vec<usize> = PHP_BY_REF.iter().find(|(n, _)| *n == bare).map(|(_, r)| r.to_vec()).unwrap_or_default();
-        if F_NAMES.contains(&bare.as_str()) && !RT_OWN.contains(&bare.as_str()) && by_ref.is_empty() && !args.iter().any(|a| a.spread || a.name.is_some()) {
+        let own = phs::php::rt::own_function(&bare).is_some();
+        if let Some(path) = phs::php::f::rust_path(&bare).filter(|_| !own && by_ref.is_empty() && !args.iter().any(|a| a.spread || a.name.is_some())) {
             let a: Vec<String> = args.iter().map(|a| self.expr(&a.value)).collect();
-            let call = format!("f::{bare}(&[{}])", a.join(", "));
-            return if CALLS_BACK.contains(&bare.as_str()) { self.q(&call) } else { call };
+            let call = format!("{path}(&[{}])", a.join(", "));
+            return if phs::php::f::throws(&bare) { self.q(&call) } else { call };
         }
-        if !RT_OWN.contains(&bare.as_str()) && !F_NAMES.contains(&bare.as_str()) {
+        if !own && !phs::php::f::knows(&bare) {
             *self.fw.missing.entry(bare.clone()).or_default() += 1;
         }
         self.with_args(args, &by_ref, None, |a| format!("rt::fcall({}, {a})", lit(&bare)))
@@ -1927,11 +1920,15 @@ impl<'w, 'a> Fx<'w, 'a> {
                 format!("Ok({x})")
             }
         };
-        let by_ref: Vec<usize> = params.iter().enumerate().filter(|(_, p)| p.by_ref).map(|(i, _)| i).collect();
-        if !by_ref.is_empty() {
-            let code = self.fw.src.get(self.line.saturating_sub(1) as usize).map(|l| l.trim().to_string()).unwrap_or_default();
-            self.fw.spot(self.line, format!("closure ที่รับ &$x: ค่าที่เปลี่ยนไม่กลับไปหาผู้เรียก / takes &$x: what it changes does not go back: `{code}`"));
-        }
+        // a parameter by reference (`function (&$v)`, as array_walk passes one): given back into
+        // the caller's place however the body ends, as a function's is
+        let by_ref: Vec<(usize, String)> = params.iter().enumerate().filter(|(_, p)| p.by_ref).map(|(i, p)| (i, ident(&p.name))).collect();
+        let body_code = if by_ref.is_empty() {
+            body_code
+        } else {
+            let back: String = by_ref.iter().map(|(i, n)| format!("if let Some(s) = a_.get_mut({i}) {{ *s = {n}.clone(); }} ")).collect();
+            format!("let __r = (|| -> R {{ {body_code} }})(); {back}__r")
+        };
         format!("{outer}func_r(move |a_: &mut [Value]| -> R {{ {inner}{body_code} }}) }}")
     }
 }

@@ -27,6 +27,13 @@ fn list(a: &[Value], i: usize) -> Array {
 
 /// `a . b . c`: the values as one string.
 pub fn cat(parts: &[Value]) -> Value {
+    if parts.iter().any(|p| matches!(p, Value::Bytes(_))) {
+        let mut out = Vec::new();
+        for p in parts {
+            out.extend_from_slice(&p.bytes());
+        }
+        return Value::from_bytes(out);
+    }
     let mut out = String::new();
     for p in parts {
         use std::fmt::Write;
@@ -120,6 +127,18 @@ pub fn nl2br(a: &[Value]) -> Value {
 
 /// `json_encode($v, $flags)`.
 pub fn json_encode(a: &[Value]) -> Value {
+    // a string that is not UTF-8 makes it false (JSON_ERROR_UTF8), unless the flags say to
+    // write U+FFFD (JSON_INVALID_UTF8_SUBSTITUTE) or leave it out (JSON_INVALID_UTF8_IGNORE: here as U+FFFD too)
+    fn has_bytes(v: &Value, depth: usize) -> bool {
+        match v {
+            Value::Bytes(_) => true,
+            Value::Array(a) if depth < 512 => a.values().any(|x| has_bytes(x, depth + 1)),
+            _ => false,
+        }
+    }
+    if arg(a, 1).int() & 0x30_0000 == 0 && has_bytes(&arg(a, 0), 0) {
+        return Value::Bool(false);
+    }
     let mut out = String::new();
     json(&arg(a, 0), arg(a, 1).int(), &mut out);
     Value::from(out)
@@ -390,7 +409,7 @@ pub fn array_sum(a: &[Value]) -> Value {
 // ---- strings ------------------------------------------------------------------------------
 
 pub fn strlen(a: &[Value]) -> Value {
-    Value::Int(s(a, 0).len() as i64)
+    Value::Int(arg(a, 0).bytes().len() as i64)
 }
 
 pub fn mb_strlen(a: &[Value]) -> Value {
@@ -474,10 +493,10 @@ fn span(len: i64, start: i64, length: Option<i64>) -> (usize, usize) {
 /// `substr($s, $start, $length = null)`, in bytes as PHP's (a cut inside a Thai letter is kept as
 /// the bytes PHP gives, shown as U+FFFD).
 pub fn substr(a: &[Value]) -> Value {
-    let t = s(a, 0);
-    let b = t.as_bytes();
+    let t = arg(a, 0);
+    let b = t.bytes();
     let (st, end) = span(b.len() as i64, arg(a, 1).int(), has(a, 2).then(|| arg(a, 2).int()));
-    Value::from(String::from_utf8_lossy(&b[st..end]).into_owned())
+    Value::from_bytes(b[st..end].to_vec())
 }
 
 /// `mb_substr`: in characters.
@@ -822,7 +841,7 @@ pub fn is_array(a: &[Value]) -> Value {
 }
 
 pub fn is_string(a: &[Value]) -> Value {
-    Value::Bool(matches!(arg(a, 0), Value::Str(_)))
+    Value::Bool(arg(a, 0).is_string())
 }
 
 pub fn is_int(a: &[Value]) -> Value {
@@ -1292,38 +1311,9 @@ pub fn date_text(format: &str, ts: i64, zone: i64) -> String {
     out
 }
 
-/// `strtotime($text)` for what pages write: `Y-m-d`, `Y-m-d H:i[:s]`, `now`, `today`; else false.
+/// `strtotime($datetime, $baseTimestamp = null)`: PHP's date formats ([`super::datetime`]).
 pub fn strtotime(a: &[Value]) -> Value {
-    let t = s(a, 0);
-    let t = t.trim();
-    if t.eq_ignore_ascii_case("now") {
-        return Value::Int(now());
-    }
-    let z = zone();
-    if t.eq_ignore_ascii_case("today") {
-        let day = (now() + z).div_euclid(86400);
-        return Value::Int(day * 86400 - z);
-    }
-    let (date, time) = t.split_once([' ', 'T']).unwrap_or((t, ""));
-    let mut dp = date.split('-');
-    let (Some(y), Some(m), Some(d), None) = (dp.next(), dp.next(), dp.next(), dp.next()) else { return Value::Bool(false) };
-    let (Ok(y), Ok(m), Ok(d)) = (y.parse::<i64>(), m.parse::<i64>(), d.parse::<i64>()) else { return Value::Bool(false) };
-    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
-        return Value::Bool(false);
-    }
-    let mut secs = 0;
-    if !time.is_empty() {
-        let tp: Vec<&str> = time.split(':').collect();
-        if !(2..=3).contains(&tp.len()) {
-            return Value::Bool(false);
-        }
-        let n: Vec<i64> = tp.iter().filter_map(|x| x.split('.').next().and_then(|x| x.parse().ok())).collect();
-        if n.len() != tp.len() || n[0] > 24 || n[1] > 59 || n.get(2).is_some_and(|s| *s > 60) {
-            return Value::Bool(false);
-        }
-        secs = n[0] * 3600 + n[1] * 60 + n.get(2).copied().unwrap_or(0);
-    }
-    Value::Int(days_from_civil(y, m, d) * 86400 + secs - z)
+    super::datetime::strtotime(a)
 }
 
 pub fn time(_: &[Value]) -> Value {
@@ -1369,23 +1359,215 @@ impl Fun {
 }
 
 /// PHP's functions here that call back (they may throw): `f::array_map(...)?`.
-pub const CALLS_BACK: &[&str] = &["array_map", "array_filter"];
+pub const CALLS_BACK: &[&str] = &["array_map", "array_filter", "array_reduce"];
 
 pub fn by_name(name: &str) -> Option<Fun> {
     let name = name.trim_start_matches('\\').to_ascii_lowercase();
     if let Some(f) = by_name_r(&name) {
         return Some(Fun::R(f));
     }
-    by_name_v(&name).map(Fun::V)
+    by_name_v(&name).map(Fun::V).or_else(|| more_v(&name).map(Fun::V))
+}
+
+/// Whether PHP's function of this name is here (the converter calls only these).
+pub fn knows(name: &str) -> bool {
+    by_name(name).is_some()
+}
+
+/// Whether it may throw (it calls back, or PHP 8 throws a ValueError from it): `f::x(...)?`.
+pub fn throws(name: &str) -> bool {
+    matches!(by_name(name), Some(Fun::R(_)))
 }
 
 fn by_name_r(name: &str) -> Option<fn(&[Value]) -> rt::R> {
     Some(match name {
         "array_map" => array_map,
         "array_filter" => array_filter,
-        _ => return None,
+        _ => return MORE_R.iter().find(|(n, ..)| *n == name).map(|(.., f)| *f),
     })
 }
+
+/// A row of PHP's functions kept in another module: its PHP name, its Rust path, the function.
+pub type More<T> = (&'static str, &'static str, fn(&[Value]) -> T);
+
+/// PHP's functions in the other modules (text.rs, hash.rs, file.rs, datetime.rs): its name, where
+/// it is in Rust (what the converter writes), and the function. These may throw.
+pub const MORE_R: &[More<rt::R>] = &[
+    ("array_reduce", "text::array_reduce", super::text::array_reduce),
+    ("hash", "hash::hash", super::hash::hash),
+    ("hash_hmac", "hash::hash_hmac", super::hash::hash_hmac),
+    ("hash_file", "hash::hash_file", super::hash::hash_file),
+    ("hash_equals", "hash::hash_equals", super::hash::hash_equals),
+    ("random_bytes", "hash::random_bytes", super::hash::random_bytes),
+    ("random_int", "hash::random_int", super::hash::random_int),
+    ("password_hash", "hash::password_hash", super::hash::password_hash),
+    ("intdiv", "text::intdiv", super::text::intdiv),
+    ("strncmp", "text::strncmp", super::text::strncmp),
+    ("strncasecmp", "text::strncasecmp", super::text::strncasecmp),
+    ("chunk_split", "text::chunk_split", super::text::chunk_split),
+    ("str_split", "text::str_split", super::text::str_split),
+    ("mb_str_split", "text::mb_str_split", super::text::mb_str_split),
+    ("mb_convert_encoding", "text::mb_convert_encoding", super::text::mb_convert_encoding),
+    ("wordwrap", "text::wordwrap", super::text::wordwrap),
+    ("stripos", "text::stripos", super::text::stripos),
+    ("substr_count", "text::substr_count", super::text::substr_count),
+    ("version_compare", "text::version_compare", super::text::version_compare),
+    ("base_convert", "text::base_convert", super::text::base_convert),
+    ("pack", "text::pack", super::text::pack),
+    ("unpack", "text::unpack", super::text::unpack),
+];
+
+/// The same, for those that cannot throw.
+pub const MORE_V: &[More<Value>] = &[
+    ("hash_algos", "hash::hash_algos", super::hash::hash_algos),
+    ("md5", "hash::md5", super::hash::md5),
+    ("sha1", "hash::sha1_fn", super::hash::sha1_fn),
+    ("md5_file", "hash::md5_file", super::hash::md5_file),
+    ("sha1_file", "hash::sha1_file", super::hash::sha1_file),
+    ("crc32", "hash::crc32_fn", super::hash::crc32_fn),
+    ("mt_rand", "hash::mt_rand", super::hash::mt_rand),
+    ("rand", "hash::mt_rand", super::hash::mt_rand),
+    ("mt_getrandmax", "hash::getrandmax", super::hash::getrandmax),
+    ("getrandmax", "hash::getrandmax", super::hash::getrandmax),
+    ("lcg_value", "hash::lcg_value", super::hash::lcg_value),
+    ("uniqid", "hash::uniqid", super::hash::uniqid),
+    ("password_verify", "hash::password_verify", super::hash::password_verify),
+    ("password_needs_rehash", "hash::password_needs_rehash", super::hash::password_needs_rehash),
+    ("password_get_info", "hash::password_get_info", super::hash::password_get_info),
+    ("file_exists", "file::file_exists", super::file::file_exists),
+    ("is_file", "file::is_file", super::file::is_file),
+    ("is_dir", "file::is_dir", super::file::is_dir),
+    ("is_readable", "file::is_readable", super::file::is_readable),
+    ("is_writable", "file::is_writable", super::file::is_writable),
+    ("is_writeable", "file::is_writable", super::file::is_writable),
+    ("file_get_contents", "file::file_get_contents", super::file::file_get_contents),
+    ("file_put_contents", "file::file_put_contents", super::file::file_put_contents),
+    ("file", "file::file", super::file::file),
+    ("mkdir", "file::mkdir", super::file::mkdir),
+    ("rmdir", "file::rmdir", super::file::rmdir),
+    ("unlink", "file::unlink", super::file::unlink),
+    ("rename", "file::rename", super::file::rename),
+    ("copy", "file::copy", super::file::copy),
+    ("touch", "file::touch", super::file::touch),
+    ("filemtime", "file::filemtime", super::file::filemtime),
+    ("filesize", "file::filesize", super::file::filesize),
+    ("realpath", "file::realpath", super::file::realpath),
+    ("scandir", "file::scandir", super::file::scandir),
+    ("glob", "file::glob", super::file::glob),
+    ("clearstatcache", "file::clearstatcache", super::file::clearstatcache),
+    ("sys_get_temp_dir", "file::sys_get_temp_dir", super::file::sys_get_temp_dir),
+    ("tempnam", "file::tempnam", super::file::tempnam),
+    ("basename", "file::basename", super::file::basename),
+    ("dirname", "file::dirname", super::file::dirname),
+    ("pathinfo", "file::pathinfo", super::file::pathinfo),
+    ("addcslashes", "text::addcslashes", super::text::addcslashes),
+    ("addslashes", "text::addslashes", super::text::addslashes),
+    ("stripslashes", "text::stripslashes", super::text::stripslashes),
+    ("strcmp", "text::strcmp", super::text::strcmp),
+    ("strcasecmp", "text::strcasecmp", super::text::strcasecmp),
+    ("strnatcmp", "text::strnatcmp", super::text::strnatcmp),
+    ("strnatcasecmp", "text::strnatcasecmp", super::text::strnatcasecmp),
+    ("ord", "text::ord", super::text::ord),
+    ("chr", "text::chr", super::text::chr),
+    ("bin2hex", "text::bin2hex", super::text::bin2hex),
+    ("hex2bin", "text::hex2bin", super::text::hex2bin),
+    ("base64_encode", "text::base64_encode", super::text::base64_encode),
+    ("base64_decode", "text::base64_decode", super::text::base64_decode),
+    ("ucwords", "text::ucwords", super::text::ucwords),
+    ("lcfirst", "text::lcfirst", super::text::lcfirst),
+    ("substr_replace", "text::substr_replace", super::text::substr_replace),
+    ("strtok", "text::strtok", super::text::strtok),
+    ("str_getcsv", "text::str_getcsv", super::text::str_getcsv),
+    ("vsprintf", "text::vsprintf", super::text::vsprintf),
+    ("printf", "text::printf", super::text::printf),
+    ("vprintf", "text::vprintf", super::text::vprintf),
+    ("rawurldecode", "text::rawurldecode", super::text::rawurldecode),
+    ("urldecode", "text::urldecode", super::text::urldecode),
+    ("mb_strcut", "text::mb_strcut", super::text::mb_strcut),
+    ("iconv", "text::iconv", super::text::iconv),
+    ("mb_convert_case", "text::mb_convert_case", super::text::mb_convert_case),
+    ("mb_internal_encoding", "text::mb_internal_encoding", super::text::mb_internal_encoding),
+    ("ctype_digit", "text::ctype_digit", super::text::ctype_digit),
+    ("ctype_alpha", "text::ctype_alpha", super::text::ctype_alpha),
+    ("ctype_alnum", "text::ctype_alnum", super::text::ctype_alnum),
+    ("ctype_upper", "text::ctype_upper", super::text::ctype_upper),
+    ("ctype_lower", "text::ctype_lower", super::text::ctype_lower),
+    ("ctype_space", "text::ctype_space", super::text::ctype_space),
+    ("ctype_xdigit", "text::ctype_xdigit", super::text::ctype_xdigit),
+    ("ctype_punct", "text::ctype_punct", super::text::ctype_punct),
+    ("strrev", "text::strrev", super::text::strrev),
+    ("strripos", "text::strripos", super::text::strripos),
+    ("strstr", "text::strstr", super::text::strstr),
+    ("stristr", "text::stristr", super::text::stristr),
+    ("strrchr", "text::strrchr", super::text::strrchr),
+    ("str_ireplace", "text::str_ireplace", super::text::str_ireplace),
+    ("strip_tags", "text::strip_tags", super::text::strip_tags),
+    ("str_word_count", "text::str_word_count", super::text::str_word_count),
+    ("parse_url", "text::parse_url", super::text::parse_url),
+    ("fmod", "text::fmod", super::text::fmod),
+    ("sqrt", "text::sqrt", super::text::sqrt),
+    ("pow", "text::pow", super::text::pow),
+    ("pi", "text::pi", super::text::pi),
+    ("log", "text::log", super::text::log),
+    ("log10", "text::log10", super::text::log10),
+    ("exp", "text::exp", super::text::exp),
+    ("is_nan", "text::is_nan", super::text::is_nan),
+    ("is_finite", "text::is_finite", super::text::is_finite),
+    ("is_infinite", "text::is_infinite", super::text::is_infinite),
+    ("hexdec", "text::hexdec", super::text::hexdec),
+    ("octdec", "text::octdec", super::text::octdec),
+    ("bindec", "text::bindec", super::text::bindec),
+    ("dechex", "text::dechex", super::text::dechex),
+    ("decoct", "text::decoct", super::text::decoct),
+    ("decbin", "text::decbin", super::text::decbin),
+    ("array_fill_keys", "text::array_fill_keys", super::text::array_fill_keys),
+    ("array_pad", "text::array_pad", super::text::array_pad),
+    ("array_intersect", "text::array_intersect", super::text::array_intersect),
+    ("array_diff_assoc", "text::array_diff_assoc", super::text::array_diff_assoc),
+    ("array_count_values", "text::array_count_values", super::text::array_count_values),
+    ("array_product", "text::array_product", super::text::array_product),
+    ("array_is_list", "text::array_is_list", super::text::array_is_list),
+    ("var_export", "text::var_export", super::text::var_export),
+    ("filter_var", "text::filter_var", super::text::filter_var),
+    ("microtime", "text::microtime", super::text::microtime),
+    ("hrtime", "text::hrtime", super::text::hrtime),
+    ("gmdate", "text::gmdate", super::text::gmdate),
+    ("usleep", "text::usleep", super::text::usleep),
+    ("sleep", "text::sleep", super::text::sleep),
+    ("gethostname", "text::gethostname", super::text::gethostname),
+    ("error_log", "text::error_log", super::text::error_log),
+    ("trigger_error", "text::trigger_error", super::text::trigger_error),
+    ("user_error", "text::trigger_error", super::text::trigger_error),
+    ("ini_set", "text::ini_set", super::text::ini_set),
+    ("ini_get", "text::ini_get", super::text::ini_get),
+    ("error_reporting", "text::error_reporting", super::text::error_reporting),
+    ("set_time_limit", "text::set_time_limit", super::text::set_time_limit),
+    ("extension_loaded", "text::extension_loaded", super::text::extension_loaded),
+    ("set_error_handler", "text::set_handler", super::text::set_handler),
+    ("set_exception_handler", "text::set_handler", super::text::set_handler),
+    ("restore_error_handler", "text::restore_handler", super::text::restore_handler),
+    ("restore_exception_handler", "text::restore_handler", super::text::restore_handler),
+    ("date_default_timezone_set", "text::date_default_timezone_set", super::text::date_default_timezone_set),
+    ("date_default_timezone_get", "text::date_default_timezone_get", super::text::date_default_timezone_get),
+    ("date_create", "datetime::date_create", super::datetime::date_create),
+];
+
+fn more_v(name: &str) -> Option<fn(&[Value]) -> Value> {
+    MORE_V.iter().find(|(n, ..)| *n == name).map(|(.., f)| *f)
+}
+
+/// Where PHP's function of this name is in Rust: `f::strlen`, `text::addcslashes`...
+pub fn rust_path(name: &str) -> Option<String> {
+    let name = name.trim_start_matches('\\').to_ascii_lowercase();
+    if let Some((_, p, _)) = MORE_R.iter().find(|(n, ..)| *n == name) {
+        return Some(p.to_string());
+    }
+    if let Some((_, p, _)) = MORE_V.iter().find(|(n, ..)| *n == name) {
+        return Some(p.to_string());
+    }
+    NAMES.contains(&name.as_str()).then(|| format!("f::{name}"))
+}
+
 
 fn by_name_v(name: &str) -> Option<fn(&[Value]) -> Value> {
     let name = name.trim_start_matches('\\').to_ascii_lowercase();
