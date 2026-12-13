@@ -12,6 +12,11 @@
 //! A finding is accepted by writing `phs-audit: ok` and the reason in a comment on its line or
 //! the line above: it is still listed, so the reason stays in sight, but no longer fails.
 //! Errors and warnings not accepted end `phs audit` with 1; `phs check` fails on errors only.
+//!
+//! Test code is not read: it is never in the program a server runs. That is an item under
+//! `#[cfg(test)]` (a `mod tests { }`, a function), a file a `#[cfg(test)] mod x;` brings in, a file
+//! that starts `#![cfg(test)]`, and the site's own `tests/` and `benches/`. Anything less sure
+//! (`cfg(any(test, ...))`, a test module with `#[path]`) is read as before.
 
 use std::path::{Path, PathBuf};
 
@@ -210,6 +215,130 @@ fn accepted_line(l: &str) -> bool {
     l.find("phs-audit: ok").is_some_and(|k| l[k + "phs-audit: ok".len()..].trim_start_matches([':', '-', ' ', '\t']).chars().any(char::is_alphanumeric))
 }
 
+/// `pat` at `b[i..]`, each space in `pat` standing for any run of whitespace (none too); the
+/// index after it.
+fn match_at(b: &[char], i: usize, pat: &str) -> Option<usize> {
+    let mut j = i;
+    for p in pat.chars() {
+        if p == ' ' {
+            while b.get(j).is_some_and(|c| c.is_whitespace()) {
+                j += 1;
+            }
+        } else if b.get(j) == Some(&p) {
+            j += 1;
+        } else {
+            return None;
+        }
+    }
+    Some(j)
+}
+
+fn skip_ws(b: &[char], mut j: usize) -> usize {
+    while b.get(j).is_some_and(|c| c.is_whitespace()) {
+        j += 1;
+    }
+    j
+}
+
+/// After an opening bracket at `b[j]`: the index after its match, or the end.
+fn after_group(b: &[char], j: usize) -> usize {
+    let mut depth = 0i32;
+    for (k, c) in b.iter().enumerate().skip(j) {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => {
+                depth -= 1;
+                if depth <= 0 {
+                    return k + 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    b.len()
+}
+
+fn ident_at(b: &[char], j: usize) -> (String, usize) {
+    let mut k = j;
+    while b.get(k).is_some_and(|c| c.is_alphanumeric() || *c == '_') {
+        k += 1;
+    }
+    (b[j..k].iter().collect(), k)
+}
+
+/// Test code in `code` (from [`code_only`]): each item under `#[cfg(test)]` turned to spaces (lines
+/// kept where they were), and the names of the modules `#[cfg(test)] mod name;` brings in from
+/// files of their own. A test module that says `#[path]` is left as code: its file is read.
+fn without_tests(code: &str) -> (String, Vec<String>) {
+    let mut b: Vec<char> = code.chars().collect();
+    let mut mods = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        let Some(after) = (b[i] == '#').then(|| match_at(&b, i, "# [ cfg ( test ) ]")).flatten() else {
+            i += 1;
+            continue;
+        };
+        // the other attributes of the same item; one #[path] and it stays code
+        let mut j = skip_ws(&b, after);
+        let mut path = false;
+        while b.get(j) == Some(&'#') {
+            let Some(open) = match_at(&b, j, "# [") else { break };
+            let end = after_group(&b, open - 1);
+            path |= b[open..end].iter().collect::<String>().trim_start().starts_with("path");
+            j = skip_ws(&b, end);
+        }
+        if path {
+            i = j;
+            continue;
+        }
+        // `pub`, `pub(crate)`... then `mod name;`: a file of its own
+        let mut k = j;
+        if let Some(e) = match_at(&b, k, "pub") {
+            k = skip_ws(&b, e);
+            if b.get(k) == Some(&'(') {
+                k = skip_ws(&b, after_group(&b, k));
+            }
+        }
+        if let Some(e) = match_at(&b, k, "mod").filter(|&e| b.get(e).is_some_and(|c| c.is_whitespace())) {
+            let (name, e) = ident_at(&b, skip_ws(&b, e));
+            if !name.is_empty() && b.get(skip_ws(&b, e)) == Some(&';') {
+                mods.push(name);
+            }
+        }
+        // the item: to its `;` or to the `}` that closes its first `{` (and a `;` right after)
+        let mut end = b.len();
+        let mut depth = 0i32;
+        let mut k = j;
+        while k < b.len() {
+            match b[k] {
+                '(' | '[' => depth += 1,
+                ')' | ']' => depth -= 1,
+                ';' if depth == 0 => {
+                    end = k + 1;
+                    break;
+                }
+                '{' if depth == 0 => {
+                    end = after_group(&b, k);
+                    let n = skip_ws(&b, end);
+                    if b.get(n) == Some(&';') {
+                        end = n + 1;
+                    }
+                    break;
+                }
+                _ => {}
+            }
+            k += 1;
+        }
+        for c in &mut b[i..end] {
+            if *c != '\n' {
+                *c = ' ';
+            }
+        }
+        i = end;
+    }
+    (b.into_iter().collect(), mods)
+}
+
 /// The findings in one `.rs` file of a site.
 pub fn audit_rs(file: &Path, src: &str) -> Vec<Finding> {
     audit_code(file, src, src)
@@ -218,7 +347,7 @@ pub fn audit_rs(file: &Path, src: &str) -> Vec<Finding> {
 /// The findings in `src`, Rust; `notes` is the text whose comments accept them, line for line
 /// (the page itself, for the Rust of a `.phs`).
 fn audit_code(file: &Path, src: &str, notes: &str) -> Vec<Finding> {
-    let code = code_only(src);
+    let code = without_tests(&code_only(src)).0;
     let raw: Vec<&str> = src.lines().collect();
     let note_lines: Vec<&str> = notes.lines().collect();
     let code_lines: Vec<&str> = code.lines().collect();
@@ -380,9 +509,35 @@ pub fn audit(root: &Path) -> Vec<Finding> {
     let mut files = Vec::new();
     walk(root, &mut files);
     files.sort();
-    let mut found = Vec::new();
+    // test code, never in the program a server runs: the site's tests/ and benches/, files that
+    // start #![cfg(test)], and the files of #[cfg(test)] mod x; (with what is below them)
+    let mut tests: Vec<PathBuf> = vec![root.join("tests"), root.join("benches")];
+    let mut sources = Vec::new();
     for f in &files {
         let Ok(src) = std::fs::read_to_string(f) else { continue };
+        if f.extension().is_some_and(|e| e == "rs") {
+            let code = code_only(&src);
+            if match_at(&code.chars().collect::<Vec<_>>(), skip_ws(&code.chars().collect::<Vec<_>>(), 0), "# ! [ cfg ( test ) ]").is_some() {
+                tests.push(f.clone());
+            }
+            let dir = match f.file_name().and_then(|n| n.to_str()) {
+                Some("main.rs" | "lib.rs" | "mod.rs") => f.parent().map(Path::to_path_buf),
+                _ => f.parent().zip(f.file_stem()).map(|(p, s)| p.join(s)),
+            };
+            if let Some(dir) = dir {
+                for m in without_tests(&code).1 {
+                    tests.push(dir.join(format!("{m}.rs")));
+                    tests.push(dir.join(&m));
+                }
+            }
+        }
+        sources.push((f, src));
+    }
+    let mut found = Vec::new();
+    for (f, src) in sources {
+        if tests.iter().any(|t| f.starts_with(t)) {
+            continue;
+        }
         let rel = f.strip_prefix(root).unwrap_or(f);
         if f.extension().is_some_and(|e| e == "phs") {
             found.extend(audit_phs(rel, &src));
@@ -516,6 +671,43 @@ mod tests {
         assert_eq!(kinds("let q = \"SELECT * FROM u WHERE id = \".to_string() + &id;"), [(1, Level::Warning, false)]);
         assert_eq!(kinds("let mut q = String::new();\nq.push_str(\"delete from u where id = \");"), [(2, Level::Warning, false)]);
         assert_eq!(kinds("let n = a + b; // update the total\nlet s = \"items: \".to_string() + &n;"), [], "words in a comment, text that is not SQL");
+    }
+
+    /// Test code is never in the program a server runs: not read (shop-db's tests, 2026-12-13, were
+    /// warned of SQL joined with `+` in an assert). What is less sure stays read.
+    #[test]
+    fn test_code_is_not_read() {
+        assert_eq!(kinds("#[cfg(test)]\nmod tests {\n    fn f() { unsafe { x() } }\n}\nfn g() { unsafe { y() } }"), [(5, Level::Error, false)]);
+        assert_eq!(kinds("#[cfg(test)]\n#[allow(dead_code)]\npub(crate) fn helper() { unsafe { x() } }"), []);
+        assert_eq!(kinds("#[ cfg( test ) ] static M: Mutex<u8> = Mutex::new(0);\nstatic N: Mutex<u8> = Mutex::new(0);"), [(2, Level::Warning, false)]);
+        assert_eq!(kinds("#[cfg(test)] const A: S = S { a: [1; 2] };\nfn g() { unsafe { y() } }"), [(2, Level::Error, false)]);
+        assert_eq!(kinds("#[cfg(not(test))]\nfn f() { unsafe { x() } }"), [(2, Level::Error, false)], "not(test) runs");
+        assert_eq!(kinds("#[cfg(any(test, feature = \"x\"))]\nfn f() { unsafe { x() } }"), [(2, Level::Error, false)], "any(test, ..) may run");
+        assert_eq!(kinds("let s = \"#[cfg(test)]\"; unsafe { x() }"), [(1, Level::Error, false)], "in a string it is no attribute");
+        assert_eq!(kinds("#[cfg(test)]\n#[path = \"t.rs\"]\nmod t;"), [(1, Level::Warning, false)], "#[path] is still seen");
+        assert_eq!(without_tests("#[cfg(test)]\npub mod site_tests ;\n#[cfg(test)] mod inline { }").1, ["site_tests"]);
+
+        let dir = std::env::temp_dir().join(format!("phs-audit-tests-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for d in ["src/site_tests", "src/more", "tests", "benches"] {
+            std::fs::create_dir_all(dir.join(d)).unwrap();
+        }
+        let bad = "fn f() { unsafe { x() } }\n";
+        let write = |f: &str, src: &str| std::fs::write(dir.join(f), src).unwrap();
+        write("src/main.rs", "#![forbid(unsafe_code)]\nmod more;\n#[cfg(test)]\nmod site_tests;\nfn main() {}\n");
+        write("src/site_tests.rs", bad);
+        write("src/site_tests/deep.rs", bad);
+        write("src/more.rs", "#[cfg(test)]\nmod t;\nmod u;\n");
+        write("src/more/t.rs", bad);
+        write("src/more/u.rs", bad);
+        write("src/only_tests.rs", &format!("// tests\n#![cfg(test)]\n{bad}"));
+        write("tests/x.rs", bad);
+        write("benches/y.rs", bad);
+        write("src/other.rs", bad);
+        let mut files: Vec<String> = audit(&dir).iter().filter(|f| f.level == Level::Error).map(|f| f.file.to_string_lossy().replace('\\', "/")).collect();
+        files.sort();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(files, ["src/more/u.rs", "src/other.rs"], "{files:?}");
     }
 
     #[test]

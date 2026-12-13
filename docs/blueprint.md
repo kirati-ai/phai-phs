@@ -649,7 +649,7 @@ PHP ออกตัวแก้เมื่อ 2026-10-21 (8.5.12, 8.4.27, 8.3.3
     `object-src 'none'`, `base-uri 'self'`, `frame-ancestors 'self'`; หน้าเปลี่ยนเองได้ด้วย `req.set_header` ซึ่ง `phs audit` เห็น
   - cookie เป็น `__Host-` เมื่อเป็น HTTPS และอ่านเฉพาะชื่อนั้น
   - `phs audit`: error `unsafe`, `static mut` (`phs check` ไม่ผ่าน); warning `thread_local!`, `static` ที่เปลี่ยนค่าได้, SQL ด้วย `format!`, `Command`,
-    `main.rs` ไม่มี `forbid(unsafe_code)`; note ทุกที่ที่เปิดค่าปลอดภัยเอง; ยอมรับด้วย `phs-audit: ok เหตุผล` ซึ่งยังแสดงอยู่ (ร้านไผ่มี 1 ที่: lock ตอนสร้างฐานข้อมูล)
+    `main.rs` ไม่มี `forbid(unsafe_code)`; note ทุกที่ที่เปิดค่าปลอดภัยเอง; ยอมรับด้วย `phs-audit: ok เหตุผล` ซึ่งยังแสดงอยู่ (ร้านไผ่มี 1 ที่: lock ตอนสร้างฐานข้อมูล); ไม่อ่านโค้ดเทสต์ซึ่งไม่อยู่ในโปรแกรมที่ขึ้นเซิร์ฟเวอร์ (`#[cfg(test)]`, ไฟล์ของ `#[cfg(test)] mod x;`, `#![cfg(test)]`, `tests/`, `benches/`; 2026-12-13)
   - ไฟล์นิ่งเปิดครั้งเดียวแล้วส่ง handle นั้น บน Linux ด้วย openat2 ใต้ `public/` ไม่ตาม `..` และ link ใด ๆ (เข้มกว่าเดิม: link ที่ชี้ในโฟลเดอร์ก็ไม่ตาม)
   - **ข้อยกเว้นของ forbid(unsafe):** `phai-beneath` ของ phai-os มี `unsafe` ที่เรียก syscall (openat2) อยู่ในตัวเล็ก ๆ ที่เดียว; crate ของ PHS เองยัง forbid ทั้งหมด
   - **ยังเหลือ:** `is_https` เชื่อ `X-Forwarded-Proto` จากใครก็ได้ (ผลวันนี้: คนส่งเองได้แค่ cookie Secure และ HSTS ที่เบราว์เซอร์ของเขาเองทิ้ง)

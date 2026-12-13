@@ -486,3 +486,24 @@ Commit 59eaf59 (F-13 ถึง F-19) และ commit นี้ (F-20 ถึง 
 - `phs export` ส่ง X-Forwarded-For/Proto เอง log ของเว็บจึงไม่เตือนเรื่อง proxy ระหว่าง export
 - export ได้ 16 หน้าที่ `manual/html/` เปิดดูใน browser pane แล้ว (เมนูมีเลขบท, ก่อนหน้า/ถัดไปถูก, ไม่มีลิงก์เสีย)
 - ต่อไปตามแผน `docs/plan-manual-db.md`: ขั้น 2 เทสต์ phai-sql แบบฝังเพิ่ม
+
+## 2026-12-13 (ต่อ): ขั้น 2 ของแผนฐานข้อมูล: เทสต์ phai-sql แบบฝังในเว็บ (phai-phs's session)
+
+เจ้านาย: "ทำต่อเลย", "ถ้าเจอปัญหาใดๆ ใน phai sql เราก็แก้ไข แล้ว commit เลย เพราะไม่มี session ใดทำงานอยู่"
+
+- `manual/examples/shop-db/src/site_tests.rs` (`cd manual/examples/shop-db && cargo test`, ราว 1 นาทีใน debug) 12 เทสต์จากมุมของเว็บ:
+  8 thread ต่างเปิด `open_db()` พร้อมกันแล้วสั่งของ 400 ใบ (id ไม่ซ้ำ, สินค้าตั้งต้นลงครั้งเดียว), transaction ที่ล้มกลางทาง (CHECK, UNIQUE,
+  NOT NULL, การเชื่อมต่อที่หายไประหว่าง BEGIN), ไฟล์เข้ารหัส (ชื่อ เบอร์โทร และหัวไฟล์ไม่อยู่บนดิสก์, รหัสผิดเปิดไม่ได้, backup ก็เข้ารหัส),
+  `backup_to` ขณะมีคนสั่งของ (รอบที่วัด: 23 backup, 21 ครั้งจับได้กลางการเขียน, ทุกครั้งครบและเรียง), `query_each` 200,000 แถวและการหยุดกลางทาง,
+  ภาษาไทย (วรรณยุกต์ เลขไทย emoji, length เป็นตัวอักษร, LIKE, substr), NULL และ BLOB 1 MB, ไฟล์เสีย 5 แบบ (error ไม่ panic), ดิสก์เต็ม
+  (storage ที่เต็ม, และไฟล์จริงที่การเขียนล้มกลาง commit ผ่าน `phai_sql::testing`), ค่าที่พยายามเป็น SQL, และคนเขียนที่ต้องรอ (Busy หลัง timeout)
+- **พบปัญหาใน phai-sql และแก้ที่นั่น** (commit ใน phai-sql): commit ที่ไม่มี journal บนดิสก์ (storage ของ `from_storage`, journal_mode MEMORY/OFF)
+  เมื่อการเขียนล้มกลางทาง (ดิสก์เต็ม) ไฟล์ค้างครึ่งทาง ("the header says 29 pages, the file holds 25") ตอนนี้เก็บหน้าเดิมไว้ในหน่วยความจำ
+  และเขียนคืนก่อนส่ง error แบบ journal ในหน่วยความจำของ SQLite; เทสต์ `phai-sql/tests/full_disk.rs` (ล้ม 2 ใน 3 เมื่อไม่มีการแก้)
+  ไฟล์บนดิสก์ที่มี journal (แบบที่เว็บใช้) ปลอดภัยอยู่แล้ว: การเชื่อมต่อเดิมเห็นข้อมูลเดิมและเขียนต่อได้
+- **`phs audit` ไม่อ่านโค้ดเทสต์** (`apps/phs/src/audit.rs` `without_tests`): รายการใต้ `#[cfg(test)]`, ไฟล์ของ `#[cfg(test)] mod x;` และที่อยู่ใต้มัน,
+  ไฟล์ที่ขึ้นต้น `#![cfg(test)]`, `tests/` และ `benches/` ของเว็บ เพราะไม่อยู่ในโปรแกรมที่ขึ้นเซิร์ฟเวอร์ (เดิมเตือน `+` ใน assert ของเทสต์ว่าเป็น SQL ต่อข้อความ)
+  ส่วนที่ไม่แน่ใจยังอ่าน: `cfg(any(test, ..))`, `cfg(not(test))`, โมดูลเทสต์ที่มี `#[path]`; เทสต์ `test_code_is_not_read`
+- `docs/plan-manual-db.md`: ขั้น 2 ทำแล้ว; ข้อ ข4 ตัดสินแล้วตามคำตัดสินที่ 14 (phai-data)
+- ต่อไป: ขั้น 3 (phai-data ถือการเชื่อมต่อต่อ thread, เลิก native-tls ด้วย phai-tls และ phai-crypto, `phs::db`) **session ของ phai-studio
+  เสนอรับไปทำเป็น ผ2 ต่อจาก ผ1** (2026-12-13): session นี้ไม่แตะ phai-data ระหว่างนั้น รอผลแล้วคัดลอกมาตามข้อ ข4 ของแผน
