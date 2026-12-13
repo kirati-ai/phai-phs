@@ -566,3 +566,25 @@ Commit 59eaf59 (F-13 ถึง F-19) และ commit นี้ (F-20 ถึง 
 - ตรวจแล้ว: phs check 25 หน้า, phs audit ผ่าน, ทุกหน้าที่ 375 px ไม่ล้นจอ ไม่มีปุ่มตกบรรทัด, เมนูบนโทรศัพท์เปิดและปิดได้
 - หน้าแรก: กล่องโค้ดย้ายไปข้าง "หนึ่งไฟล์คือหนึ่งหน้า", เลขในการ์ดมองเห็นแล้ว, ใบไผ่หน้าลิงก์ในส่วนท้าย, โลโก้หัวเว็บสูง 46 px (โทรศัพท์ 38)
 - ยังไม่ขึ้นเว็บจริง: รอเจ้านายอนุมัติ
+
+## 2026-12-13 (ต่อ): เว็บรันด้วย phs ทั้งในเครื่องและบน VPS (เจ้านาย: "ทั้ง local และ vps เลย และเปลี่ยนเป็น .phs เลย")
+
+**VPS (118.27.149.7, Ubuntu 24.04, aaPanel, key `~/.ssh/phaicity_vps`, ผู้ใช้ ubuntu มี sudo):**
+- ติดตั้ง phs ด้วย `packaging/install.sh` (systemd `phs.service`, ผู้ใช้ phs) เว็บ: `/etc/phs/sites/phai-phs-website.toml`
+  (`listen = "127.0.0.1:9101"`, `fastcgi = false`, `package = "phai-phs-website"`), `.phsa` ที่ `/var/lib/phs/sites/`,
+  กุญแจสาธารณะ `/etc/phs/keys/phai-phs-website.pub` (เครื่องนี้รับเฉพาะที่ลงนาม)
+- กุญแจลับสำหรับลงนามอยู่ที่ `C:\Users\defah\.phs\phai-phs-website.key` (เจ้าของคนเดียว นอก repository ห้าม commit)
+- ส่งรุ่นใหม่: `cd website && phs pack --target x86_64-unknown-linux-musl --sign ~/.phs/phai-phs-website.key`
+  แล้ว `scp` ไป `/tmp` และ `sudo install -o phs -g phs -m 0644 ... /var/lib/phs/sites/` phs serve ลองรุ่นใหม่แล้วสลับเอง
+- บั๊กที่เจอบนเครื่องจริง: `UMask=0077` ของ service ทำให้ `run/<site>` เป็น 0700 ของ root เว็บ (ผู้ใช้ phs) เปิดโปรแกรมตัวเองไม่ได้
+  แก้ใน `apps/phs/src/serve.rs` `open_to_site`: root:<กลุ่มเว็บ> โฟลเดอร์และโปรแกรม 0750 ไฟล์อื่น 0640 `run/` 0711
+  ยืนยันบน VPS แล้ว (ทุกหน้า 200 ราว 1.5 ms เว็บรันเป็นผู้ใช้ phs) ยังไม่มีเทสต์อัตโนมัติ (ต้องรันด้วย root บน Linux): ควรเพิ่มเทสต์ที่รันเมื่อเป็น root
+- **ยังขาด:** nginx ข้างหน้า ต้องมีเว็บ phai-phs.monrak.net ใน aaPanel ก่อน (เหมือนเว็บพี่น้อง) แล้วใส่ใน config ของเว็บนั้น:
+  `location / { proxy_pass http://127.0.0.1:9101; proxy_set_header Host $host; proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for; proxy_set_header X-Forwarded-Proto $scheme; }`
+
+**ในเครื่อง (DesktopServer Apache):**
+- `D:\DesktopServer\apache24\conf\extra\phai-phs.conf` + บรรทัด `Include` ท้าย `httpd.conf` (สำรองไว้ที่ `httpd.conf.before-phai-phs`)
+  เปิด `mod_proxy`, `mod_proxy_http`, `mod_headers` เว็บอยู่ที่ http://phai-phs.localhost/ ส่วน http://localhost/ เหมือนเดิม
+- Apache เปิดเว็บตอนสตาร์ทผ่าน piped log (`CustomLog "|...phai-phs-website.exe --until-stdin-closes ..."`) และเว็บหยุดเองเมื่อ Apache หยุด
+  (ตัวเลือกใหม่ของ phs: หยุดเมื่อ stdin ปิด ลองแล้ว: หยุดใน 0.06 วินาที) โปรแกรมและ public/ คัดลอกไว้ที่ `D:\DesktopServer\phs\phai-phs\`
+- `httpd -t` ผ่าน ต้อง restart Apache จาก DesktopServerManager หนึ่งครั้งจึงมีผล

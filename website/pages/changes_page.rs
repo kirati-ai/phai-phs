@@ -8,11 +8,11 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     out.value(&( title ))?;
     out.text("</title>\n<meta name=\"description\" content=\"ภาษาไผ่ · PHS: เขียนเว็บเป็นหน้า HTML ผสมโค้ด แล้วทำงานเป็นโปรแกรม Rust เร็ว ปลอดภัยตั้งแต่ต้น ฟรี ภาษาไทยก่อน\">\n<link rel=\"stylesheet\" href=\"/site.css\">\n<link rel=\"icon\" href=\"/logo.svg\">\n</head>\n<body>\n<div id=\"grid-bg\" aria-hidden=\"true\"></div>\n<header class=\"top\">\n  <div class=\"wrap top-row\">\n    <a class=\"brand\" href=\"/\"><img src=\"/logo-3d.svg\" alt=\"\" width=\"86\" height=\"46\"><span><small>PHAI HYPERTEXT SERVER</small><b>ภาษาไผ่ · PHS</b></span></a>\n    <span class=\"badge\" title=\"ยังไม่ออกรุ่นจริง ลองใช้และแจ้งปัญหาได้\">รุ่นทดสอบ ")?;
     out.value(&( version().0 ))?;
-    out.text("</span>\n    <nav class=\"nav\" aria-label=\"เมนูหลัก\">\n      <a href=\"/#what\">คืออะไร</a>\n      <a href=\"/#db\">ฐานข้อมูล</a>\n      <a href=\"/changes\"")?;
+    out.text("</span>\n    <nav class=\"nav\" aria-label=\"เมนูหลัก\">\n      <a href=\"/#what\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 7.5v.5\"/></svg>คืออะไร</a>\n      <a href=\"/#db\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3\"/></svg>ฐานข้อมูล</a>\n      <a href=\"/changes\"")?;
      if req.path() == "/changes" { 
     out.text(" aria-current=\"page\"")?;
      } 
-    out.text(">ความเปลี่ยนแปลง</a>\n      <a class=\"btn sm\" href=\"/manual\">คู่มือ</a>\n    </nav>\n  </div>\n</header>\n<main>\n")?;
+    out.text("><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 12a9 9 0 1 0 3-6.7M3 4v4.5h4.5M12 7.5V12l3 2\"/></svg>ความเปลี่ยนแปลง</a>\n      <a class=\"btn sm\" href=\"/manual\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5zM4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5\"/></svg>คู่มือ</a>\n    </nav>\n  </div>\n</header>\n<main>\n")?;
     out.text("<section class=\"band\">\n  <div class=\"wrap narrow\">\n    <span class=\"label\">ความเปลี่ยนแปลง</span>\n    <h1 class=\"page-h\">ทุกรุ่น ทุกการแก้บั๊ก บอกวันที่</h1>\n    <p class=\"sub\">บันทึกนี้มาจากไฟล์ <code>CHANGELOG.md</code> ของโครงการโดยตรง ทุกครั้งที่ออกรุ่นหรือแก้บั๊ก จะเพิ่มบรรทัดที่นี่พร้อมวันที่</p>\n    <div class=\"legend\"><span class=\"k new\">ใหม่</span><span class=\"k fix\">แก้บั๊ก</span><span class=\"k sec\">ความปลอดภัย</span><span class=\"k rel\">ออกรุ่น</span></div>\n")?;
      for r in &releases() { 
     out.text("    <div class=\"rel-head\">\n      <h2>")?;

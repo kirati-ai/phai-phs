@@ -318,6 +318,48 @@ fn write_built(f: &Path, built: i64) -> std::io::Result<()> {
     fs::rename(&tmp, f)
 }
 
+/// The version phs unpacked is root's, and under the service's `UMask=0077` no one else's: the
+/// site's user could not reach its own program (found on the first real server, 2026-12-13:
+/// "Permission denied" for `run/<site>/<version>/site`). Its group may read and run it, never write
+/// it: everything root's with the site's group, folders and programs 0750, other files 0640;
+/// `run/` above only to pass through (0711, no listing of the other sites). A link is left as it
+/// is (lchown changes the link itself, not what it points at).
+#[cfg(unix)]
+fn open_to_site(dir: &Path, gid: u32) -> Result<(), String> {
+    use std::os::unix::fs::{lchown, MetadataExt, PermissionsExt};
+    let set = |p: &Path, mode: u32| -> Result<(), String> {
+        let m = fs::symlink_metadata(p).map_err(|e| format!("{}: {e}", p.display()))?;
+        if m.file_type().is_symlink() {
+            return Ok(());
+        }
+        lchown(p, Some(0), Some(gid)).map_err(|e| format!("{}: {e}", p.display()))?;
+        let mode = match mode {
+            0 if m.is_dir() || m.mode() & 0o100 != 0 => 0o750,
+            0 => 0o640,
+            m => m,
+        };
+        fs::set_permissions(p, fs::Permissions::from_mode(mode)).map_err(|e| format!("{}: {e}", p.display()))
+    };
+    let site = dir.parent().ok_or("run/<site>")?;
+    if let Some(run) = site.parent() {
+        let m = fs::symlink_metadata(run).map_err(|e| format!("{}: {e}", run.display()))?;
+        if m.uid() == 0 && m.is_dir() {
+            fs::set_permissions(run, fs::Permissions::from_mode(0o711)).map_err(|e| format!("{}: {e}", run.display()))?;
+        }
+    }
+    set(site, 0o750)?;
+    let mut todo = vec![dir.to_path_buf()];
+    while let Some(d) = todo.pop() {
+        set(&d, 0)?;
+        if fs::symlink_metadata(&d).map(|m| m.is_dir()).unwrap_or(false) {
+            for e in fs::read_dir(&d).map_err(|e| format!("{}: {e}", d.display()))?.flatten() {
+                todo.push(e.path());
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Every folder above a site's data folder, as it is now, may be changed by root alone (owned by
 /// root, not writable by group or others), and a link on the way is root's: otherwise whoever may
 /// change one could put a link there between the check and lchown, and be handed any folder of
@@ -470,6 +512,7 @@ impl Site {
                         return Err(format!("ผู้ใช้ {user} อยู่กลุ่ม root (gid 0): ใช้ผู้ใช้ที่มีกลุ่มของตัวเอง / {user}'s group is root (gid 0): use a user with a group of its own"));
                     }
                     low_port_allowed(listen)?;
+                    open_to_site(dir, gid)?;
                     // chown follows a link: a data folder swapped for a link to /etc/shadow would
                     // hand that file to the site's user (the audit of 2026-12-12); and the folders
                     // above, now all there, again: none of them changed by anyone but root

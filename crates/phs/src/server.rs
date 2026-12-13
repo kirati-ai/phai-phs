@@ -69,6 +69,11 @@ pub struct Config {
     /// When this file appears, stop taking connections, finish those taken and end
     /// (`phs serve` starts the new version of a site, then stops the old one this way).
     pub stop_file: Option<PathBuf>,
+    /// Stop as the stop file does when standard input ends (`--until-stdin-closes`): for a
+    /// program that starts the site and holds a pipe to it, as Apache does with a piped log
+    /// (`CustomLog "|site.exe --until-stdin-closes ..."`), so the site starts and stops with it.
+    /// What comes in on the pipe is read and thrown away.
+    pub until_stdin_closes: bool,
     /// The address is still held (by the version before): try again for this long.
     pub bind_wait: Duration,
     /// Proxies whose `X-Forwarded-Proto` is believed (the TLS in front of PHS); from anyone else
@@ -126,6 +131,7 @@ impl Default for Config {
             session_max: 100_000,
             session_dir: None,
             stop_file: None,
+            until_stdin_closes: false,
             bind_wait: Duration::ZERO,
             trust_proxy: vec![std::net::Ipv4Addr::LOCALHOST.into(), std::net::Ipv6Addr::LOCALHOST.into()],
             head_timeout: Duration::from_secs(10),
@@ -163,6 +169,9 @@ impl Config {
         if let Ok(v) = std::env::var("PHS_STOP_FILE") {
             c.stop_file = Some(v.into());
         }
+        if std::env::var("PHS_UNTIL_STDIN_CLOSES").is_ok_and(|v| v == "1") {
+            c.until_stdin_closes = true;
+        }
         if let Ok(v) = std::env::var("PHS_TRUST_PROXY") {
             c.trust_proxy = parse_trust(&v)?;
         }
@@ -177,6 +186,7 @@ impl Config {
                 "--dev" => c.dev = true,
                 "--fastcgi" => c.fastcgi = true,
                 "--stop-file" => c.stop_file = Some(value("--stop-file")?.into()),
+                "--until-stdin-closes" => c.until_stdin_closes = true,
                 "--bind-wait" => c.bind_wait = Duration::from_secs(value("--bind-wait")?.parse().map_err(|_| "--bind-wait takes seconds")?),
                 "--max-body" => c.limits.body = value("--max-body")?.parse::<usize>().map_err(|_| "--max-body takes megabytes")?.max(1) << 20,
                 "--max-upload" => c.max_upload = value("--max-upload")?.parse::<u64>().map_err(|_| "--max-upload takes megabytes (0: no uploads)")?.saturating_mul(1 << 20),
@@ -188,7 +198,7 @@ impl Config {
                 }
                 "--keep-alive" => c.keep_alive = Duration::from_secs(value("--keep-alive")?.parse().map_err(|_| "--keep-alive takes seconds (0: never)")?),
                 "--session-idle" => c.session_idle = Duration::from_secs(value("--session-idle")?.parse().map_err(|_| "--session-idle takes seconds")?),
-                other => return Err(format!("unknown argument {other} (--listen ADDR --root DIR --threads N --page-limit SECONDS --dev --fastcgi --stop-file FILE --bind-wait SECONDS --session-idle SECONDS --keep-alive SECONDS --max-body MB --max-upload MB --trust-proxy IPS|none --max-per-ip N --rate-per-ip N)")),
+                other => return Err(format!("unknown argument {other} (--listen ADDR --root DIR --threads N --page-limit SECONDS --dev --fastcgi --stop-file FILE --until-stdin-closes --bind-wait SECONDS --session-idle SECONDS --keep-alive SECONDS --max-body MB --max-upload MB --trust-proxy IPS|none --max-per-ip N --rate-per-ip N)")),
             }
         }
         c.threads = c.threads.max(1);
@@ -679,6 +689,16 @@ pub fn run<D: 'static>(site: Site<D>) {
     let dev = cfg.dev;
     let fastcgi = cfg.fastcgi;
     let stop_file = cfg.stop_file.clone();
+    let stdin_closed = std::sync::Arc::new(AtomicBool::new(false));
+    if cfg.until_stdin_closes {
+        let closed = stdin_closed.clone();
+        std::thread::spawn(move || {
+            // whatever comes (a piped log's lines) is read and dropped; the end or an error of the
+            // pipe means whoever started this has gone
+            let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+            closed.store(true, Ordering::SeqCst);
+        });
+    }
     let page_limit = cfg.page_limit + Duration::from_secs(1);
     match serve(site, cfg) {
         Ok(s) => {
@@ -686,7 +706,10 @@ pub fn run<D: 'static>(site: Site<D>) {
             eprintln!("phs: {} at {how}{}/{}", site.name, s.addr, if dev { " (dev)" } else { "" });
             // the stop file, or SIGTERM/SIGINT (Fable's review F-21): either ends it gently
             phai_sys::signal::catch_term();
-            while !phai_sys::signal::term_asked() && !stop_file.as_ref().is_some_and(|f| f.exists()) {
+            while !phai_sys::signal::term_asked()
+                && !stop_file.as_ref().is_some_and(|f| f.exists())
+                && !stdin_closed.load(Ordering::SeqCst)
+            {
                 std::thread::sleep(Duration::from_millis(50));
             }
             s.stop();

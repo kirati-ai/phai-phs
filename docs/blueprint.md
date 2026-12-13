@@ -109,6 +109,7 @@ Linux ยังเป็นที่หลักของเซิร์ฟเ�
   - บน Linux ใช้ของ phai-os ที่มีแล้ว (phai-box, phai-beneath)
 - **ไม่ใช้ crate นอก:** API ของแต่ละ OS ประกาศเองจากเอกสารของผู้ทำ OS (Microsoft Learn, Apple Developer, FreeBSD man pages) ไม่ใช้ windows-sys หรือ libc crate
 - **การหยุด process:** ใช้ stop file (`--stop-file`) ที่มีอยู่แล้วบนทุก OS ไม่พึ่ง signal ของ Unix (Windows ไม่มี SIGTERM)
+  หรือ `--until-stdin-closes` (`PHS_UNTIL_STDIN_CLOSES=1`): หยุดเมื่อท่อ stdin ปิด ให้โปรแกรมที่เปิดเว็บและถือท่อไว้ (Apache ผ่าน piped log `CustomLog "|เว็บ.exe --until-stdin-closes ..."`) เปิดและปิดเว็บไปพร้อมกับตัวเอง (2026-12-13)
 
 ### แต่ละ OS
 
