@@ -1,6 +1,6 @@
 # crates/phai-* come from phai-os
 
-These seven crates are copies of phai-os's own (`crates/` of phai-os, commit `07d1c9d`, 2026-12-12),
+These eight crates are copies of phai-os's own (`crates/` of phai-os, commit `07d1c9d`, 2026-12-12),
 brought here so that phai-phs builds from one clone, without phai-os beside it (the owner, 2026-12-12:
 "Yes, copy them in"). They are MIT, with the same signature as the rest of phai-phs.
 
@@ -13,6 +13,7 @@ brought here so that phai-phs builds from one clone, without phai-os beside it (
 | phai-box | Landlock, seccomp around each site |
 | phai-tar | `.phsa` archives (apps/phs) |
 | phai-fw | the firewall rules of `phs serve` (apps/phs) |
+| phai-ssh | a site's database reached through SSH (crates/phs-db, by phai-data); taken 2026-12-13 at phai-os `cd636f8` (the owner: "Copy phai-ssh into phai-phs"), unchanged |
 
 Changes from phai-os:
 - After Fable 5.2's review (2026-12-13), to go back to phai-os (tell its session): phai-beneath opens with

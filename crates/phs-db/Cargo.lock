@@ -951,6 +951,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "phai-ssh"
+version = "0.1.0"
+dependencies = [
+ "phai-crypto",
+]
+
+[[package]]
 name = "phai-sys"
 version = "0.1.0"
 
@@ -970,6 +977,7 @@ name = "phs-db"
 version = "0.1.0"
 dependencies = [
  "phai-data",
+ "phai-ssh",
  "phs",
 ]
 

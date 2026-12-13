@@ -7,7 +7,7 @@ set -eu
 cd "$(dirname "$0")/.."
 OS=../phai-os
 REV=${1:-HEAD}
-for c in phai-http phai-crypto phai-sys phai-beneath phai-box phai-tar phai-fw; do
+for c in phai-http phai-crypto phai-sys phai-beneath phai-box phai-tar phai-fw phai-ssh; do
     rm -rf "crates/$c"
     git -C "$OS" archive "$REV" "crates/$c" | tar -x -C .
 done

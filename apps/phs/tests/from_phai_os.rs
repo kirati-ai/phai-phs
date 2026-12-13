@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
 
-const CRATES: [&str; 7] = ["phai-http", "phai-crypto", "phai-sys", "phai-beneath", "phai-box", "phai-tar", "phai-fw"];
+const CRATES: [&str; 8] = ["phai-http", "phai-crypto", "phai-sys", "phai-beneath", "phai-box", "phai-tar", "phai-fw", "phai-ssh"];
 /// The files changed here on purpose (crates/FROM-PHAI-OS.md): phai-fw's test of phai-os's CD file,
 /// and phai-http's keep-alive until phai-os takes it (then take it off this list).
 const CHANGED_HERE: [&str; 22] = [

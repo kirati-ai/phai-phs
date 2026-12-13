@@ -24,14 +24,17 @@
 //! site's data folder (`PHS_DATA`, else `data/`), made when it is not there: nothing to set up.
 //! `PHS_DB_KEY` is an encrypted file's key. Never in the code.
 //!
-//! Values go apart from the SQL (`?`), so a value never changes what a statement does; for
-//! PostgreSQL the `?` are numbered (`$1`...) here, so a site's SQL is the same on every database.
+//! Values go apart from the SQL (`?`), so a value never changes what a statement does; the `?`
+//! become the marks the database takes (`$1` for PostgreSQL, `@P1` for SQL Server) here, so a
+//! site's SQL is the same on every database.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use phai_data::{Connection, Kind, Session};
 use phs::Result;
+
+mod ssh;
 
 /// The site's database, for one thread: `db` in every page.
 pub struct Db {
@@ -56,6 +59,7 @@ pub fn open() -> Result<Db> {
 
 /// Opens the database at this address (as [`address`] gives).
 pub fn open_at(address: &str) -> Result<Db> {
+    ssh::give();
     let mut c = Connection::from_url(address).map_err(|e| format!("PHS_DB: {e}"))?;
     if let Ok(k) = std::env::var("PHS_DB_KEY") {
         if c.kind == Kind::Sqlite && c.password.is_empty() {
@@ -223,10 +227,12 @@ impl Db {
     }
 
     fn sql<'a>(&self, sql: &'a str) -> std::borrow::Cow<'a, str> {
-        if self.s.borrow().connection().kind == Kind::Postgres {
-            std::borrow::Cow::Owned(numbered(sql))
-        } else {
+        let s = self.s.borrow();
+        let c = s.connection();
+        if c.mark(1) == "?" {
             std::borrow::Cow::Borrowed(sql)
+        } else {
+            std::borrow::Cow::Owned(numbered(sql, |n| c.mark(n)))
         }
     }
 
@@ -296,8 +302,8 @@ impl Db {
     }
 }
 
-/// `?` → `$1`, `$2`... outside quotes and comments (PostgreSQL's marks).
-fn numbered(sql: &str) -> String {
+/// `?` → `mark(1)`, `mark(2)`... outside quotes and comments (`$1` PostgreSQL's, `@P1` SQL Server's).
+fn numbered(sql: &str, mark: impl Fn(usize) -> String) -> String {
     let mut out = String::with_capacity(sql.len() + 8);
     let mut n = 0;
     let mut chars = sql.chars().peekable();
@@ -335,7 +341,7 @@ fn numbered(sql: &str) -> String {
             }
             '?' => {
                 n += 1;
-                out.push_str(&format!("${n}"));
+                out.push_str(&mark(n));
             }
             _ => out.push(c),
         }
@@ -355,9 +361,12 @@ mod tests {
     }
 
     #[test]
-    fn marks_numbered_for_postgres() {
-        assert_eq!(numbered("SELECT * FROM t WHERE a = ? AND b = '?' AND c = ? -- ?\n AND d = ? /* ? */"), "SELECT * FROM t WHERE a = $1 AND b = '?' AND c = $2 -- ?\n AND d = $3 /* ? */");
-        assert_eq!(numbered("SELECT 'it''s ?', ?"), "SELECT 'it''s ?', $1");
+    fn marks_numbered_as_each_database_takes() {
+        let pg = |n| format!("${n}");
+        assert_eq!(numbered("SELECT * FROM t WHERE a = ? AND b = '?' AND c = ? -- ?\n AND d = ? /* ? */", pg), "SELECT * FROM t WHERE a = $1 AND b = '?' AND c = $2 -- ?\n AND d = $3 /* ? */");
+        assert_eq!(numbered("SELECT 'it''s ?', ?", pg), "SELECT 'it''s ?', $1");
+        let ms = Connection { kind: Kind::SqlServer, ..Default::default() };
+        assert_eq!(numbered("INSERT INTO t VALUES (?, ?)", |n| ms.mark(n)), "INSERT INTO t VALUES (@P1, @P2)");
     }
 
     #[test]
