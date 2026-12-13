@@ -664,3 +664,18 @@ Commit 59eaf59 (F-13 ถึง F-19) และ commit นี้ (F-20 ถึง 
   บน VPS nginx ของ aaPanel gzip ให้แล้ว (Content-Encoding: gzip) และเก็บ cache 60 วิ: gzip ใน PHS ไว้ทีหลัง
   เทสต์ที่บางครั้งล้มเมื่อรันพร้อมกัน: a_get_keeps_no_upload_and_old_ones_are_swept (โฟลเดอร์อัปโหลดร่วม) รันเดี่ยวผ่าน
 
+## 2026-12-13 (ต่อ): phs convert ก1 ตัวอ่าน PHP (Phai Studio's session, Studio's phs_blueprint พ4)
+
+- เจ้านาย: "ทำ พ4 ต่อเลย", "ฉันอยากทำ tools สำหรับ convert php เป็น phs และ database เป็น phai sql ด้วย", "php มันมีหลาย platform
+  มาก ต้องมีให้เลือก platform ด้วยนะ ซึ่ง phai erp ไม่มี platform เป็น pure php", "ลองเอา pure php และ yii ก่อน ส่วนตัวอื่น
+  ค่อยเพิ่มเติมทีหลัง ถ้ามีเสียงเรียกร้อง"
+- `crates/phs-convert` (ใหม่ อยู่ใน workspace ไม่มี crate นอก): `lex.rs` (HTML/`<?php`/`<?=`/`?>`, string ทุกแบบรวม heredoc,
+  cast, operator), `parse.rs` (PHP 8 ทั้งหมดที่เว็บเขียน รวม `if (): endif;` ของหน้า, class/enum/trait/attribute, `match`, `fn`,
+  `?->`; `$s{0}` ของ PHP 7), `ast.rs`, `platform.rs` (pure, yii ทำ; laravel codeigniter symfony wordpress cakephp slim laminas
+  drupal joomla รู้จักชื่อ ดูจาก composer และไฟล์ บอกว่ายังไม่มีชั้นของมัน), `lib.rs` (`read_site`: ทุกไฟล์ .php ไม่อ่าน vendor
+  เว้นแต่ขอ, TIS-620 อ่านได้, จุดที่ต้องให้คนแปลง: eval, $$, extract, compact, global, goto, include ชื่อจากตัวแปร, new $class,
+  ->$name, `command`)
+- เทสต์ 13 ข้อ; `PHS_CONVERT_SITE=folder[;folder]` (และ `PHS_CONVERT_VENDOR=1`) อ่านเว็บจริงทั้งเว็บ: บัญชีไผ่ 599/599,
+  Yii sangtawan 602/602 (รวม vendor 4,230/4,230 ไฟล์ 663,752 บรรทัด 2.84 วิ release), lisg3 860/860
+- `phs convert SRC [--platform NAME] [--vendor]` (apps/phs/src/convert.rs): ขั้นนี้อ่านแล้วรายงานอย่างเดียว ไม่เขียนอะไร
+- ต่อไป: ก2 `phs convert-db` MySQL → phai-sql, ก3 หน้าจอเป็น `.phs`, ก4 class/logic เป็น Rust (Studio's docs/phs_blueprint.md พ4)

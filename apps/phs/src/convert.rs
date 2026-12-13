@@ -1,0 +1,71 @@
+//! `phs convert SRC [--platform NAME] [--vendor]`: a site written in PHP read by phs-convert (Phai
+//! Studio's docs/phs_blueprint.md พ4). Today (ก1) it reads every file and says what is there: the
+//! platform it is written on, each file it could not read with the line, and what the converter will
+//! not make by itself, by file and line. Nothing is written; the site's files are only read.
+
+use std::path::Path;
+
+use phs_convert::platform::Platform;
+
+pub fn convert(src: &Path, platform: Option<&str>, with_vendor: bool) -> Result<(), String> {
+    if !src.is_dir() {
+        return Err(format!("{}: ไม่มีโฟลเดอร์นี้ / no such folder", src.display()));
+    }
+    let chosen = match platform {
+        Some(name) => Some(Platform::from_name(name).ok_or_else(|| {
+            let names: Vec<&str> = Platform::ALL.iter().map(|p| p.name()).collect();
+            format!("--platform {name}: ไม่รู้จัก / not known ({})", names.join(", "))
+        })?),
+        None => None,
+    };
+    let started = std::time::Instant::now();
+    let r = phs_convert::read_site(src, chosen, with_vendor);
+    let shown = |p: &Path| p.strip_prefix(src).unwrap_or(p).display().to_string().replace('\\', "/");
+    println!("phs convert: {}", src.display());
+    match &r.why {
+        Some(why) => println!("  แพลตฟอร์ม / platform: {} ({why})", r.platform.title()),
+        None => println!("  แพลตฟอร์ม / platform: {} (ไม่เห็น framework / no framework seen)", r.platform.title()),
+    }
+    if !r.platform.ready() {
+        println!("  {} ยังไม่มีชั้นของมันในตัวแปลง: ตอนนี้ทำได้ pure และ yii (--platform pure เพื่ออ่านแบบ PHP ล้วน)", r.platform.title());
+        println!("  / no layer for it yet: pure and yii are done (--platform pure reads it as plain PHP)");
+    }
+    let tis = r.files.iter().filter(|f| f.tis620).count();
+    println!(
+        "  ไฟล์ / files: {} ({} บรรทัด / lines{}), อ่านได้ / read: {}, เป็นหน้า / templates: {}, class: {}, function: {}",
+        r.files.len(),
+        r.lines(),
+        if tis > 0 { format!(", TIS-620: {tis}") } else { String::new() },
+        r.read_ok(),
+        r.files.iter().filter(|f| f.template).count(),
+        r.files.iter().map(|f| f.classes).sum::<usize>(),
+        r.files.iter().map(|f| f.functions).sum::<usize>(),
+    );
+    if !with_vendor && src.join("vendor").is_dir() {
+        println!("  vendor/ ไม่ได้อ่าน (โค้ดของคนอื่นที่เว็บนำมา) --vendor เพื่ออ่านด้วย / not read (--vendor to read it)");
+    }
+    let bad: Vec<_> = r.files.iter().filter(|f| f.error.is_some()).collect();
+    if !bad.is_empty() {
+        println!("\nอ่านไม่ได้ / not read ({}):", bad.len());
+        for f in &bad {
+            if let Some(e) = &f.error {
+                println!("  {}:{}: {}", shown(&f.path), e.line, e.msg);
+            }
+        }
+    }
+    let hard: usize = r.files.iter().map(|f| f.hard.len()).sum();
+    if hard > 0 {
+        println!("\nแปลงเองไม่ได้ ต้องให้คนดู / for a person to convert ({hard}):");
+        for f in r.files.iter().filter(|f| !f.hard.is_empty()) {
+            for h in &f.hard {
+                println!("  {}:{}: {}", shown(&f.path), h.line, h.what);
+            }
+        }
+    }
+    println!("\n  ({:.1} วินาที / s; ยังไม่ได้เขียนอะไร: ขั้นนี้อ่านอย่างเดียว / nothing written: this step only reads)", started.elapsed().as_secs_f64());
+    if bad.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("{} ไฟล์อ่านไม่ได้ / files not read", bad.len()))
+    }
+}

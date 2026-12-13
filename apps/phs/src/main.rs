@@ -17,6 +17,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 mod audit;
 mod conf;
+mod convert;
 mod deploy;
 mod phsa;
 mod serve;
@@ -47,6 +48,8 @@ const USAGE: &str = "ภาษาไผ่ · PHS (Phai Hypertext Server)
   phs firewall [--config /etc/phs]       บรรทัดสำหรับ /etc/phai/firewall.conf / the lines for phai-fw
   phs key new NAME [DIR]          กุญแจลงนาม .phsa (NAME.key เก็บไว้เอง, NAME.pub ไปไว้ที่ /etc/phs/keys/) / a signing key
   phs verify FILE.phsa [KEYS_DIR] ใครลงนาม / who signed it
+  phs convert SRC [--platform pure|yii|...] [--vendor]   อ่านเว็บ PHP ทั้งเว็บ บอกแพลตฟอร์ม ไฟล์ที่อ่านไม่ได้ และที่ต้องให้คนแปลง
+                                  / read a PHP site: its platform, files not read, what a person must convert
   phs serve [--config /etc/phs] [--state /var/lib/phs] [--log /var/log/phs] [--until-stdin-closes]   รันทุกเว็บของเครื่อง / run every site
 ";
 
@@ -141,6 +144,7 @@ fn main() -> ExitCode {
         "deploy" if flag("--watch") => deploy::watch(&dir(&["--to"]), value("--to").as_deref()),
         "deploy" => deploy::deploy(&dir(&["--to"]), value("--to").as_deref(), flag("--dry-run")),
         "put" => deploy::put(rest),
+        "convert" => convert::convert(&dir(&["--platform"]), value("--platform").as_deref(), flag("--vendor")),
         "status" => serve::Engine::from_args(rest).and_then(|e| {
             status::versions(&e.state)?;
             status::status(&e.log)

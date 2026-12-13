@@ -3,7 +3,7 @@
 # crates/phai-* are copies of phai-os's crates (crates/FROM-PHAI-OS.md): this repository builds alone.
 [workspace]
 resolver = "2"
-members = ["crates/phs", "crates/phs-compile", "apps/phs", "crates/phai-http", "crates/phai-crypto", "crates/phai-sys", "crates/phai-beneath", "crates/phai-box", "crates/phai-tar", "crates/phai-fw", "crates/phai-ssh"]
+members = ["crates/phs", "crates/phs-compile", "apps/phs", "crates/phai-http", "crates/phai-crypto", "crates/phai-sys", "crates/phai-beneath", "crates/phai-box", "crates/phai-tar", "crates/phai-fw", "crates/phai-ssh", "crates/phs-convert"]
 # the fuzzer needs phai-os's phai-fuzz beside this folder, phs-db Phai Studio's phai-data: workspaces of
 # their own, so a clone of phai-phs alone builds and tests everything else
 exclude = ["apps/phs-fuzz", "crates/phs-db", "crates/phs-form"]

@@ -58,8 +58,13 @@ dependencies = [
  "phai-tar",
  "phs",
  "phs-compile",
+ "phs-convert",
 ]
 
 [[package]]
 name = "phs-compile"
+version = "0.1.0"
+
+[[package]]
+name = "phs-convert"
 version = "0.1.0"

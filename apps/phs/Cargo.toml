@@ -20,6 +20,8 @@ phai-tar = { path = "../../crates/phai-tar" }
 phai-crypto = { path = "../../crates/phai-crypto" }
 # SIGTERM/SIGINT as a flag for phs serve (phai_sys::signal)
 phai-sys = { path = "../../crates/phai-sys" }
+# phs convert: PHP read by our own reader (phs_blueprint พ4)
+phs-convert = { path = "../../crates/phs-convert" }
 
 [dev-dependencies]
 # the firewall lines are checked by phai-fw's own reader

@@ -1,0 +1,10 @@
+[package]
+name = "phs-convert"
+description = "phs convert: a site written in PHP read (PHP 8, our own reader: no php.exe) and made a site of ภาษาไผ่, its MySQL data into phai-sql"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
