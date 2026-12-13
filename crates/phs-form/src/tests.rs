@@ -60,6 +60,7 @@ fn a_form_is_a_page() {
     let h = html.as_str();
     assert!(h.contains("action=\"/customer?id=5&amp;form\""), "{h}");
     assert!(h.contains(&format!("name=\"_csrf\" value=\"{}\"", req.csrf())));
+    assert!(h.contains("name=\"_press\" value=\""), "a press to send once: {h}");
     assert!(h.contains("<table id=\"grid\"") && h.contains("&lt;ไผ่&gt;") && h.contains("<th scope=\"col\" dir=\"auto\">รหัส</th>"), "{h}");
     assert!(!h.contains("secret"), "hidden by load: not on the page");
     assert!(h.contains("value=\"save\""));
@@ -207,4 +208,101 @@ fn kept_fields_bounded() {
     assert_eq!(ui.kept.len(), MAX_KEPT);
     ui.keep("f0", "y");
     assert_eq!(ui.kept("f0"), Some("y"));
+}
+
+/// A grid's rows changed on the page: opened, saved only as it was, someone else's change said,
+/// deleted after asking, added; nothing a grid does not allow, whatever is posted.
+#[test]
+fn a_bound_grid_s_rows_changed() {
+    let dir = std::env::temp_dir().join(format!("phs-form-edit-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = phs_db::open_at(&format!("phai-sql:{}", dir.join("t.phdb").display())).unwrap();
+    db.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, note TEXT)", &[]).unwrap();
+    db.execute("INSERT INTO t VALUES (1, 'ไผ่, \"ทอง\" 100%', NULL), (2, 'สอง', 'x')", &[]).unwrap();
+    // one press of the page: what the grid allows, the press, the boxes typed
+    let press = |edits: Edits, kept: &[(&str, &str)], p: &str, typed: &[(&str, &str)]| -> Ui {
+        let mut ui = Ui::new(form());
+        ui.allow("grid", edits);
+        for (n, v) in kept {
+            ui.keep(n, v.to_string());
+        }
+        let (verb, key) = match p.split_once(':') {
+            Some((v, k)) => (v, Some(k)),
+            None => (p, None),
+        };
+        ui.press = grid::Press::parse(verb, key).map(|p| ("grid".to_string(), p));
+        ui.typed = typed.iter().map(|(n, v)| (n.to_string(), v.to_string())).collect();
+        ui.bind_table("grid", &db, "t", &["id", "name", "note"], &["id"], PER_PAGE).unwrap();
+        ui
+    };
+    let name = |id: i64| db.value::<String>("SELECT name FROM t WHERE id = ?", &[&id]).unwrap();
+    let key1 = grid::pack(&[Some("1".into())]);
+    // the page: each row's buttons, its key packed
+    let ui = press(Edits::ALL, &[], "", &[]);
+    let h = ui.html(&Request::get("/c"));
+    assert!(h.as_str().contains(&format!("value=\"grid:edit:{key1}\"")) && h.as_str().contains("value=\"grid:new\""), "{}", h.as_str());
+    // แก้ไข: the row opened, as it is now
+    let ui = press(Edits::ALL, &[], &format!("edit:{key1}"), &[]);
+    let was = ui.kept("grid.was").unwrap().to_string();
+    assert_eq!(ui.kept("grid.editing"), Some(key1.as_str()));
+    let h = ui.html(&Request::get("/c"));
+    assert!(h.as_str().contains("name=\"grid.v1\" value=\"ไผ่, &quot;ทอง&quot; 100%\""), "{}", h.as_str());
+    assert!(h.as_str().contains("class=\"phai-default\""), "Enter saves the row");
+    // someone else changes it before the save: said, nothing written over, the new values opened
+    db.execute("UPDATE t SET name = 'คนอื่น' WHERE id = 1", &[]).unwrap();
+    let kept = [("grid.editing", key1.as_str()), ("grid.was", was.as_str())];
+    let ui = press(Edits::ALL, &kept, &format!("save:{key1}"), &[("grid.v1", "ของฉัน"), ("grid.v2", "")]);
+    assert_eq!(name(1).as_deref(), Some("คนอื่น"));
+    assert_eq!(ui.kept("grid.bad"), Some("1"));
+    assert!(ui.kept("grid.said").unwrap().contains("มีคนแก้แถวนี้ก่อน"), "{:?}", ui.kept("grid.said"));
+    // saved on the row as it is now; the empty box over NULL stays NULL
+    let was = ui.kept("grid.was").unwrap().to_string();
+    let kept = [("grid.editing", key1.as_str()), ("grid.was", was.as_str())];
+    let ui = press(Edits::ALL, &kept, &format!("save:{key1}"), &[("grid.v1", "ของฉัน"), ("grid.v2", "")]);
+    assert_eq!((name(1).as_deref(), ui.kept("grid.said"), ui.kept("grid.editing")), (Some("ของฉัน"), Some("บันทึกแล้ว"), None));
+    assert_eq!(db.value::<i64>("SELECT COUNT(*) FROM t WHERE id = 1 AND note IS NULL", &[]).unwrap(), Some(1));
+    // the same save again (the old page sent twice): the row is not as it was, nothing written
+    let ui = press(Edits::ALL, &kept, &format!("save:{key1}"), &[("grid.v1", "อีกที")]);
+    assert_eq!(name(1).as_deref(), Some("ของฉัน"));
+    assert_eq!(ui.kept("grid.bad"), Some("1"));
+    // ลบ: asked first, then deleted
+    let key2 = grid::pack(&[Some("2".into())]);
+    let ui = press(Edits::ALL, &[], &format!("delete:{key2}"), &[]);
+    assert_eq!(db.value::<i64>("SELECT COUNT(*) FROM t", &[]).unwrap(), Some(2), "not yet");
+    assert!(ui.html(&Request::get("/c")).as_str().contains(&format!("value=\"grid:yes:{key2}\"")));
+    let was = ui.kept("grid.was").unwrap().to_string();
+    let ui = press(Edits::ALL, &[("grid.deleting", key2.as_str()), ("grid.was", was.as_str())], &format!("yes:{key2}"), &[]);
+    assert_eq!((db.value::<i64>("SELECT COUNT(*) FROM t", &[]).unwrap(), ui.kept("grid.said")), (Some(1), Some("ลบแล้ว")));
+    // เพิ่มแถว: the boxes, then the row; the key left to the database
+    let ui = press(Edits::ALL, &[], "new", &[]);
+    assert!(ui.html(&Request::get("/c")).as_str().contains("name=\"grid.n1\""));
+    let ui = press(Edits::ALL, &[("grid.adding", "1")], "add", &[("grid.n1", "ใหม่"), ("grid.n0", "")]);
+    assert_eq!((ui.kept("grid.said"), db.value::<i64>("SELECT COUNT(*) FROM t WHERE name = 'ใหม่'", &[]).unwrap()), (Some("เพิ่มแล้ว"), Some(1)));
+    let ui = press(Edits::ALL, &[("grid.adding", "1")], "add", &[]);
+    assert_eq!(ui.kept("grid.bad"), Some("1"), "nothing typed: said, the boxes kept");
+    // the database refuses (the same key twice): its words said, the boxes kept
+    let ui = press(Edits::ALL, &[], "add", &[("grid.n0", "1"), ("grid.n1", "ซ้ำ")]);
+    assert!(ui.kept("grid.said").unwrap().starts_with("บันทึกไม่ได้"), "{:?}", ui.kept("grid.said"));
+    assert_eq!(ui.kept("grid.adding"), Some("1"));
+    // what a grid does not allow, or a crafted key: nothing
+    let ui = press(Edits::NONE, &[], &format!("delete:{key1}"), &[]);
+    assert!(ui.kept("grid.deleting").is_none() && !ui.html(&Request::get("/c")).as_str().contains("grid:edit"));
+    let shown_only = Edits { change: true, add: false, delete: false };
+    let ui = press(shown_only, &[("grid.deleting", key1.as_str()), ("grid.was", "=1,=ของฉัน,-")], &format!("yes:{key1}"), &[]);
+    assert_eq!(name(1).as_deref(), Some("ของฉัน"), "no ลบ allowed");
+    assert!(!ui.html(&Request::get("/c")).as_str().contains("grid:delete"));
+    let ui = press(Edits::ALL, &[], "edit:not packed", &[]);
+    assert_eq!(ui.kept("grid.said"), Some("ไม่พบแถวนี้"));
+    let ui = press(Edits::ALL, &[], "edit:=999", &[]);
+    assert_eq!(ui.kept("grid.said"), Some("แถวนี้ถูกลบไปแล้ว"));
+    // no keys: only shown
+    let mut ui = Ui::new(form());
+    ui.allow("grid", Edits::ALL);
+    ui.bind_table("grid", &db, "t", &["id", "name"], &[], PER_PAGE).unwrap();
+    assert!(!ui.html(&Request::get("/c")).as_str().contains("grid:edit"));
+    // a page button is not a grid's (grid:new does not turn the page)
+    assert!(grid::Press::parse("prev", None).is_none());
+    drop(db);
+    let _ = std::fs::remove_dir_all(dir);
 }

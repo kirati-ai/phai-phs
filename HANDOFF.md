@@ -630,6 +630,11 @@ Commit 59eaf59 (F-13 ถึง F-19) และ commit นี้ (F-20 ถึง 
 - phs-compile: `.rs` ของหน้านับสิ่งที่ `include!("x_ui.rs");` ข้าง ๆ, `x_ui.rs` ที่มี `x.phf` ข้าง ๆ ไม่เป็นหน้า; phs: `Request::queries`
 - `phs new --form`: เว็บที่หน้าแรกเป็นฟอร์ม (Studio เขียน `index_ui.rs` และ `index.phs`: New Project > เว็บฟอร์มไผ่ หรือ `phai-studio --gen`)
 - ลองจริงแล้ว (GET, กดปุ่ม, ไม่มี token 403); ที่ยังไม่ได้อยู่ใน Studio's docs/phs_blueprint.md พ3
+- ส่วนที่เหลือของ พ3 (2026-12-13, เจ้านาย: "ทำต่อ", Studio's session): กดครั้งเดียวได้ผลครั้งเดียว (`_press` ใน session, เปิดค้าง 16 หน้า);
+  `crates/phs-form/src/grid.rs` grid ที่ผูกและมี keys แก้ เพิ่ม ลบแถวบนหน้าได้ตามที่ `Ui::allow` (Studio เขียนจาก ReadOnly,
+  AllowAddRows, AllowDeleteRows) ลบถามก่อน, บันทึก/ลบเฉพาะเมื่อแถวยังเป็นอย่างที่เปิด (มีคนแก้ก่อน: บอกและเปิดค่าใหม่); ปุ่ม ‹ ก่อนหน้า
+  ถัดไป › รับแค่ prev/next; หน้าตา: Studio เขียน `public/phai-form.css` จาก theme.css ของเว็บ (หน้าของฟอร์มลิงก์เอง). เทสต์ 8 ข้อ;
+  ลองจริงด้วย phs dev: แก้ (Enter บันทึก), ลบ, เพิ่ม, สองคนแก้แถวเดียวกัน (curl สอง session), ส่งหน้าเดิม 3 ครั้งได้แถวเดียว, 375 px ปุ่มไม่ตกบรรทัด
 - สองภาษาในไฟล์เดียว (2026-12-13, เจ้านาย: "สลับภาษาทั้งเว็บ", "1 ไฟล์ 1 หน้า"): แท็กใน phs-compile/src/tags.rs แปลงเป็น
   `req.tr(..)` และ `if req.lang() == ".." {` ตอนอ่าน (ไม่มีชนิดชิ้นใหม่); crates/phs/src/lang.rs: `?lang=` > cookie `phs_lang`
   (`__Host-` บน HTTPS) > ไทย, `lang::remember` เรียกใน server.rs ก่อนหน้า; เลือก cookie แทน /en/ เพราะทุกลิงก์ใช้ได้ทั้งสองภาษา

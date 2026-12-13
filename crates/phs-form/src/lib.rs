@@ -14,7 +14,11 @@
 //!   turned off) is kept in the visitor's session for one showing, and the browser is sent back
 //!   to the page (303): refreshing it never posts twice, and Back works.
 //! - A table bound in the form (a grid's `bind`): read from the site's database a page at a time
-//!   (`PER_PAGE` rows), with ‹ ก่อนหน้า and ถัดไป › under it.
+//!   (`PER_PAGE` rows), with ‹ ก่อนหน้า and ถัดไป › under it; its rows changed, added and deleted
+//!   on the page as the grid allows (ReadOnly, AllowAddRows, AllowDeleteRows: [`Ui::allow`]), each
+//!   change only on the row as it was when it was opened (`grid.rs`).
+//! - One press, one result: each page shown carries a press (`_press`) the visitor's session
+//!   takes once; the same page sent again (a double click, Back and send) only shows the page.
 //!
 //! What if: a password is never kept nor written back; the state kept is at most `MAX_STATE`
 //! bytes (more typed than that: the long words are not kept, the rest is); a crafted POST cannot
@@ -32,12 +36,19 @@ use std::fmt::Write as _;
 pub use phai_surface::{Control, Form, Kind, Live};
 use phs::{Html, Reply, Request, Result};
 
+mod grid;
+pub use grid::Edits;
+
 /// Rows of a bound table on one page.
 pub const PER_PAGE: usize = 20;
 /// The most the state kept between a button and its page may hold.
 pub const MAX_STATE: usize = 256 * 1024;
 /// The most fields a page keeps for itself ([`Ui::keep`]).
 pub const MAX_KEPT: usize = 64;
+/// The most presses a visitor may have open at once (pages shown and not yet pressed, in tabs).
+pub const PRESSES: usize = 16;
+/// The session's key for the presses open.
+const PRESSES_KEY: &str = "phs-form:presses";
 /// The action a form posts to: `post_form` in its `_ui.rs`.
 pub const ACTION: &str = "form";
 
@@ -57,12 +68,20 @@ pub struct Ui {
     go: Option<String>,
     back: bool,
     pagers: Vec<Pager>,
+    /// What each grid allows ([`Ui::allow`]).
+    edits: Vec<(String, Edits)>,
+    /// A grid's button pressed: its id and what it asks, done by its `bind_table`.
+    press: Option<(String, grid::Press)>,
+    /// The words typed in a grid's row (`id.v0`, `id.n1`...).
+    typed: Vec<(String, String)>,
+    /// The grids shown with their buttons.
+    shown: Vec<grid::Shown>,
 }
 
 impl Ui {
     /// The form as designed.
     pub fn new(form: &'static Form<'static>) -> Ui {
-        Ui { form, live: form.live(), kept: Vec::new(), go: None, back: false, pagers: Vec::new() }
+        Ui { form, live: form.live(), kept: Vec::new(), go: None, back: false, pagers: Vec::new(), edits: Vec::new(), press: None, typed: Vec::new(), shown: Vec::new() }
     }
 
     /// The form's design.
@@ -211,6 +230,23 @@ impl Ui {
         }
     }
 
+    fn unkeep(&mut self, name: &str) {
+        self.kept.retain(|(n, _)| n != name);
+    }
+
+    /// What people may do to grid `id`'s rows on the page (the grid's ReadOnly, AllowAddRows and
+    /// AllowDeleteRows, which Studio writes before `load`; `load` may allow less, for a visitor not
+    /// signed in). A grid bound with keys only; never more than this, whatever is posted.
+    pub fn allow(&mut self, id: &str, edits: Edits) {
+        self.edits.retain(|(n, _)| n != id);
+        self.edits.push((id.to_string(), edits));
+    }
+
+    /// What grid `id` allows: nothing unless [`Ui::allow`] said.
+    pub fn allowed(&self, id: &str) -> Edits {
+        self.edits.iter().find(|(n, _)| n == id).map(|(_, e)| *e).unwrap_or(Edits::NONE)
+    }
+
     /// A value kept on the page by [`Ui::keep`], as it came back.
     pub fn kept(&self, name: &str) -> Option<&str> {
         self.kept.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
@@ -266,26 +302,264 @@ impl Ui {
         let pages = total.div_ceil(per_page).max(1);
         let page = self.kept(&page_field(id)).and_then(|p| p.trim().parse::<usize>().ok()).unwrap_or(1).clamp(1, pages);
         self.keep(&page_field(id), page.to_string());
-        let cols: Vec<String> = columns.iter().map(|c| q(c)).collect();
+        // the grid's rows changed on the page: only with keys, only as allowed, only shown
+        let edits = if keys.is_empty() || !self.visible(id) { Edits::NONE } else { self.allowed(id) };
+        if edits.any() {
+            self.grid_press(id, db, table, columns, keys, edits)?;
+        }
+        // the page again, the row added or deleted counted
+        let total = if edits.any() { db.value::<i64>(&format!("SELECT COUNT(*) FROM {from}"), &[])?.unwrap_or(0).max(0) as usize } else { total };
+        let pages = total.div_ceil(per_page).max(1);
+        let page = page.min(pages);
+        self.keep(&page_field(id), page.to_string());
+        // the columns shown, then the keys not among them
+        let mut wanted: Vec<&str> = columns.to_vec();
+        wanted.extend(keys.iter().filter(|k| !columns.contains(k)));
+        let cols: Vec<String> = wanted.iter().map(|c| q(c)).collect();
         let order: Vec<String> = if keys.is_empty() { vec![cols[0].clone()] } else { keys.iter().map(|k| q(k)).collect() };
         let skip = (page - 1) * per_page;
         let sql = page_sql(db.kind(), &cols.join(", "), &from, &order.join(", "), per_page, skip);
-        let rows = db.rows(&sql, &[])?;
-        let rows = rows.into_iter().map(|r| (0..columns.len()).map(|i| r.text(i).unwrap_or("").to_string()).collect()).collect();
+        let got = db.rows(&sql, &[])?;
+        let rows = got.iter().map(|r| (0..columns.len()).map(|i| r.text(i).unwrap_or("").to_string()).collect()).collect();
         self.table(id, columns.iter().map(|c| c.to_string()).collect(), rows);
+        self.shown.retain(|g| g.id != id);
+        if edits.any() {
+            let key_at: Vec<usize> = keys.iter().map(|k| wanted.iter().position(|w| w == k).unwrap_or(0)).collect();
+            let rows = got
+                .iter()
+                .map(|r| {
+                    let key: Vec<Option<String>> = key_at.iter().map(|i| r.text(*i).map(String::from)).collect();
+                    (grid::pack(&key), (0..columns.len()).map(|i| r.text(i).map(String::from)).collect())
+                })
+                .collect();
+            let is_key = columns.iter().map(|c| keys.contains(c)).collect();
+            self.shown.push(grid::Shown { id: id.to_string(), headings: Vec::new(), is_key, rows, edits });
+        }
         self.pagers.retain(|p| p.id != id);
         self.pagers.push(Pager { id: id.to_string(), page, pages });
         Ok(())
     }
 
+    /// A grid's button, done: a row opened to change, saved, asked to delete, deleted, a new row
+    /// opened or added; what happened said above the grid, kept for the page after the button.
+    fn grid_press(&mut self, id: &str, db: &phs_db::Db, table: &str, columns: &[&str], keys: &[&str], edits: Edits) -> Result<()> {
+        let f = |w: &str| format!("{id}.{w}");
+        let Some(press) = self.press.as_ref().filter(|(g, _)| g == id).map(|(_, p)| p.clone()) else { return Ok(()) };
+        self.press = None;
+        // the row as it was when opened: read before what the last press kept is cleared
+        let was_kept = self.kept_was(id, columns.len());
+        for w in ["said", "bad", "editing", "deleting", "was", "adding"] {
+            self.unkeep(&f(w));
+        }
+        let q = |name: &str| quote(db.kind(), name);
+        let n = columns.len();
+        // the row with this key as it is now, its columns' text
+        let row_now = |key: &[Option<String>]| -> Result<Option<Vec<Option<String>>>> {
+            let cols: Vec<String> = columns.iter().map(|c| q(c)).collect();
+            let (cond, params) = matches(db.kind(), keys, key);
+            let p: Vec<&dyn phs_db::Param> = params.iter().map(|v| v as &dyn phs_db::Param).collect();
+            let r = db.rows(&format!("SELECT {} FROM {} WHERE {cond}", cols.join(", "), q(table)), &p)?;
+            Ok(r.first().map(|r| (0..n).map(|i| r.text(i).map(String::from)).collect()))
+        };
+        let key_of = |k: &str| grid::unpack(k, keys.len());
+        let say = |ui: &mut Ui, words: &str, bad: bool| {
+            ui.keep(&f("said"), words.to_string());
+            if bad {
+                ui.keep(&f("bad"), "1".to_string());
+            }
+        };
+        // the database's refusal (a duplicate, a wrong type): said, the page kept
+        let refused = |e: phs::Error| format!("บันทึกไม่ได้: {e}");
+        match press {
+            grid::Press::Cancel => {}
+            grid::Press::Edit(k) | grid::Press::Delete(k) if key_of(&k).is_none() => say(self, "ไม่พบแถวนี้", true),
+            grid::Press::Edit(k) if edits.change => match row_now(&key_of(&k).unwrap_or_default())? {
+                Some(was) => {
+                    self.keep(&f("editing"), k);
+                    self.keep(&f("was"), grid::pack(&was));
+                }
+                None => say(self, "แถวนี้ถูกลบไปแล้ว", true),
+            },
+            grid::Press::Delete(k) if edits.delete => match row_now(&key_of(&k).unwrap_or_default())? {
+                Some(was) => {
+                    self.keep(&f("deleting"), k);
+                    self.keep(&f("was"), grid::pack(&was));
+                }
+                None => say(self, "แถวนี้ถูกลบไปแล้ว", true),
+            },
+            grid::Press::Save(k) if edits.change => {
+                let (Some(key), Some(was)) = (key_of(&k), was_kept.clone()) else {
+                    say(self, "ไม่พบแถวนี้", true);
+                    return Ok(());
+                };
+                // what was typed: each column not a key; a box left empty over NULL stays NULL
+                let new: Vec<Option<String>> = (0..n)
+                    .map(|i| {
+                        if keys.contains(&columns[i]) {
+                            return was[i].clone();
+                        }
+                        let t = self.typed.iter().find(|(nm, _)| *nm == format!("{id}.v{i}")).map(|(_, v)| v.clone());
+                        match t {
+                            Some(t) if t.is_empty() && was[i].is_none() => None,
+                            Some(t) => Some(t),
+                            None => was[i].clone(),
+                        }
+                    })
+                    .collect();
+                let set: Vec<usize> = (0..n).filter(|i| !keys.contains(&columns[*i])).collect();
+                if set.is_empty() || new == was {
+                    say(self, "ไม่มีอะไรเปลี่ยน", false);
+                    return Ok(());
+                }
+                let sets: Vec<String> = set.iter().map(|i| format!("{} = ?", q(columns[*i]))).collect();
+                let (kc, kp) = matches(db.kind(), keys, &key);
+                let (vc, vp) = matches(db.kind(), &set.iter().map(|i| columns[*i]).collect::<Vec<_>>(), &set.iter().map(|i| was[*i].clone()).collect::<Vec<_>>());
+                let mut params: Vec<Option<String>> = set.iter().map(|i| new[*i].clone()).collect();
+                params.extend(kp.iter().cloned());
+                let by_key = params.clone();
+                params.extend(vp);
+                let p: Vec<&dyn phs_db::Param> = params.iter().map(|v| v as &dyn phs_db::Param).collect();
+                let sql = format!("UPDATE {} SET {} WHERE {kc}", q(table), sets.join(", "));
+                let done = match db.execute(&format!("{sql} AND {vc}"), &p) {
+                    Ok(n) => n,
+                    Err(e) => {
+                        let e = refused(e);
+                        self.keep(&f("editing"), k);
+                        self.keep(&f("was"), grid::pack(&was));
+                        say(self, &e, true);
+                        return Ok(());
+                    }
+                };
+                if done == 0 {
+                    // not found as it was: gone, changed by someone, or the same written another way
+                    match row_now(&key)? {
+                        None => say(self, "แถวนี้ถูกลบไปแล้ว ไม่ได้บันทึก", true),
+                        Some(now) if now == new => {}
+                        Some(now) if now == was => {
+                            let p: Vec<&dyn phs_db::Param> = by_key.iter().map(|v| v as &dyn phs_db::Param).collect();
+                            if let Err(e) = db.execute(&sql, &p) {
+                                say(self, &refused(e), true);
+                                return Ok(());
+                            }
+                        }
+                        Some(now) => {
+                            self.keep(&f("editing"), k);
+                            self.keep(&f("was"), grid::pack(&now));
+                            say(self, "มีคนแก้แถวนี้ก่อน ดูค่าใหม่แล้วแก้อีกครั้ง", true);
+                            return Ok(());
+                        }
+                    }
+                }
+                if !self.kept(&f("said")).is_some() {
+                    say(self, "บันทึกแล้ว", false);
+                }
+            }
+            grid::Press::DeleteYes(k) if edits.delete => {
+                let (Some(key), Some(was)) = (key_of(&k), was_kept.clone()) else {
+                    say(self, "ไม่พบแถวนี้", true);
+                    return Ok(());
+                };
+                let (kc, kp) = matches(db.kind(), keys, &key);
+                let (vc, vp) = matches(db.kind(), columns, &was);
+                let sql = format!("DELETE FROM {} WHERE {kc}", q(table));
+                let mut params = kp.clone();
+                params.extend(vp);
+                let p: Vec<&dyn phs_db::Param> = params.iter().map(|v| v as &dyn phs_db::Param).collect();
+                let done = match db.execute(&format!("{sql} AND {vc}"), &p) {
+                    Ok(n) => n,
+                    Err(e) => {
+                        say(self, &refused(e), true);
+                        return Ok(());
+                    }
+                };
+                if done == 0 {
+                    match row_now(&key)? {
+                        None => say(self, "แถวนี้ถูกลบไปแล้ว", false),
+                        Some(now) if now == was => {
+                            let p: Vec<&dyn phs_db::Param> = kp.iter().map(|v| v as &dyn phs_db::Param).collect();
+                            if let Err(e) = db.execute(&sql, &p) {
+                                say(self, &refused(e), true);
+                                return Ok(());
+                            }
+                            say(self, "ลบแล้ว", false);
+                        }
+                        Some(_) => say(self, "มีคนแก้แถวนี้ก่อน ไม่ได้ลบ", true),
+                    }
+                } else {
+                    say(self, "ลบแล้ว", false);
+                }
+            }
+            grid::Press::New if edits.add => self.keep(&f("adding"), "1".to_string()),
+            grid::Press::Add if edits.add => {
+                // the boxes typed in; one left empty is left to the database (its key, its default)
+                let typed: Vec<(usize, String)> = (0..n).filter_map(|i| self.typed.iter().find(|(nm, _)| *nm == format!("{id}.n{i}")).map(|(_, v)| (i, v.clone()))).filter(|(_, v)| !v.is_empty()).collect();
+                if typed.is_empty() {
+                    self.keep(&f("adding"), "1".to_string());
+                    say(self, "พิมพ์อย่างน้อยหนึ่งช่อง", true);
+                    return Ok(());
+                }
+                let cols: Vec<String> = typed.iter().map(|(i, _)| q(columns[*i])).collect();
+                let marks = vec!["?"; typed.len()].join(", ");
+                let p: Vec<&dyn phs_db::Param> = typed.iter().map(|(_, v)| v as &dyn phs_db::Param).collect();
+                match db.execute(&format!("INSERT INTO {} ({}) VALUES ({marks})", q(table), cols.join(", ")), &p) {
+                    Ok(_) => say(self, "เพิ่มแล้ว", false),
+                    Err(e) => {
+                        self.keep(&f("adding"), "1".to_string());
+                        say(self, &refused(e), true);
+                    }
+                }
+            }
+            // a button the grid does not allow (a crafted POST): nothing
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// The row's values as they were when it was opened, kept on the page.
+    fn kept_was(&self, id: &str, n: usize) -> Option<Vec<Option<String>>> {
+        grid::unpack(self.kept(&format!("{id}.was"))?, n)
+    }
+
     /// The page's form as HTML: its controls, phs's CSRF token, the fields kept, each bound table's
     /// pages under it.
     pub fn html(&self, req: &Request) -> Html {
+        self.html_with(req, None)
+    }
+
+    /// [`Ui::html`] with the press it may be sent with once (`_press`).
+    fn html_with(&self, req: &Request, press: Option<&str>) -> Html {
         let token = req.csrf();
         let kept: Vec<(String, &str)> = self.kept.iter().map(|(n, v)| (format!("k:{n}"), v.as_str())).collect();
         let mut fields: Vec<(&str, &str)> = vec![("_csrf", token.as_str())];
+        if let Some(p) = press {
+            fields.push(("_press", p));
+        }
         fields.extend(kept.iter().map(|(n, v)| (n.as_str(), *v)));
         let mut page = phai_surface::html::page(self.form, &self.live, &action(req), &fields);
+        // a grid people change: its own table, with the row's buttons
+        for g in &self.shown {
+            let start = format!("<table id=\"{}\"", phai_surface::html::escape(&g.id));
+            let Some(s) = page.find(&start) else { continue };
+            let Some(e) = page[s..].find("</table>\n").map(|e| s + e + "</table>\n".len()) else { continue };
+            let k = |w: &str| self.kept(&format!("{}.{w}", g.id));
+            let mut shown = grid::Shown { id: g.id.clone(), headings: Vec::new(), is_key: g.is_key.clone(), rows: g.rows.clone(), edits: g.edits };
+            shown.headings = self.live.lists.get(&g.id).map(|l| l.columns.iter().map(|c| c.words.clone()).collect()).unwrap_or_default();
+            let said = k("said").map(|w| (w, k("bad").is_some()));
+            let editing = k("editing").filter(|_| g.edits.change);
+            let adding = k("adding").is_some() && g.edits.add;
+            page.replace_range(s..e, &grid::table(&shown, editing, k("deleting"), adding, said));
+            // Enter in the row being typed in saves it, not another button of the form
+            let enter = match (editing, adding) {
+                (Some(key), _) => Some(format!("save:{key}")),
+                (None, true) => Some("add".to_string()),
+                _ => None,
+            };
+            if let Some(v) = enter {
+                if let Some(at) = page.find("<input type=\"hidden\"") {
+                    page.insert_str(at, &grid::default_button(&g.id, &v));
+                }
+            }
+        }
         for p in &self.pagers {
             let start = format!("<table id=\"{}\"", phai_surface::html::escape(&p.id));
             if let Some(at) = page.find(&start).and_then(|s| page[s..].find("</table>\n").map(|e| s + e + "</table>\n".len())) {
@@ -321,6 +595,25 @@ fn quote(kind: &str, name: &str) -> String {
         "SQL Server" => format!("[{}]", name.replace(']', "]]")),
         _ => format!("\"{}\"", name.replace('"', "\"\"")),
     }
+}
+
+/// `a = ? AND b IS NULL...` for columns `names` holding `values`, and the values for its `?`.
+fn matches(kind: &str, names: &[&str], values: &[Option<String>]) -> (String, Vec<Option<String>>) {
+    let mut cond = Vec::new();
+    let mut params = Vec::new();
+    for (n, v) in names.iter().zip(values) {
+        match v {
+            Some(v) => {
+                cond.push(format!("{} = ?", quote(kind, n)));
+                params.push(Some(v.clone()));
+            }
+            None => cond.push(format!("{} IS NULL", quote(kind, n))),
+        }
+    }
+    if cond.is_empty() {
+        cond.push("1 = 0".to_string());
+    }
+    (cond.join(" AND "), params)
 }
 
 /// One page of rows, as each database says it.
@@ -525,7 +818,35 @@ pub fn show<S>(req: &Request, form: &'static Form<'static>, me: &mut S, load: im
     if let Some(s) = &saved {
         s.over(&mut ui);
     }
-    Ok(ui.html(req))
+    let press = new_press(req);
+    Ok(ui.html_with(req, Some(&press)))
+}
+
+/// A press the page may be sent with once: kept among the visitor's open ones (the newest
+/// [`PRESSES`]; an older page's is forgotten, and its button only shows the page again).
+fn new_press(req: &Request) -> String {
+    let press = phs::secure::token()[..24].to_string();
+    let mut open: Vec<String> = req.session(PRESSES_KEY).map(|s| s.split(' ').filter(|t| !t.is_empty()).map(String::from).collect()).unwrap_or_default();
+    open.push(press.clone());
+    let from = open.len().saturating_sub(PRESSES);
+    req.set_session(PRESSES_KEY, open[from..].join(" "));
+    press
+}
+
+/// Whether this press may run the button: one of the visitor's open presses, taken now so a second
+/// send of the same page (a double click, Back and again, a resent POST) does nothing. A visitor
+/// with no presses kept (no session: cookies off) is let through, as phs's CSRF check already was.
+fn take_press(req: &Request, press: Option<&str>) -> bool {
+    let Some(kept) = req.session(PRESSES_KEY) else { return true };
+    let mut open: Vec<&str> = kept.split(' ').filter(|t| !t.is_empty()).collect();
+    match press.and_then(|p| open.iter().position(|t| *t == p)) {
+        Some(i) => {
+            open.remove(i);
+            req.set_session(PRESSES_KEY, open.join(" "));
+            true
+        }
+        None => false,
+    }
 }
 
 /// A button pressed (POST to `?form`): the form made again, what was typed read into it, the
@@ -541,6 +862,11 @@ pub fn post<S>(
     ui.back = true;
     let body = String::from_utf8_lossy(req.body()).into_owned();
     let fields = phai_surface::html::fields(&body);
+    // pressed already (twice in a row, or an old page): the page as it is now, nothing done again
+    let press = fields.iter().find(|(n, _)| n == "_press").map(|(_, v)| v.as_str());
+    if !take_press(req, press) {
+        return Ok(Reply::redirect(&here(req)));
+    }
     for (n, v) in &fields {
         if let Some(name) = n.strip_prefix("k:") {
             ui.keep(name, v.clone());
@@ -548,12 +874,26 @@ pub fn post<S>(
     }
     // a table's page turned: before load, which reads it
     let pressed = fields.iter().find(|(n, _)| n == "button").map(|(_, v)| v.as_str()).unwrap_or("");
-    if let Some((id, way)) = pressed.rsplit_once(':') {
+    if let Some((id, way)) = pressed.rsplit_once(':').filter(|(_, w)| matches!(*w, "prev" | "next")) {
         if form.controls.iter().any(|c| c.id == id) {
             let page = ui.kept(&page_field(id)).and_then(|p| p.parse::<usize>().ok()).unwrap_or(1).max(1);
             let page = if way == "next" { page.saturating_add(1) } else { page.saturating_sub(1).max(1) };
             // past the last page: bind_table brings it back to the last
             ui.keep(&page_field(id), page.to_string());
+        }
+    }
+    // a grid's button: done by the grid's bind_table, in load
+    if let Some((id, rest)) = pressed.split_once(':') {
+        if form.controls.iter().any(|c| c.id == id && c.kind == Kind::List) {
+            let (verb, key) = match rest.split_once(':') {
+                Some((v, k)) => (v, Some(k)),
+                None => (rest, None),
+            };
+            if let Some(p) = grid::Press::parse(verb, key) {
+                ui.press = Some((id.to_string(), p));
+                let typed = format!("{id}.");
+                ui.typed = fields.iter().filter(|(n, _)| n.strip_prefix(&typed).is_some_and(|r| r.starts_with(['v', 'n']))).take(256).cloned().collect();
+            }
         }
     }
     load(me, &mut ui)?;
