@@ -520,7 +520,7 @@ Commit 59eaf59 (F-13 ถึง F-19) และ commit นี้ (F-20 ถึง 
   และเลขใบสั่ง (RETURNING / OUTPUT INSERTED.id / last_insert_id) `src/site_tests.rs` ชุดเดียวกับทุกฐาน ที่อยู่ใน `PHS_TEST_MYSQL`,
   `PHS_TEST_PG`, `PHS_TEST_MSSQL`, `PHS_TEST_FIREBIRD` (ไม่ตั้ง = ข้าม) ผล: ไฟล์ 0.1-0.4 ms ต่อหน้าแรก, phai-sql-server 1.8-2.3 ms,
   MySQL 1.8-2.8 ms (KILL แล้วต่อใหม่เอง), SQL Server 1.3-15 ms (เครื่องทำงานหนักตอนรัน) ผ่านทั้งหมด
-- SQL Server ผ่านได้ด้วยการแปลง `?` เป็น `@P1` ที่ session ของ Studio กำลังแก้ใน `crates/phs-db/src/lib.rs` (ยังไม่ commit ตอนนี้)
+- SQL Server: session ของ Studio แก้แล้ว (Studio 72fddc0, phai-phs 259a408): `?` เป็น `@P1` ผ่าน `Connection::mark`, `last_insert_id` ใช้ `@@IDENTITY` (ผิดเมื่อมี trigger: คู่มือแนะนำ `OUTPUT INSERTED.id`) shop-any ผ่านอีกครั้งบน phs-db ที่ commit แล้ว ทุกฐานในเครื่อง
   ผมไม่ได้แตะไฟล์นั้น ส่งสิ่งที่เจอไปให้ session นั้นแล้ว: `?` ของ SQL Server, `last_insert_id` ของ SQL Server ว่าง (SCOPE_IDENTITY หลัง
   sp_executesql), login ของ phai-sql-server ใน debug build เกิน 10 วินาทีเมื่อเครื่องหนัก (shop-any ใช้ `[profile.dev.package."*"] opt-level = 3`)
 - ผู้ใช้ทดสอบ `phs_test` + ฐาน `phs_test`: MySQL (localhost และ 127.0.0.1) และ SQL Server (SQL login, db_owner, collation Thai_100_CI_AS, TCP

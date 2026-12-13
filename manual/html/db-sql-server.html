@@ -84,7 +84,7 @@ GO</code></pre>
   <tr><th>เรื่อง</th><th>SQL Server</th></tr>
   <tr><td>id ที่เพิ่มเอง</td><td><code>id BIGINT IDENTITY(1,1) PRIMARY KEY</code></td></tr>
   <tr><td>เลขของแถวที่เพิ่งเพิ่ม</td><td><code>INSERT INTO orders (product, qty) OUTPUT INSERTED.id VALUES (?, ?)</code> แล้วอ่านด้วย <code>db.0.value(...)</code>
-      (<code>last_insert_id()</code> ใช้กับ SQL Server ไม่ได้ เพราะคำสั่งที่มีค่าวิ่งใน <code>sp_executesql</code> ซึ่งเป็นอีก scope)</td></tr>
+      (<code>last_insert_id()</code> ก็ได้ แต่มันอ่าน <code>@@IDENTITY</code> ซึ่งผิดเมื่อมี trigger ไปเพิ่มแถวในตารางอื่น <code>OUTPUT</code> ถูกเสมอ)</td></tr>
   <tr><td>ข้อความภาษาไทย</td><td><code>NVARCHAR(200)</code> (ตัว N คือ Unicode) หรือฐานที่ใช้ collation <code>Thai_100_CI_AS</code></td></tr>
   <tr><td>ที่ของค่า</td><td>เขียน <code>?</code> phs-db แปลงเป็น <code>@P1</code>, <code>@P2</code> ให้เอง</td></tr>
   <tr><td>จำกัดจำนวนแถว</td><td><code>SELECT TOP 50 ...</code> หรือ <code>ORDER BY ... OFFSET 0 ROWS FETCH NEXT 50 ROWS ONLY</code> (ไม่มี <code>LIMIT</code>)</td></tr>

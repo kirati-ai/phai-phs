@@ -23,7 +23,7 @@
 <ul>
   <li><b><code>phs_db::open()</code></b> อ่านที่อยู่จาก <code>PHS_DB</code> ถ้าไม่ได้ตั้ง ใช้ไฟล์ <code>site.phdb</code> ในโฟลเดอร์ข้อมูลของเว็บ</li>
   <li><b><code>make_tables</code></b> คือที่เดียวที่ต่างกันตามฐาน: แต่ละฐานเขียน "id ที่เพิ่มเอง" ไม่เหมือนกัน</li>
-  <li><b><code>order</code></b> ถามเลขของแถวที่เพิ่งเพิ่ม: PostgreSQL และ Firebird ใช้ <code>RETURNING id</code>, SQL Server ใช้ <code>OUTPUT INSERTED.id</code>, ฐานอื่นใช้ <code>last_insert_id()</code></li>
+  <li><b><code>order</code></b> ถามเลขของแถวที่เพิ่งเพิ่ม: PostgreSQL และ Firebird ใช้ <code>RETURNING id</code>, SQL Server ใช้ <code>OUTPUT INSERTED.id</code> (ถูกแม้มี trigger), ฐานอื่นใช้ <code>last_insert_id()</code></li>
   <li>SQL ที่เหลือเหมือนกันทุกฐาน: เขียน <code>?</code> เป็นที่ของค่าเสมอ phs-db แปลงให้เป็น <code>$1</code> ของ PostgreSQL หรือ <code>@P1</code> ของ SQL Server เอง</li>
 </ul>
 
