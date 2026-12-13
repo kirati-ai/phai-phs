@@ -1,0 +1,3177 @@
+diff --git a/crates/phai-http/src/lib.rs b/crates/phai-http/src/lib.rs
+index 2e063e7..081ae02 100644
+--- a/crates/phai-http/src/lib.rs
++++ b/crates/phai-http/src/lib.rs
+@@ -3,8 +3,9 @@
+ //! puts that in front of it (Apache today, Phai's own TLS 1.3 later).
+ //!
+ //! The server side reads one request with hard limits ([`Limits`]) and answers with a
+-//! [`Response`]; every connection is closed after its answer (`Connection: close`, RFC 9112 9.6),
+-//! which keeps a small server simple and is always allowed. The asking side ([`read_response`],
++//! [`Response`]; a connection is closed after its answer (`Connection: close`, RFC 9112 9.6),
++//! which keeps a small server simple and is always allowed, unless the server keeps it for the
++//! next request ([`Response::head_framed_kept`], RFC 9112 9.3: PHS, 2026-12-12). The asking side ([`read_response`],
+ //! [`get`]) is for tests and for Phai machines asking each other.
+ 
+ // a reader of text and bytes: no unsafe (docs/blueprint.md 2.8 rule 6)
+@@ -111,6 +112,13 @@ impl Request {
+         self.headers.iter().find(|(n, _)| *n == name).map(|(_, v)| v.as_str())
+     }
+ 
++    /// Every field of that name, in the order sent (a field may be sent on several lines, which
++    /// mean one list joined by commas, RFC 9110 5.3; `Set-Cookie`-like fields are kept apart).
++    pub fn header_values<'a>(&'a self, name: &str) -> impl DoubleEndedIterator<Item = &'a str> + 'a {
++        let name = name.to_ascii_lowercase();
++        self.headers.iter().filter(move |(n, _)| *n == name).map(|(_, v)| v.as_str())
++    }
++
+     /// A cookie's value (RFC 6265 4.2: `Cookie: a=b; c=d`).
+     pub fn cookie(&self, name: &str) -> Option<String> {
+         for (_, v) in self.headers.iter().filter(|(n, _)| n == "cookie") {
+@@ -150,6 +158,12 @@ fn is_token(s: &[u8]) -> bool {
+     !s.is_empty() && s.iter().all(|&b| is_tchar(b))
+ }
+ 
++/// A control character a field value may not hold: field-vchar is VCHAR or obs-text, with SP and
++/// HTAB between (RFC 9110 5.5), so every other byte below 0x20, and DEL, is out (CR, LF and NUL too).
++fn is_field_ctl(b: u8) -> bool {
++    (b < 0x20 && b != b'\t') || b == 0x7f
++}
++
+ /// One line without its end: CRLF, or a lone LF (RFC 9112 2.2 allows a recipient to take it).
+ /// `Ok(None)` when the connection ended before any byte of the line. A bare CR inside the line is
+ /// an error (RFC 9112 2.2).
+@@ -212,7 +226,7 @@ fn read_fields<R: BufRead>(r: &mut R, limits: &Limits) -> Result<Vec<(String, St
+             return Err(Error::Bad("a header name that is not a token"));
+         }
+         let value = trim_ows(value);
+-        if value.iter().any(|&b| b == 0 || b == b'\n' || b == b'\r') {
++        if value.iter().any(|&b| is_field_ctl(b)) {
+             return Err(Error::Bad("a control character in a header value"));
+         }
+         let name = String::from_utf8_lossy(name).to_ascii_lowercase();
+@@ -258,20 +272,29 @@ fn parse_request_line(line: &[u8]) -> Result<(String, String, u8), Error> {
+ /// The path and query of a target in origin-form (`/a?b`) or absolute-form (`http://h/a?b`);
+ /// `*` for OPTIONS (RFC 9112 3.2).
+ fn split_target(method: &str, target: &str) -> Result<(String, String), Error> {
++    // No form of request-target holds a fragment (RFC 9112 3.2: absolute-path [ "?" query ], or an
++    // absolute-URI, RFC 3986 4.3): a `#` is refused, never cut off, so a proxy in front and this
++    // server cannot see two different paths in one target.
++    if target.contains('#') {
++        return Err(Error::Bad("a fragment in the request target"));
++    }
++    let scheme_end = |s: &str| ["http://", "https://"].iter().find(|p| s.len() >= p.len() && s.as_bytes()[..p.len()].eq_ignore_ascii_case(p.as_bytes())).map(|p| p.len());
+     let rest = if target.starts_with('/') {
+         target
+     } else if target == "*" && method == "OPTIONS" {
+         return Ok(("*".into(), String::new()));
+-    } else if let Some(after) = target.strip_prefix("http://").or_else(|| target.strip_prefix("https://")) {
+-        match after.find('/') {
+-            Some(i) => &after[i..],
++    } else if let Some(n) = scheme_end(target) {
++        // the scheme in any case (RFC 3986 3.1); the authority ends at the first `/` or `?` (3.2)
++        let after = &target[n..];
++        match after.find(['/', '?']) {
++            Some(i) if after.as_bytes()[i] == b'/' => &after[i..],
++            Some(i) => return Ok(("/".into(), after[i + 1..].to_string())),
+             None => "/",
+         }
+     } else {
+         return Err(Error::Bad("a target that is not a path"));
+     };
+     let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
+-    let path = path.split('#').next().unwrap_or("");
+     Ok((path.to_string(), query.to_string()))
+ }
+ 
+@@ -347,8 +370,9 @@ fn read_body<R: BufRead>(r: &mut R, headers: &[(String, String)], minor: u8, lim
+             if n > limits.body as u64 {
+                 return Err(Error::BodyTooLarge);
+             }
+-            let mut body = vec![0; n as usize];
+-            r.read_exact(&mut body)?;
++            // memory grows with the bytes that come, never with the number alone
++            let mut body = Vec::with_capacity((n as usize).min(64 * 1024));
++            read_exactly(r, n, &mut body)?;
+             Ok(body)
+         }
+         Framing::None | Framing::Close => Ok(Vec::new()),
+@@ -460,6 +484,15 @@ impl<W: Write> Write for ChunkedWriter<'_, W> {
+     }
+ }
+ 
++/// Appends exactly `n` bytes from `r` to `out`; fewer (the connection ended) is an error.
++fn read_exactly<R: Read>(r: &mut R, n: u64, out: &mut Vec<u8>) -> Result<(), Error> {
++    let got = r.take(n).read_to_end(out)?;
++    if (got as u64) < n {
++        return Err(Error::Io(io::Error::new(io::ErrorKind::UnexpectedEof, "the connection ended inside the body")));
++    }
++    Ok(())
++}
++
+ /// chunked (RFC 9112 7.1): sizes in hexadecimal, extensions ignored, trailer fields read and dropped.
+ fn read_chunked<R: BufRead>(r: &mut R, max: usize, limits: &Limits) -> Result<Vec<u8>, Error> {
+     let mut body = Vec::new();
+@@ -475,12 +508,11 @@ fn read_chunked<R: BufRead>(r: &mut R, max: usize, limits: &Limits) -> Result<Ve
+             read_fields(r, limits)?;
+             return Ok(body);
+         }
+-        if body.len() + size > max {
++        // checked: 8 hex digits overflow a 32-bit usize
++        if body.len().checked_add(size).is_none_or(|t| t > max) {
+             return Err(Error::BodyTooLarge);
+         }
+-        let start = body.len();
+-        body.resize(start + size, 0);
+-        r.read_exact(&mut body[start..])?;
++        read_exactly(r, size as u64, &mut body)?;
+         let mut end = [0u8; 2];
+         r.read_exact(&mut end[..1])?;
+         if end[0] == b'\r' {
+@@ -574,6 +606,15 @@ pub fn reason(status: u16) -> &'static str {
+     }
+ }
+ 
++/// `status` when it is a status code (100..=599, RFC 9110 15), otherwise 500.
++pub fn valid_status(status: u16) -> u16 {
++    if (100..=599).contains(&status) {
++        status
++    } else {
++        500
++    }
++}
++
+ /// An answer.
+ #[derive(Debug, Clone, PartialEq)]
+ pub struct Response {
+@@ -583,8 +624,12 @@ pub struct Response {
+ }
+ 
+ impl Response {
++    /// An empty answer with `status`. A status outside 100..=599 (RFC 9110 15: the only codes
++    /// there are; 1000 would not even be three digits, and [`read_response_head`] refuses them)
++    /// becomes 500: a program's mistake, said as one. [`Response::head_framed_kept`] does the
++    /// same for a `status` field set afterwards.
+     pub fn new(status: u16) -> Response {
+-        Response { status, headers: Vec::new(), body: Vec::new() }
++        Response { status: valid_status(status), headers: Vec::new(), body: Vec::new() }
+     }
+ 
+     /// A page: UTF-8 HTML.
+@@ -620,7 +665,8 @@ impl Response {
+     /// response's own fields, then the body (none for HEAD, 204 and 304, RFC 9110 9.3.2, 6.4.1).
+     /// A `Server` field among the response's own replaces the default (`phaid`).
+     pub fn to_bytes(&self, now_unix: u64, head: bool) -> Vec<u8> {
+-        let no_body = self.status == 204 || self.status == 304 || (100..200).contains(&self.status);
++        let status = valid_status(self.status);
++        let no_body = status == 204 || status == 304 || (100..200).contains(&status);
+         let mut out = self.head_bytes(now_unix, self.body.len() as u64);
+         if !head && !no_body {
+             out.extend_from_slice(&self.body);
+@@ -639,8 +685,18 @@ impl Response {
+     /// connection does), `None` (no body field). Always `Connection: close`, except a 101 (the
+     /// connection goes on as the other protocol).
+     pub fn head_framed(&self, now_unix: u64, body: Framing) -> Vec<u8> {
+-        let mut out = format!("HTTP/1.1 {} {}\r\n", self.status, reason(self.status)).into_bytes();
+-        let no_body = self.status == 204 || self.status == 304 || (100..200).contains(&self.status);
++        self.head_framed_kept(now_unix, body, false)
++    }
++
++    /// The same, the connection kept for the next request when `keep` (no `Connection: close`;
++    /// HTTP/1.1 keeps a connection unless one side says close, RFC 9112 9.3). A body framed by
++    /// `Close` ends only when the connection does, so it is never kept.
++    pub fn head_framed_kept(&self, now_unix: u64, body: Framing, keep: bool) -> Vec<u8> {
++        let keep = keep && !matches!(body, Framing::Close);
++        // the `status` field may have been set after `new`: checked again (outside 100..=599: 500)
++        let status = valid_status(self.status);
++        let mut out = format!("HTTP/1.1 {} {}\r\n", status, reason(status)).into_bytes();
++        let no_body = status == 204 || status == 304 || (100..200).contains(&status);
+         let mut fields = vec![("Date".to_string(), date::imf_fixdate(now_unix))];
+         if self.header("Server").is_none() {
+             fields.push(("Server".to_string(), "phaid".to_string()));
+@@ -652,12 +708,25 @@ impl Response {
+                 Framing::Close | Framing::None => {}
+             }
+         }
+-        if self.status != 101 {
++        if status != 101 && !keep {
+             fields.push(("Connection".to_string(), "close".to_string()));
+         }
+-        for (n, v) in fields.iter().chain(self.headers.iter()) {
+-            // a value never carries a line break into the message
+-            let v: String = v.chars().filter(|c| *c != '\r' && *c != '\n').collect();
++        let writes_connection = fields.iter().any(|(n, _)| n == "Connection");
++        let own = self.headers.iter().filter(|(n, _)| {
++            // a name that is not a token could end the line or the head (RFC 9110 5.1): left out
++            if !is_token(n.as_bytes()) {
++                return false;
++            }
++            // The framing is the `body` argument's alone: a second Content-Length or a
++            // Transfer-Encoding beside it is how response smuggling starts (RFC 9112 6.3). Date is
++            // the server's clock (RFC 9110 6.6.1), sent once; a Connection beside our `close` would
++            // contradict it (a 101's or a kept connection's own `Connection: Upgrade` goes through).
++            let n = n.to_ascii_lowercase();
++            !(n == "content-length" || n == "transfer-encoding" || n == "date" || (n == "connection" && writes_connection))
++        });
++        for (n, v) in fields.iter().chain(own) {
++            // a value never carries a line break, NUL or other control into the message (RFC 9110 5.5)
++            let v: String = v.chars().filter(|c| !(c.is_ascii() && is_field_ctl(*c as u8))).collect();
+             out.extend_from_slice(format!("{n}: {v}\r\n").as_bytes());
+         }
+         out.extend_from_slice(b"\r\n");
+@@ -767,10 +836,18 @@ fn interface_index(name: &str) -> Option<u32> {
+ }
+ 
+ /// Sends one request with `headers` and `body` (Content-Length added) and reads the answer.
++/// The method, path, Host and fields must each be one piece of the request (RFC 9112 3, 3.2; RFC
++/// 9110 5.1, 5.5), or nothing is sent: `Error::Bad`. Host, Content-Length and Transfer-Encoding are
++/// written here, so they may not come in `headers`.
+ pub fn send(addr: &str, method: &str, path: &str, headers: &[(&str, &str)], body: &[u8]) -> Result<Response, Error> {
++    check_request(method, path, headers)?;
+     let (to, host) = target(addr, &interface_index)?;
++    if host.is_empty() || host.bytes().any(|b| b <= b' ' || b >= 0x7f || b == b'/' || b == b'#' || b == b'?') {
++        return Err(Error::Bad("a host that is not one piece"));
++    }
+     let mut s = std::net::TcpStream::connect_timeout(&to, std::time::Duration::from_secs(10))?;
+     s.set_read_timeout(Some(std::time::Duration::from_secs(10)))?;
++    s.set_write_timeout(Some(std::time::Duration::from_secs(10)))?;
+     let mut req = format!("{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n");
+     for (n, v) in headers {
+         req += &format!("{n}: {v}\r\n");
+@@ -784,6 +861,29 @@ pub fn send(addr: &str, method: &str, path: &str, headers: &[(&str, &str)], body
+     read_response(&mut io::BufReader::new(s), method == "HEAD")
+ }
+ 
++/// What [`send`] checks before it connects.
++fn check_request(method: &str, path: &str, headers: &[(&str, &str)]) -> Result<(), Error> {
++    if !is_token(method.as_bytes()) {
++        return Err(Error::Bad("the method is not a token"));
++    }
++    // the target as parse_request_line takes it, and no fragment (RFC 9112 3.2)
++    if path.is_empty() || path.bytes().any(|b| b <= b' ' || b >= 0x7f || b == b'#') {
++        return Err(Error::Bad("the target has a space, a control character or a fragment"));
++    }
++    for (n, v) in headers {
++        if !is_token(n.as_bytes()) {
++            return Err(Error::Bad("a header name that is not a token"));
++        }
++        if ["host", "content-length", "transfer-encoding"].iter().any(|w| n.eq_ignore_ascii_case(w)) {
++            return Err(Error::Bad("a header send writes itself"));
++        }
++        if v.bytes().any(is_field_ctl) {
++            return Err(Error::Bad("a control character in a header value"));
++        }
++    }
++    Ok(())
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+@@ -840,8 +940,8 @@ mod tests {
+ 
+     #[test]
+     fn absolute_form_and_asterisk() {
+-        let r = req(b"GET http://phai.local/phai/?a=b#frag HTTP/1.1\r\nHost: phai.local\r\n\r\n").unwrap().unwrap();
+-        assert_eq!((r.path.as_str(), r.query.as_str()), ("/phai/", "a=b#frag"));
++        let r = req(b"GET http://phai.local/phai/?a=b HTTP/1.1\r\nHost: phai.local\r\n\r\n").unwrap().unwrap();
++        assert_eq!((r.path.as_str(), r.query.as_str()), ("/phai/", "a=b"));
+         assert_eq!(req(b"OPTIONS * HTTP/1.1\r\nHost: h\r\n\r\n").unwrap().unwrap().path, "*");
+         assert_eq!(status_of(b"GET * HTTP/1.1\r\nHost: h\r\n\r\n"), Some(400));
+         assert_eq!(status_of(b"GET phai HTTP/1.1\r\nHost: h\r\n\r\n"), Some(400));
+@@ -1050,4 +1150,149 @@ mod tests {
+         let h = String::from_utf8(Response::new(101).with("Upgrade", "websocket").head_framed(0, Framing::None)).unwrap();
+         assert!(h.starts_with("HTTP/1.1 101 Switching Protocols\r\n") && !h.contains("Connection: close"));
+     }
++
++    /// PHAI-HTTP-01: a length in the head is not memory taken before its bytes come. Before the
++    /// fix these asked for a terabyte (Content-Length) and 4 GiB (a chunk) at once and aborted.
++    #[test]
++    fn a_large_number_takes_no_memory_until_its_bytes_come() {
++        let roomy = Limits { body: 1 << 40, ..Limits::default() };
++        let r = read_request(&mut &b"POST / HTTP/1.1\r\nHost: h\r\nContent-Length: 1099511627776\r\n\r\nab"[..], &roomy);
++        assert!(matches!(r, Err(Error::Io(ref e)) if e.kind() == io::ErrorKind::UnexpectedEof), "{r:?}");
++        let r = read_request(&mut &b"POST / HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked\r\n\r\nFFFFFFFF\r\nab"[..], &roomy);
++        assert!(matches!(r, Err(Error::Io(ref e)) if e.kind() == io::ErrorKind::UnexpectedEof), "{r:?}");
++        // the asking side: 256 MiB promised in 35 bytes
++        let r = read_response(&mut &b"HTTP/1.1 200 OK\r\nContent-Length: 268435456\r\n\r\nab"[..], false);
++        assert!(matches!(r, Err(Error::Io(_))), "{r:?}");
++        // over the limit, and the sum that would wrap a usize, are 413 before any byte is read
++        let small = Limits { body: 8, ..Limits::default() };
++        assert!(matches!(read_request(&mut &b"POST / HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nabcd\r\nFFFFFFFF\r\n"[..], &small), Err(Error::BodyTooLarge)));
++        // leading zeros are digits (RFC 9110 8.6); a sign is not
++        assert_eq!(req(b"POST / HTTP/1.1\r\nHost: h\r\nContent-Length: 0003\r\n\r\nabc").unwrap().unwrap().body, b"abc");
++        assert_eq!(status_of(b"POST / HTTP/1.1\r\nHost: h\r\nContent-Length: -1\r\n\r\n"), Some(400));
++        // whole bodies still come whole, a byte at a time too
++        let bytes = b"POST / HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n";
++        let r = read_request(&mut io::BufReader::with_capacity(1, Drip(bytes)), &Limits::default()).unwrap().unwrap();
++        assert_eq!(r.body, b"abcde");
++    }
++
++    /// PHAI-HTTP-02: what a page puts in a reply's fields never adds a line, a second framing, a
++    /// second Date or a Connection against ours.
++    #[test]
++    fn a_replys_own_fields_cannot_split_or_reframe_it() {
++        let r = Response::new(200)
++            .with("X-A\r\nInjected", "1")
++            .with("Bad Name", "1")
++            .with("", "1")
++            .with("Content-Length", "999")
++            .with("transfer-encoding", "chunked")
++            .with("Date", "yesterday")
++            .with("Connection", "keep-alive")
++            .with("X-Ctl", "a\0b\x1bc\x7fd\te\r\nf")
++            .with("X-Thai", "ไผ่");
++        for (framing, keep) in [(Framing::Length(5), false), (Framing::Chunked, false), (Framing::Chunked, true), (Framing::Close, false)] {
++            let h = String::from_utf8(r.head_framed_kept(0, framing, keep)).unwrap();
++            let lines: Vec<&str> = h.trim_end().split("\r\n").collect();
++            let count = |name: &str| lines.iter().filter(|l| l.to_ascii_lowercase().starts_with(&format!("{name}:"))).count();
++            assert!(!h.contains("Injected") && !h.contains("Bad Name") && !h.contains("\r\n: "), "{h}");
++            assert_eq!(count("content-length") + count("transfer-encoding"), usize::from(framing != Framing::Close), "{h}");
++            assert!(!h.contains("999") && !h.contains("yesterday"), "{h}");
++            assert_eq!(count("date"), 1);
++            // ours when we close (theirs left out); theirs alone when the connection is kept
++            assert_eq!(count("connection"), 1, "{h}");
++            assert_eq!(h.contains("Connection: close\r\n"), !keep, "{h}");
++            assert!(h.contains("X-Ctl: abcd\tef\r\n") && h.contains("X-Thai: ไผ่\r\n"), "{h}");
++            // read back by this crate's own reader: one framing, no error
++            let back = read_response_head(&mut h.as_bytes()).unwrap();
++            assert!(response_framing(&back, false).is_ok());
++        }
++        // a 101's own Connection goes through (it is the upgrade); a `close` beside ours does not double
++        let h = String::from_utf8(Response::new(101).with("Upgrade", "websocket").with("Connection", "Upgrade").head_framed(0, Framing::None)).unwrap();
++        assert!(h.contains("Connection: Upgrade\r\n") && !h.contains("close"), "{h}");
++        let h = String::from_utf8(Response::new(200).with("Connection", "close").head_framed(0, Framing::Length(0))).unwrap();
++        assert_eq!(h.matches("Connection").count(), 1, "{h}");
++    }
++
++    /// PHAI-HTTP-02: send() refuses a request that would not be the one asked for, before connecting.
++    #[test]
++    fn send_refuses_what_would_split_its_request() {
++        assert!(check_request("GET", "/a?b=c", &[("X-A", "1\t2"), ("Cookie", "a=ไผ่")]).is_ok());
++        for (m, p, h) in [
++            ("GET /x HTTP/1.1\r\nX:", "/", ("A", "1")),
++            ("", "/", ("A", "1")),
++            ("GET", "/a HTTP/1.1\r\nHost: evil\r\n\r\nGET /b", ("A", "1")),
++            ("GET", "/a b", ("A", "1")),
++            ("GET", "/a#frag", ("A", "1")),
++            ("GET", "", ("A", "1")),
++            ("GET", "/", ("A\r\nB", "1")),
++            ("GET", "/", ("A B", "1")),
++            ("GET", "/", ("A", "1\r\nB: 2")),
++            ("GET", "/", ("A", "1\0")),
++            ("GET", "/", ("Content-Length", "0")),
++            ("GET", "/", ("host", "other")),
++            ("GET", "/", ("Transfer-Encoding", "chunked")),
++        ] {
++            assert!(matches!(check_request(m, p, &[h]), Err(Error::Bad(_))), "{m:?} {p:?} {h:?}");
++        }
++        // nothing is connected for a refused one: the port here listens nowhere
++        assert!(matches!(send("127.0.0.1:1", "GET", "/a\r\nX: y", &[], &[]), Err(Error::Bad(_))));
++    }
++
++    /// PHAI-HTTP-03: controls in a field value, and a fragment in the target, are 400; absolute-form
++    /// in any case and with a query straight after the authority.
++    #[test]
++    fn controls_and_fragments_are_refused() {
++        for ctl in [1u8, 8, 0x0b, 0x0c, 0x1b, 0x1f, 0x7f, 0] {
++            let mut bytes = b"GET / HTTP/1.1\r\nHost: h\r\nX-A: a".to_vec();
++            bytes.push(ctl);
++            bytes.extend_from_slice(b"b\r\n\r\n");
++            assert_eq!(status_of(&bytes), Some(400), "0x{ctl:02x}");
++        }
++        let r = req("GET / HTTP/1.1\r\nHost: h\r\nX-A: a\tb ไผ่\r\n\r\n".as_bytes()).unwrap().unwrap();
++        assert_eq!(r.header("x-a"), Some("a\tb ไผ่"), "HTAB, SP and obs-text are field content");
++        for bad in [&b"GET /admin#x HTTP/1.1\r\nHost: h\r\n\r\n"[..], b"GET /a?b#c HTTP/1.1\r\nHost: h\r\n\r\n", b"GET http://h/a#b HTTP/1.1\r\nHost: h\r\n\r\n", b"GET /# HTTP/1.1\r\nHost: h\r\n\r\n"] {
++            assert_eq!(status_of(bad), Some(400), "{}", String::from_utf8_lossy(bad));
++        }
++        let r = req(b"GET HTTP://H/x?y HTTP/1.1\r\nHost: h\r\n\r\n").unwrap().unwrap();
++        assert_eq!((r.path.as_str(), r.query.as_str()), ("/x", "y"));
++        let r = req(b"GET http://h?a=/b HTTP/1.1\r\nHost: h\r\n\r\n").unwrap().unwrap();
++        assert_eq!((r.path.as_str(), r.query.as_str()), ("/", "a=/b"), "the authority ends at ?, the query keeps its /");
++        let r = req(b"GET https://h HTTP/1.1\r\nHost: h\r\n\r\n").unwrap().unwrap();
++        assert_eq!((r.path.as_str(), r.query.as_str()), ("/", ""));
++    }
++
++    /// Every line of a field sent on several lines, in order.
++    #[test]
++    fn every_value_of_one_name() {
++        let r = req(b"GET / HTTP/1.1\r\nHost: h\r\nAccept: a\r\nX: 1\r\naccept: b, c\r\n\r\n").unwrap().unwrap();
++        assert_eq!(r.header_values("ACCEPT").collect::<Vec<_>>(), ["a", "b, c"]);
++        assert_eq!(r.header_values("accept").next_back(), Some("b, c"));
++        assert_eq!(r.header_values("none").count(), 0);
++        // thousands of lines: refused by count, never scanned as a square
++        let mut many = b"GET / HTTP/1.1\r\nHost: h\r\n".to_vec();
++        for _ in 0..5000 {
++            many.extend_from_slice(b"A: 1\r\n");
++        }
++        many.extend_from_slice(b"\r\n");
++        assert_eq!(status_of(&many), Some(431));
++    }
++
++    /// A status outside 100..=599 never reaches the wire: 1000 was written as "HTTP/1.1 1000 ",
++    /// not a status line; given to `new` or set on the field afterwards, it is sent as 500.
++    #[test]
++    fn a_status_out_of_range_is_sent_as_500() {
++        for bad in [0u16, 1, 99, 600, 999, 1000, 65535] {
++            assert_eq!(Response::new(bad).status, 500, "{bad}");
++            let mut r = Response::new(200);
++            r.status = bad;
++            let wire = r.body(b"x".to_vec()).to_bytes(0, false);
++            assert!(wire.starts_with(b"HTTP/1.1 500 Internal Server Error\r\n"), "{bad}: {}", String::from_utf8_lossy(&wire));
++            let back = read_response(&mut io::BufReader::new(&wire[..]), false).unwrap();
++            assert_eq!((back.status, back.body.as_slice()), (500, &b"x"[..]));
++        }
++        for good in [100u16, 101, 200, 204, 404, 599] {
++            assert_eq!(Response::new(good).status, good);
++            let wire = Response::new(good).head_framed_kept(0, Framing::None, true);
++            assert!(wire.starts_with(format!("HTTP/1.1 {good} ").as_bytes()));
++        }
++    }
+ }
+diff --git a/crates/phai-crypto/src/aes.rs b/crates/phai-crypto/src/aes.rs
+index 92dd4f7..a0a9e85 100644
+--- a/crates/phai-crypto/src/aes.rs
++++ b/crates/phai-crypto/src/aes.rs
+@@ -44,17 +44,35 @@ fn sbox() -> &'static [u8; 256] {
+     })
+ }
+ 
+-/// An AES key, expanded: 128 or 256 bits.
++/// An AES key, expanded: 128, 192 or 256 bits. Its round keys are wiped when it is dropped.
+ pub struct Aes {
+     rk: Vec<[u8; 16]>,
+ }
+ 
++impl Drop for Aes {
++    fn drop(&mut self) {
++        crate::zeroize(self.rk.as_flattened_mut());
++    }
++}
++
+ impl Aes {
++    /// Panics when the key is not 16, 24 or 32 bytes (FIPS 197 5.2); `try_new` says None instead.
+     pub fn new(key: &[u8]) -> Aes {
++        Aes::try_new(key).expect("an AES key is 16, 24 or 32 bytes")
++    }
++
++    /// The key expanded (FIPS 197 5.2), or None when it is not 16, 24 or 32 bytes.
++    pub fn try_new(key: &[u8]) -> Option<Aes> {
++        if !matches!(key.len(), 16 | 24 | 32) {
++            return None;
++        }
+         let s = sbox();
+         let nk = key.len() / 4;
+         let nr = nk + 6;
+-        let mut w: Vec<[u8; 4]> = key.chunks(4).map(|c| [c[0], c[1], c[2], c[3]]).collect();
++        // all its room at once: a Vec that grows leaves copies of the key in what it gave back
++        // (Fable's review F-23)
++        let mut w: Vec<[u8; 4]> = Vec::with_capacity(4 * (nr + 1));
++        w.extend(key.chunks(4).map(|c| [c[0], c[1], c[2], c[3]]));
+         let mut rcon = 1u8;
+         for i in nk..4 * (nr + 1) {
+             let mut t = w[i - 1];
+@@ -68,7 +86,8 @@ impl Aes {
+             w.push([p[0] ^ t[0], p[1] ^ t[1], p[2] ^ t[2], p[3] ^ t[3]]);
+         }
+         let rk = w.chunks(4).map(|c| core::array::from_fn(|i| c[i / 4][i % 4])).collect();
+-        Aes { rk }
++        crate::zeroize(w.as_flattened_mut());
++        Some(Aes { rk })
+     }
+ 
+     /// One block encrypted (FIPS 197 5.1).
+@@ -151,8 +170,19 @@ fn j0(nonce: &[u8; 12]) -> [u8; 16] {
+     j
+ }
+ 
+-/// AES-GCM sealing with a 96-bit nonce: ciphertext then the 16-byte tag.
++/// GCM's limits (SP 800-38D 5.2.1.1): plaintext at most 2^39 - 256 bits, so the 32-bit counter
++/// never comes back round to J0, whose block masks the tag; associated data below 2^64 bits.
++const GCM_MAX_PLAIN: u64 = (1 << 36) - 32;
++const GCM_MAX_AAD: u64 = (1 << 61) - 1;
++
++fn gcm_lengths_ok(plain: usize, aad: usize) -> bool {
++    plain as u64 <= GCM_MAX_PLAIN && aad as u64 <= GCM_MAX_AAD
++}
++
++/// AES-GCM sealing with a 96-bit nonce: ciphertext then the 16-byte tag. Panics on a wrong key
++/// size or past GCM's length limits.
+ pub fn gcm_seal(key: &[u8], nonce: &[u8; 12], aad: &[u8], plain: &[u8]) -> Vec<u8> {
++    assert!(gcm_lengths_ok(plain.len(), aad.len()), "past GCM's length limits");
+     let aes = Aes::new(key);
+     let j = j0(nonce);
+     let mut out = plain.to_vec();
+@@ -162,12 +192,12 @@ pub fn gcm_seal(key: &[u8], nonce: &[u8; 12], aad: &[u8], plain: &[u8]) -> Vec<u
+     out
+ }
+ 
+-/// Opening: the plaintext, or None when the tag is wrong.
++/// Opening: the plaintext, or None when the tag is wrong (or the key size or lengths cannot be).
+ pub fn gcm_open(key: &[u8], nonce: &[u8; 12], aad: &[u8], sealed: &[u8]) -> Option<Vec<u8>> {
+-    if sealed.len() < 16 {
++    if sealed.len() < 16 || !gcm_lengths_ok(sealed.len() - 16, aad.len()) {
+         return None;
+     }
+-    let aes = Aes::new(key);
++    let aes = Aes::try_new(key)?;
+     let j = j0(nonce);
+     let (ct, t) = sealed.split_at(sealed.len() - 16);
+     let want = tag(&aes, j, aad, ct);
+@@ -197,7 +227,7 @@ pub fn ccm_open(key: &[u8], nonce: &[u8], aad: &[u8], sealed: &[u8], tag_len: us
+     if !(7..=13).contains(&nonce.len()) || !(4..=16).contains(&tag_len) || tag_len % 2 != 0 || sealed.len() < tag_len {
+         return None;
+     }
+-    let aes = Aes::new(key);
++    let aes = Aes::try_new(key)?;
+     let (ct, t) = sealed.split_at(sealed.len() - tag_len);
+     let mut out = ct.to_vec();
+     ccm_ctr(&aes, nonce, &mut out);
+@@ -331,4 +361,25 @@ mod tests {
+         let e = ccm_seal(&[9; 32], &[4; 11], &[], &[], 16);
+         assert_eq!(ccm_open(&[9; 32], &[4; 11], &[], &e, 16), Some(vec![]));
+     }
++
++    #[test]
++    fn wrong_key_sizes_are_refused() {
++        for n in [0, 1, 15, 17, 20, 31, 33, 64] {
++            assert!(Aes::try_new(&vec![7; n]).is_none(), "{n} bytes");
++            assert_eq!(gcm_open(&vec![7; n], &[0; 12], &[], &[0; 32]), None);
++            assert_eq!(ccm_open(&vec![7; n], &[1; 11], &[], &[0; 32], 16), None);
++        }
++        assert!(std::panic::catch_unwind(|| Aes::new(&[0; 20])).is_err());
++        // AES-192 (FIPS 197 C.2)
++        let k: Vec<u8> = (0..24).collect();
++        let pt: [u8; 16] = core::array::from_fn(|i| (i as u8) * 0x11);
++        assert_eq!(hex(&Aes::try_new(&k).unwrap().encrypt(&pt)), "dda97ca4864cdfe06eaf70a0ec0d7191");
++    }
++
++    #[test]
++    fn gcm_length_limits() {
++        assert!(gcm_lengths_ok((1 << 36) - 32, 0));
++        assert!(!gcm_lengths_ok((1 << 36) - 31, 0), "one byte more and the counter reaches J0");
++        assert!(!gcm_lengths_ok(0, 1 << 61));
++    }
+ }
+diff --git a/crates/phai-crypto/src/bignum.rs b/crates/phai-crypto/src/bignum.rs
+index 4374244..992af7c 100644
+--- a/crates/phai-crypto/src/bignum.rs
++++ b/crates/phai-crypto/src/bignum.rs
+@@ -1,10 +1,61 @@
+ //! Whole numbers of fixed size modulo an odd number, in Montgomery form (P. Montgomery, "Modular
+ //! multiplication without trial division", 1985; the CIOS loop of Koc, Acar and Kaliski, 1996):
+-//! the arithmetic under RSA (RFC 8017) and the NIST curves (FIPS 186-5). Verification only: the
+-//! values are public, so the work is not made constant-time.
++//! the arithmetic under RSA (RFC 8017) and the NIST curves (FIPS 186-5). Not constant-time: for
++//! verifying (public values) and ECDH key shares used once; every number is wiped when dropped.
+ 
+-/// A number as 32-bit limbs, least significant first.
+-pub type Limbs = Vec<u32>;
++/// A number as 32-bit limbs, least significant first. Its whole allocation (the spare capacity
++/// too) is wiped when it is dropped: ECDH's steps work on values made from a private key, and
++/// each step's temporaries are freed at once. Its length is fixed when it is made (no `push`, no
++/// growth), so the buffer never moves and leaves no copy behind; a clone is a new `Limbs` that
++/// wipes itself in turn. It reads and writes as a `[u32]`.
++#[derive(Clone, Default, PartialEq, Eq)]
++pub struct Limbs(Vec<u32>);
++
++impl Limbs {
++    /// `n` zero limbs.
++    pub fn zero(n: usize) -> Limbs {
++        Limbs(vec![0; n])
++    }
++
++    /// A copy of `l`, in a buffer of exactly its size.
++    pub fn from_slice(l: &[u32]) -> Limbs {
++        Limbs(l.to_vec())
++    }
++
++    /// Zeros over the whole allocation: filled to its capacity first (never past it, so no new
++    /// buffer), which reaches limbs a shortening left beyond the length, then one volatile wipe.
++    fn burn(&mut self) {
++        let cap = self.0.capacity();
++        self.0.resize(cap, 0);
++        crate::wipe(&mut self.0);
++    }
++}
++
++impl Drop for Limbs {
++    fn drop(&mut self) {
++        self.burn();
++    }
++}
++
++impl core::ops::Deref for Limbs {
++    type Target = [u32];
++    fn deref(&self) -> &[u32] {
++        &self.0
++    }
++}
++
++impl core::ops::DerefMut for Limbs {
++    fn deref_mut(&mut self) -> &mut [u32] {
++        &mut self.0
++    }
++}
++
++/// The limbs are not printed: they may be made from a secret.
++impl core::fmt::Debug for Limbs {
++    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
++        write!(f, "Limbs({} limbs)", self.0.len())
++    }
++}
+ 
+ /// Big-endian bytes to `n` limbs (extra high bytes must be zero; None if not).
+ pub fn from_be(b: &[u8], n: usize) -> Option<Limbs> {
+@@ -12,7 +63,7 @@ pub fn from_be(b: &[u8], n: usize) -> Option<Limbs> {
+     if b.len() > n * 4 {
+         return None;
+     }
+-    let mut l = vec![0u32; n];
++    let mut l = Limbs::zero(n);
+     for (i, &byte) in b.iter().rev().enumerate() {
+         l[i / 4] |= (byte as u32) << (8 * (i % 4));
+     }
+@@ -88,10 +139,10 @@ impl Mont {
+         }
+         let m0 = inv.wrapping_neg();
+         // R mod m, then doubled up to R^2 mod m
+-        let mut r = vec![0u32; n];
++        let mut r = Limbs::zero(n);
+         // 2^(32n) mod m: start from 1 and double 32n times
+         r[0] = 1;
+-        let mut mt = Mont { m, n, m0, r2: vec![] };
++        let mut mt = Mont { m, n, m0, r2: Limbs::default() };
+         for _ in 0..(64 * n) {
+             mt.double_in(&mut r);
+         }
+@@ -100,7 +151,7 @@ impl Mont {
+     }
+ 
+     /// x = 2x mod m (x < m).
+-    fn double_in(&self, x: &mut Limbs) {
++    fn double_in(&self, x: &mut [u32]) {
+         let mut carry = 0u32;
+         for limb in x.iter_mut() {
+             let nc = *limb >> 31;
+@@ -115,7 +166,8 @@ impl Mont {
+     /// a * b / R mod m (CIOS).
+     pub fn mul(&self, a: &[u32], b: &[u32]) -> Limbs {
+         let n = self.n;
+-        let mut t = vec![0u32; n + 2];
++        // the partial products are wiped with it
++        let mut t = Limbs::zero(n + 2);
+         for i in 0..n {
+             let mut c = 0u64;
+             for j in 0..n {
+@@ -138,7 +190,7 @@ impl Mont {
+             t[n - 1] = s as u32;
+             t[n] = t[n + 1] + (s >> 32) as u32;
+         }
+-        let mut r: Limbs = t[..n].to_vec();
++        let mut r = Limbs::from_slice(&t[..n]);
+         if t[n] != 0 || cmp(&r, &self.m) != std::cmp::Ordering::Less {
+             sub_in(&mut r, &self.m);
+         }
+@@ -152,19 +204,19 @@ impl Mont {
+ 
+     /// Out of it.
+     pub fn from(&self, x: &[u32]) -> Limbs {
+-        let mut one = vec![0u32; self.n];
++        let mut one = Limbs::zero(self.n);
+         one[0] = 1;
+         self.mul(x, &one)
+     }
+ 
+     pub fn one(&self) -> Limbs {
+-        let mut one = vec![0u32; self.n];
++        let mut one = Limbs::zero(self.n);
+         one[0] = 1;
+         self.to(&one)
+     }
+ 
+     pub fn add(&self, a: &[u32], b: &[u32]) -> Limbs {
+-        let mut r = a.to_vec();
++        let mut r = Limbs::from_slice(a);
+         let c = add_in(&mut r, b);
+         if c == 1 || cmp(&r, &self.m) != std::cmp::Ordering::Less {
+             sub_in(&mut r, &self.m);
+@@ -173,7 +225,7 @@ impl Mont {
+     }
+ 
+     pub fn sub(&self, a: &[u32], b: &[u32]) -> Limbs {
+-        let mut r = a.to_vec();
++        let mut r = Limbs::from_slice(a);
+         if sub_in(&mut r, b) == 1 {
+             add_in(&mut r, &self.m);
+         }
+@@ -203,8 +255,11 @@ impl Mont {
+ 
+     /// x mod m for any x of up to n limbs (by subtracting: for x below a few times m).
+     pub fn reduce(&self, x: &[u32]) -> Limbs {
+-        let mut r = x.to_vec();
+-        r.resize(self.n, 0);
++        // one buffer, big enough at once: resizing it never moves it (a longer x's high limbs
++        // stay in its spare capacity, which the drop wipes too)
++        let mut r = Limbs(Vec::with_capacity(self.n.max(x.len())));
++        r.0.extend_from_slice(x);
++        r.0.resize(self.n, 0);
+         while cmp(&r, &self.m) != std::cmp::Ordering::Less {
+             sub_in(&mut r, &self.m);
+         }
+@@ -215,3 +270,50 @@ impl Mont {
+         self.n
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::tests::WIPES;
++
++    fn wipes() -> usize {
++        WIPES.with(|n| n.get())
++    }
++
++    /// A dropped number runs its wipe, and so does each clone, on its own buffer.
++    #[test]
++    fn a_dropped_number_is_wiped() {
++        let a = from_be(&[0xab; 32], 8).unwrap();
++        let b = a.clone();
++        assert_eq!(a, b);
++        assert_ne!(a.as_ptr(), b.as_ptr(), "a clone has a buffer of its own");
++        let before = wipes();
++        drop(a);
++        assert_eq!(wipes() - before, 1);
++        assert!(b.iter().all(|&x| x == 0xabababab), "the clone is untouched");
++        drop(b);
++        assert_eq!(wipes() - before, 2);
++    }
++
++    /// The wipe covers the whole allocation: limbs a shortening left past the length are zeroed
++    /// too, in place (the buffer does not move).
++    #[test]
++    fn the_wipe_reaches_the_spare_capacity() {
++        let mut l = Limbs(Vec::with_capacity(8));
++        l.0.extend_from_slice(&[0xdead_beef; 8]);
++        l.0.truncate(2);
++        let (ptr, cap) = (l.0.as_ptr(), l.0.capacity());
++        l.burn();
++        assert_eq!((l.0.as_ptr(), l.0.capacity(), l.len()), (ptr, cap, cap));
++        assert!(l.iter().all(|&x| x == 0));
++        // reduce keeps one buffer even when x is longer than m
++        let m = Mont::new(from_be(&[0xff, 0xff, 0xff, 0xfb], 1).unwrap());
++        let r = m.reduce(&[5, 0, 0]);
++        assert_eq!((&r[..], r.0.capacity()), (&[5u32][..], 3));
++    }
++
++    #[test]
++    fn debug_does_not_print_the_value() {
++        assert_eq!(format!("{:?}", Limbs::from_slice(&[7, 7])), "Limbs(2 limbs)");
++    }
++}
+diff --git a/crates/phai-crypto/src/chacha.rs b/crates/phai-crypto/src/chacha.rs
+index d8fb0f6..8b3754e 100644
+--- a/crates/phai-crypto/src/chacha.rs
++++ b/crates/phai-crypto/src/chacha.rs
+@@ -32,16 +32,21 @@ pub fn block(key: &[u8; 32], counter: u32, nonce: &[u8; 12]) -> [u8; 64] {
+     for i in 0..16 {
+         out[i * 4..i * 4 + 4].copy_from_slice(&s[i].wrapping_add(start[i]).to_le_bytes());
+     }
++    // the state held the key
++    let mut start = start;
++    crate::wipe(&mut s);
++    crate::wipe(&mut start);
+     out
+ }
+ 
+ /// ChaCha20 over `data` in place, the key stream starting at block `counter` (RFC 8439 2.4).
+ pub fn xor(key: &[u8; 32], counter: u32, nonce: &[u8; 12], data: &mut [u8]) {
+     for (i, chunk) in data.chunks_mut(64).enumerate() {
+-        let ks = block(key, counter.wrapping_add(i as u32), nonce);
++        let mut ks = block(key, counter.wrapping_add(i as u32), nonce);
+         for (b, k) in chunk.iter_mut().zip(ks) {
+             *b ^= k;
+         }
++        crate::zeroize(&mut ks);
+     }
+ }
+ 
+@@ -143,7 +148,9 @@ pub fn poly1305(key: &[u8; 32], msg: &[u8]) -> [u8; 16] {
+ }
+ 
+ fn aead_tag(key: &[u8; 32], nonce: &[u8; 12], aad: &[u8], ct: &[u8]) -> [u8; 16] {
+-    let otk: [u8; 32] = block(key, 0, nonce)[..32].try_into().unwrap_or([0; 32]);
++    let mut first = block(key, 0, nonce);
++    let mut otk: [u8; 32] = first[..32].try_into().unwrap_or([0; 32]);
++    crate::zeroize(&mut first);
+     let pad = |v: &mut Vec<u8>| {
+         while v.len() % 16 != 0 {
+             v.push(0);
+@@ -155,7 +162,10 @@ fn aead_tag(key: &[u8; 32], nonce: &[u8; 12], aad: &[u8], ct: &[u8]) -> [u8; 16]
+     pad(&mut m);
+     m.extend_from_slice(&(aad.len() as u64).to_le_bytes());
+     m.extend_from_slice(&(ct.len() as u64).to_le_bytes());
+-    poly1305(&otk, &m)
++    let tag = poly1305(&otk, &m);
++    // the one-time key is used once and wiped
++    crate::zeroize(&mut otk);
++    tag
+ }
+ 
+ /// ChaCha20-Poly1305 sealing (RFC 8439 2.8): the ciphertext with its 16-byte tag after it.
+diff --git a/crates/phai-crypto/src/cmac.rs b/crates/phai-crypto/src/cmac.rs
+index 7dd7f6e..468fe07 100644
+--- a/crates/phai-crypto/src/cmac.rs
++++ b/crates/phai-crypto/src/cmac.rs
+@@ -37,7 +37,13 @@ pub fn aes_cmac(key: &[u8], msg: &[u8]) -> [u8; 16] {
+         k2
+     };
+     let blk: [u8; 16] = core::array::from_fn(|j| x[j] ^ last[j] ^ sub[j]);
+-    aes.encrypt(&blk)
++    let tag = aes.encrypt(&blk);
++    // the subkeys come from the key (the round keys are wiped when `aes` is dropped)
++    let (mut k1, mut k2, mut sub) = (k1, k2, sub);
++    crate::zeroize(&mut k1);
++    crate::zeroize(&mut k2);
++    crate::zeroize(&mut sub);
++    tag
+ }
+ 
+ /// SP 800-108's KDF in counter mode with HMAC-SHA256, `bits` long (128 or 256), as SMB 3 makes
+diff --git a/crates/phai-crypto/src/ecdsa.rs b/crates/phai-crypto/src/ecdsa.rs
+index 91b3a69..ed6048b 100644
+--- a/crates/phai-crypto/src/ecdsa.rs
++++ b/crates/phai-crypto/src/ecdsa.rs
+@@ -5,7 +5,9 @@
+ //! secp256r1 key share, which servers without X25519 (Office 365) ask for.
+ //!
+ //! The scalar multiplication is not constant-time: right for verifying (public values) and for a
+-//! key share used once and thrown away, not for a long-lived private key.
++//! key share used once and thrown away, not for a long-lived private key. Every number of every
++//! step ([`Limbs`]) wipes its buffer when it is dropped, so what ECDH makes from the private key
++//! is not left on the heap.
+ 
+ use crate::bignum::{cmp, from_be, is_zero, to_be, Limbs, Mont};
+ 
+@@ -69,7 +71,7 @@ impl Curve {
+     fn double(&self, (x, y, z): &(Limbs, Limbs, Limbs)) -> (Limbs, Limbs, Limbs) {
+         let f = &self.p;
+         if is_zero(z) || is_zero(y) {
+-            return (f.one(), f.one(), vec![0; f.limbs()]);
++            return (f.one(), f.one(), Limbs::zero(f.limbs()));
+         }
+         let delta = f.mul(z, z);
+         let gamma = f.mul(y, y);
+@@ -107,7 +109,7 @@ impl Curve {
+         let h = f.sub(&u2, &u1);
+         let rr = f.sub(&s2, &s1);
+         if is_zero(&h) {
+-            return if is_zero(&rr) { self.double(p1) } else { (f.one(), f.one(), vec![0; f.limbs()]) };
++            return if is_zero(&rr) { self.double(p1) } else { (f.one(), f.one(), Limbs::zero(f.limbs())) };
+         }
+         let h2 = f.add(&h, &h);
+         let i = f.mul(&h2, &h2);
+@@ -122,21 +124,27 @@ impl Curve {
+         (x3, y3, z3)
+     }
+ 
+-    /// u1 G + u2 Q (scalars big-endian), Shamir's trick.
++    /// u1 G + u2 Q (scalars big-endian), Shamir's trick. For ECDH one scalar is the secret: each
++    /// accumulator, and each step's temporaries, wipe themselves when dropped ([`Limbs`]).
+     fn twin(&self, u1: &[u8], q: &(Limbs, Limbs, Limbs), u2: &[u8]) -> (Limbs, Limbs, Limbs) {
+         let f = &self.p;
+         let g = (self.gx.clone(), self.gy.clone(), f.one());
+         let gq = self.add(&g, q);
+-        let mut acc = (f.one(), f.one(), vec![0; f.limbs()]);
++        let mut acc = (f.one(), f.one(), Limbs::zero(f.limbs()));
+         for i in 0..u1.len() * 8 {
+-            acc = self.double(&acc);
++            let doubled = self.double(&acc);
+             let b1 = (u1[i / 8] >> (7 - i % 8)) & 1;
+             let b2 = (u2[i / 8] >> (7 - i % 8)) & 1;
+-            acc = match (b1, b2) {
+-                (1, 1) => self.add(&acc, &gq),
+-                (1, 0) => self.add(&acc, &g),
+-                (0, 1) => self.add(&acc, q),
+-                _ => acc,
++            let plus = match (b1, b2) {
++                (1, 1) => Some(&gq),
++                (1, 0) => Some(&g),
++                (0, 1) => Some(q),
++                _ => None,
++            };
++            // the replaced accumulator (and `doubled`, when added to) are dropped, so wiped
++            acc = match plus {
++                Some(p) => self.add(&doubled, p),
++                None => doubled,
+             };
+         }
+         acc
+@@ -148,24 +156,30 @@ impl Curve {
+             return None;
+         }
+         let f = &self.p;
++        // Z belongs to a point made from a secret in ECDH: these wipe themselves when dropped
+         let zi = f.inv(z);
+         let zi2 = f.mul(&zi, &zi);
+         let zi3 = f.mul(&zi2, &zi);
+-        Some((to_be(&f.from(&f.mul(x, &zi2)), self.bytes), to_be(&f.from(&f.mul(y, &zi3)), self.bytes)))
++        let (xm, ym) = (f.mul(x, &zi2), f.mul(y, &zi3));
++        let (xa, ya) = (f.from(&xm), f.from(&ym));
++        Some((to_be(&xa, self.bytes), to_be(&ya, self.bytes)))
+     }
+ 
+     /// A private key from random bytes (as many as the curve's size), when they make one: not 0
+     /// and below n (SP 800-56A 5.6.1.2.2, "testing candidates"); otherwise draw again.
+     pub fn secret(&self, random: &[u8]) -> Option<Vec<u8>> {
++        // k wipes itself when dropped
+         let k = from_be(random, self.bytes / 4).filter(|_| random.len() == self.bytes)?;
+-        (!is_zero(&k) && cmp(&k, &self.n.m) == std::cmp::Ordering::Less).then(|| random.to_vec())
++        let good = !is_zero(&k) && cmp(&k, &self.n.m) == std::cmp::Ordering::Less;
++        good.then(|| random.to_vec())
+     }
+ 
+     /// The public key of `secret`: 04 || x || y (SEC 1 2.3.3, uncompressed), as TLS sends it.
+     pub fn public(&self, secret: &[u8]) -> Vec<u8> {
+         let g = (self.gx.clone(), self.gy.clone(), self.p.one());
+         let zero = vec![0u8; secret.len()];
+-        let (x, y) = self.affine(&self.twin(secret, &g, &zero)).unwrap_or_default();
++        let point = self.twin(secret, &g, &zero);
++        let (x, y) = self.affine(&point).unwrap_or_default();
+         let mut out = vec![4u8];
+         out.extend_from_slice(&x);
+         out.extend_from_slice(&y);
+@@ -189,7 +203,11 @@ impl Curve {
+             return None;
+         }
+         let zero = vec![0u8; secret.len()];
+-        self.affine(&self.twin(&zero, &(qx, qy, self.p.one()), secret)).map(|(x, _)| x)
++        let point = self.twin(&zero, &(qx, qy, self.p.one()), secret);
++        self.affine(&point).map(|(x, mut y)| {
++            crate::zeroize(&mut y);
++            x
++        })
+     }
+ 
+     /// Verifies (r, s) over `hash` with the public point (uncompressed: 04 || x || y).
+@@ -229,27 +247,43 @@ impl Curve {
+     }
+ }
+ 
+-/// An ECDSA signature in DER (SEQUENCE of two INTEGERs) to (r, s) bytes.
++/// An ECDSA signature in DER (SEQUENCE of two INTEGERs) to (r, s) bytes, as each INTEGER holds
++/// them (a leading 00 kept). Strict DER (X.690 8.3, 10.1): the lengths must be exact and minimal,
++/// nothing may follow, and the INTEGERs must be positive and minimally encoded, so one signature
++/// has one encoding (no malleability).
+ pub fn der_signature(der: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
+     if der.len() < 8 || der[0] != 0x30 {
+         return None;
+     }
+-    let mut p = 2;
+-    if der[1] & 0x80 != 0 {
+-        p += (der[1] & 0x7f) as usize;
++    // the SEQUENCE's length: short form, or 81 xx for 128..255 (P-521's signatures)
++    let (len, mut p) = match der[1] {
++        l @ 0..=0x7f => (l as usize, 2),
++        0x81 if der[2] >= 0x80 => (der[2] as usize, 3),
++        _ => return None,
++    };
++    if p + len != der.len() {
++        return None;
+     }
+     let take = |p: &mut usize| -> Option<Vec<u8>> {
+         if *der.get(*p)? != 0x02 {
+             return None;
+         }
+         let len = *der.get(*p + 1)? as usize;
+-        let v = der.get(*p + 2..*p + 2 + len)?.to_vec();
++        // a curve's numbers fit the short form; no empty, negative, padded or zero INTEGER
++        // (ECDSA's r and s are 1..n-1)
++        if len == 0 || len >= 0x80 {
++            return None;
++        }
++        let v = der.get(*p + 2..*p + 2 + len)?;
++        if v[0] & 0x80 != 0 || (v[0] == 0 && (len == 1 || v[1] & 0x80 == 0)) {
++            return None;
++        }
+         *p += 2 + len;
+-        Some(v)
++        Some(v.to_vec())
+     };
+     let r = take(&mut p)?;
+     let s = take(&mut p)?;
+-    Some((r, s))
++    (p == der.len()).then_some((r, s))
+ }
+ 
+ #[cfg(test)]
+@@ -291,6 +325,20 @@ mod tests {
+         assert_eq!(c.secret(&to_be(&c.n.m, 32)), None);
+     }
+ 
++    /// ECDH's steps wipe what they make: thousands of numbers (every temporary of every
++    /// double-and-add step over the secret scalar), each one wiped as it is dropped.
++    #[test]
++    fn ecdh_shared_wipes_its_numbers() {
++        let c = Curve::p256();
++        let peer = c.public(&[0x22; 32]);
++        let before = crate::tests::WIPES.with(|n| n.get());
++        let shared = c.shared(&[0x11; 32], &peer);
++        let wipes = crate::tests::WIPES.with(|n| n.get()) - before;
++        assert!(shared.is_some());
++        // 256 doublings of about 20 numbers each, plus the additions and the inverse
++        assert!(wipes >= 256 * 20, "{wipes} wipes");
++    }
++
+     #[test]
+     fn n_times_g_is_infinity() {
+         // the order of G: n G is the point at infinity, (n-1) G has G's x
+@@ -301,4 +349,31 @@ mod tests {
+         let (_, _, z) = c.twin(&n, &g, &zero);
+         assert!(is_zero(&z));
+     }
++
++    #[test]
++    fn der_signatures_are_strict() {
++        let ok = [0x30, 6, 0x02, 1, 0x05, 0x02, 1, 0x07];
++        assert_eq!(der_signature(&ok), Some((vec![5], vec![7])));
++        let padded = [0x30, 7, 0x02, 2, 0x00, 0x80, 0x02, 1, 0x07];
++        assert_eq!(der_signature(&padded), Some((vec![0, 0x80], vec![7])), "00 before a high bit is needed");
++        let bad: [&[u8]; 9] = [
++            &[0x30, 6, 0x02, 1, 0x05, 0x02, 1, 0x07, 0x00],       // a byte after the SEQUENCE
++            &[0x30, 7, 0x02, 1, 0x05, 0x02, 1, 0x07, 0x00],       // the SEQUENCE's length takes it in
++            &[0x30, 9, 0x02, 1, 0x05, 0x02, 1, 0x07],             // too long a SEQUENCE
++            &[0x30, 0x81, 6, 0x02, 1, 0x05, 0x02, 1, 0x07],       // long form for a short length
++            &[0x30, 7, 0x02, 2, 0x00, 0x05, 0x02, 1, 0x07],       // 00 not needed
++            &[0x30, 6, 0x02, 1, 0x85, 0x02, 1, 0x07],             // negative
++            &[0x30, 6, 0x02, 0, 0x02, 0x02, 2, 0x07, 0x07][..8], // empty INTEGER
++            &[0x30, 6, 0x02, 1, 0x00, 0x02, 1, 0x07],             // 00 alone: zero
++            &[0x30, 6, 0x03, 1, 0x05, 0x02, 1, 0x07],             // not an INTEGER
++        ];
++        for (i, b) in bad.iter().enumerate() {
++            assert_eq!(der_signature(b), None, "case {i}");
++        }
++        // P-521 sized: SEQUENCE length in the 81 form, INTEGERs of 66 bytes
++        let int = |b: u8| [vec![0x02, 66, 0x01], vec![b; 65]].concat();
++        let body = [int(1), int(2)].concat();
++        let der = [vec![0x30, 0x81, body.len() as u8], body].concat();
++        assert_eq!(der_signature(&der).map(|(r, s)| (r.len(), s.len())), Some((66, 66)));
++    }
+ }
+diff --git a/crates/phai-crypto/src/ed25519.rs b/crates/phai-crypto/src/ed25519.rs
+index 0d5dd60..6b76cef 100644
+--- a/crates/phai-crypto/src/ed25519.rs
++++ b/crates/phai-crypto/src/ed25519.rs
+@@ -185,6 +185,13 @@ struct Point {
+ impl Point {
+     const IDENTITY: Point = Point { x: Fe::ZERO, y: Fe::ONE, z: Fe::ONE, t: Fe::ZERO };
+ 
++    /// Zeros over the coordinates: a point made from a secret scalar ([r]B before encoding).
++    fn wipe(&mut self) {
++        for f in [&mut self.x, &mut self.y, &mut self.z, &mut self.t] {
++            crate::wipe(&mut f.0);
++        }
++    }
++
+     /// 5.1.4, addition.
+     fn add(&self, o: &Point, c: &Consts) -> Point {
+         let a = self.y.sub(self.x).mul(o.y.sub(o.x));
+@@ -207,24 +214,30 @@ impl Point {
+         Point { x: e.mul(f), y: g.mul(h), t: e.mul(h), z: f.mul(g) }
+     }
+ 
+-    /// [k]P, k little-endian; every step adds and then keeps or drops the sum.
++    /// [k]P, k little-endian; every step adds and then keeps or drops the sum. The last sum
++    /// (it follows k's bits) is wiped; the caller wipes the point it gets when k is secret.
+     fn mul(&self, k: &[u8; 32], c: &Consts) -> Point {
+         let mut q = Point::IDENTITY;
++        let mut s = Point::IDENTITY;
+         for i in (0..256).rev() {
+             q = q.double();
+-            let s = q.add(self, c);
++            s = q.add(self, c);
+             let bit = k[i / 8] >> (i % 8) & 1 == 1;
+             q = Point { x: Fe::select(q.x, s.x, bit), y: Fe::select(q.y, s.y, bit), z: Fe::select(q.z, s.z, bit), t: Fe::select(q.t, s.t, bit) };
+         }
++        s.wipe();
+         q
+     }
+ 
+     /// 5.1.2: y, with x's lowest bit in the top bit.
+     fn encode(&self) -> [u8; 32] {
+-        let zi = self.z.invert();
+-        let x = self.x.mul(zi);
++        let mut zi = self.z.invert();
++        let mut x = self.x.mul(zi);
+         let mut out = self.y.mul(zi).to_bytes();
+         out[31] |= (x.is_negative() as u8) << 7;
++        // 1/Z belongs to a point made from a secret when signing
++        crate::wipe(&mut zi.0);
++        crate::wipe(&mut x.0);
+         out
+     }
+ 
+@@ -280,6 +293,7 @@ const L: [u64; 4] = [0x5812_631a_5cf5_d3ed, 0x14de_f9de_a2f7_9cd6, 0, 0x1000_000
+ /// k s + r, where s is the secret scalar (a branch per step had leaked it, phai-ssh's audit
+ /// 2026-12-09).
+ fn reduce(mut n: [u64; 8]) -> [u8; 32] {
++    let mut d = [0u64; 8];
+     for shift in (0..=259).rev() {
+         // L << shift
+         let mut m = [0u64; 8];
+@@ -296,7 +310,6 @@ fn reduce(mut n: [u64; 8]) -> [u8; 32] {
+             }
+         }
+         // d = n - m, and n takes it when there was no borrow out of the top (n >= m)
+-        let mut d = [0u64; 8];
+         let mut borrow = 0u64;
+         for i in 0..8 {
+             let (d1, b1) = n[i].overflowing_sub(m[i]);
+@@ -313,6 +326,9 @@ fn reduce(mut n: [u64; 8]) -> [u8; 32] {
+     for i in 0..4 {
+         out[i * 8..i * 8 + 8].copy_from_slice(&n[i].to_le_bytes());
+     }
++    // n is k s + r, or the hash that becomes the nonce r: wiped with the last difference
++    crate::wipe(&mut n);
++    crate::wipe(&mut d);
+     out
+ }
+ 
+@@ -326,9 +342,10 @@ fn words(b: &[u8]) -> [u64; 8] {
+     w
+ }
+ 
+-/// (a b + c) mod L, all 32-byte little-endian.
++/// (a b + c) mod L, all 32-byte little-endian. Signing gives it the secret scalar and the
++/// nonce: every copy of them, and the product, is wiped.
+ fn mul_add(a: &[u8; 32], b: &[u8; 32], c: &[u8; 32]) -> [u8; 32] {
+-    let (a, b, c) = (words(a), words(b), words(c));
++    let (mut a, mut b, mut c) = (words(a), words(b), words(c));
+     let mut r = [0u128; 9];
+     for i in 0..4 {
+         for j in 0..4 {
+@@ -347,20 +364,32 @@ fn mul_add(a: &[u8; 32], b: &[u8; 32], c: &[u8; 32]) -> [u8; 32] {
+         n[i] = v as u64;
+         carry = v >> 64;
+     }
+-    reduce(n)
++    let out = reduce(n);
++    for w in [&mut a, &mut b, &mut c, &mut n] {
++        crate::wipe(w);
++    }
++    crate::wipe(&mut r);
++    out
+ }
+ 
++/// SHA-512 of the parts, mod L. When signing, the parts are the secret prefix and the message,
++/// and the result is the nonce r: the digest and its words are wiped.
+ fn hash_mod_l(parts: &[&[u8]]) -> [u8; 32] {
+     let mut h = Sha512::new();
+     for p in parts {
+         h.update(p);
+     }
+-    reduce(words(&h.finish()))
++    let mut digest = h.finish();
++    let mut n = words(&digest);
++    let out = reduce(n);
++    crate::zeroize(&mut digest);
++    crate::wipe(&mut n);
++    out
+ }
+ 
+ /// What a 32-byte secret seed expands to (5.1.5): the clamped scalar, the prefix, the public key.
+ fn expand(seed: &[u8; 32], c: &Consts) -> ([u8; 32], [u8; 32], [u8; 32]) {
+-    let h = Sha512::digest(seed);
++    let mut h = Sha512::digest(seed);
+     let mut s = [0u8; 32];
+     s.copy_from_slice(&h[..32]);
+     s[0] &= 248;
+@@ -368,23 +397,38 @@ fn expand(seed: &[u8; 32], c: &Consts) -> ([u8; 32], [u8; 32], [u8; 32]) {
+     s[31] |= 64;
+     let mut prefix = [0u8; 32];
+     prefix.copy_from_slice(&h[32..]);
+-    let a = base(c).mul(&s, c).encode();
++    crate::zeroize(&mut h);
++    let mut sb = base(c).mul(&s, c);
++    let a = sb.encode();
++    sb.wipe();
+     (s, prefix, a)
+ }
+ 
+ /// The public key of a secret seed (5.1.5).
+ pub fn public_key(seed: &[u8; 32]) -> [u8; 32] {
+-    expand(seed, &consts()).2
++    let (mut s, mut prefix, a) = expand(seed, &consts());
++    crate::zeroize(&mut s);
++    crate::zeroize(&mut prefix);
++    crate::wipe_stack();
++    a
+ }
+ 
+ /// The signature of `msg` with the secret `seed` (5.1.6).
+ pub fn sign(seed: &[u8; 32], msg: &[u8]) -> [u8; 64] {
+     let c = consts();
+-    let (s, prefix, a) = expand(seed, &c);
+-    let r = hash_mod_l(&[&prefix, msg]);
+-    let big_r = base(&c).mul(&r, &c).encode();
++    let (mut s, mut prefix, a) = expand(seed, &c);
++    let mut r = hash_mod_l(&[&prefix, msg]);
++    crate::zeroize(&mut prefix);
++    let mut rb = base(&c).mul(&r, &c);
++    let big_r = rb.encode();
++    rb.wipe();
+     let k = hash_mod_l(&[&big_r, &a, msg]);
+     let big_s = mul_add(&k, &s, &r);
++    // the secret scalar and the nonce r (whoever learns r learns s) are wiped, then the stack
++    // the field steps used
++    crate::zeroize(&mut s);
++    crate::zeroize(&mut r);
++    crate::wipe_stack();
+     let mut sig = [0u8; 64];
+     sig[..32].copy_from_slice(&big_r);
+     sig[32..].copy_from_slice(&big_s);
+diff --git a/crates/phai-crypto/src/lib.rs b/crates/phai-crypto/src/lib.rs
+index 8e3ac2f..951e398 100644
+--- a/crates/phai-crypto/src/lib.rs
++++ b/crates/phai-crypto/src/lib.rs
+@@ -7,7 +7,9 @@
+ //! ChaCha20-Poly1305 (RFC 8439), AES-128/256 and GCM (FIPS 197, SP 800-38D). For `phai-vpn`:
+ //! BLAKE2s (RFC 7693) and XChaCha20-Poly1305 (draft-irtf-cfrg-xchacha).
+ 
+-#![forbid(unsafe_code)]
++// `deny`, not `forbid`: the one place that needs `unsafe` is [`wipe`] (a volatile write the
++// compiler may not remove), allowed there alone; any other `unsafe` in the crate is an error.
++#![deny(unsafe_code)]
+ 
+ pub mod aes;
+ pub mod bignum;
+@@ -25,6 +27,74 @@ pub mod sha512;
+ pub mod shacrypt;
+ pub mod x25519;
+ 
++/// Writes zeros over a secret that is no longer needed, with volatile writes the compiler must
++/// keep (see [`wipe`]). Copies made earlier (a `Vec` that grew and moved, values moved on the
++/// stack or held in registers) are not reached: wipe each buffer that held the secret.
++///
++/// Inside the crate, what holds a private key, a nonce or a value made from them is wiped before
++/// the function returns, on every way out: the scalars and their copies, the ladders' and
++/// accumulators' points, the inverses, the 512-bit numbers reduced mod L, the hashes' message
++/// schedules (W) and buffered blocks. The many short-lived temporaries of each field step (the
++/// limbs and partial products inside one multiplication, values the compiler spilled) are not
++/// named one by one: after signing, making a key or an X25519 ladder, [`wipe_stack`] writes zeros
++/// over the stack those steps used. Still not reached: values left in registers (overwritten by
++/// the next code that runs) and what the caller keeps. The heap numbers of `bignum.rs` (RSA and
++/// `ecdsa.rs`'s variable-time ECDH) are [`bignum::Limbs`], which wipe their whole buffer on drop.
++pub fn zeroize(buf: &mut [u8]) {
++    wipe(buf);
++}
++
++/// What [`wipe`] can clear: plain integers, for which zero is a valid value.
++pub(crate) trait Word: Copy {
++    const ZERO: Self;
++}
++impl Word for u8 {
++    const ZERO: u8 = 0;
++}
++impl Word for u32 {
++    const ZERO: u32 = 0;
++}
++impl Word for u64 {
++    const ZERO: u64 = 0;
++}
++impl Word for u128 {
++    const ZERO: u128 = 0;
++}
++
++/// Zeros over every element of `buf` (bytes, or the words of a key schedule, a hash state or a
++/// field element), one volatile write each, then a fence: the writes cannot be dropped as dead
++/// stores, even just before the buffer is freed or goes out of scope. The crate's only `unsafe`.
++#[allow(unsafe_code)]
++pub(crate) fn wipe<T: Word>(buf: &mut [T]) {
++    for x in buf.iter_mut() {
++        // SAFETY: `x` is a `&mut T` taken from a live, exclusively borrowed slice, so the pointer
++        // is non-null, aligned for `T` and valid for writes; `T: Word` is a plain integer
++        // (u8, u32, u64), which has no drop glue and for which zero is a valid value.
++        unsafe { core::ptr::write_volatile(x as *mut T, T::ZERO) };
++    }
++    core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::SeqCst);
++    #[cfg(test)]
++    tests::WIPES.with(|n| n.set(n.get() + 1));
++}
++
++/// How much stack [`wipe_stack`] clears: the deepest signing path (Ed25519's sign down to one
++/// field multiplication, P-256's ladder, SHA-512's compress) went about 3 KiB below its caller,
++/// in release and in dev builds (measured 2026-12-12, x86-64); 16 KiB leaves room for builds at
++/// opt-level 0 and other targets, at about 2 us a call.
++const STACK_WIPE: usize = 16 * 1024;
++
++/// Zeros over the stack just below the caller, where the functions it called kept their
++/// temporaries (a field element's limbs, a product's partial sums, spilled values). Called by a
++/// function that worked on a secret, after that work and before it returns: its callees' frames
++/// lay where this function's frame lies now. Never inlined, so it has a frame of its own.
++#[inline(never)]
++pub(crate) fn wipe_stack() {
++    let mut below = [0u64; STACK_WIPE / 8];
++    wipe(&mut below);
++    #[cfg(test)]
++    tests::STACK_WIPES.with(|n| n.set(n.get() + 1));
++}
++
+ /// SHA-256's constants K (FIPS 180-4, 4.2.2): the first 32 bits of the fractional parts of the
+ /// cube roots of the first 64 primes. A test derives them again with whole-number arithmetic.
+ const K: [u32; 64] = [
+@@ -58,6 +128,14 @@ impl Default for Sha256 {
+     }
+ }
+ 
++/// The state and the buffered block may hold a secret (an HMAC key's pad, a password): wiped.
++impl Drop for Sha256 {
++    fn drop(&mut self) {
++        wipe(&mut self.h);
++        wipe(&mut self.block);
++    }
++}
++
+ impl Sha256 {
+     pub fn new() -> Sha256 {
+         Sha256 { h: H0, block: [0; 64], used: 0, length: 0 }
+@@ -80,8 +158,9 @@ impl Sha256 {
+             if self.used < 64 {
+                 return;
+             }
+-            let block = self.block;
++            let mut block = self.block;
+             compress(&mut self.h, &block);
++            wipe(&mut block);
+             self.used = 0;
+         }
+         let mut chunks = data.chunks_exact(64);
+@@ -141,6 +220,8 @@ fn compress(h: &mut [u32; 8], block: &[u8; 64]) {
+     for (x, y) in h.iter_mut().zip([a, b, c, d, e, f, g, hh]) {
+         *x = x.wrapping_add(y);
+     }
++    // the message schedule is the block itself, and the block may be a key or a password
++    wipe(&mut w);
+ }
+ 
+ /// Lowercase hexadecimal, as `sha256sum` prints a digest.
+@@ -158,6 +239,12 @@ pub fn hex(bytes: &[u8]) -> String {
+ mod tests {
+     use super::*;
+ 
++    thread_local! {
++        /// How many times [`wipe`] and [`wipe_stack`] ran on this thread (tests run in threads).
++        pub(crate) static WIPES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
++        pub(crate) static STACK_WIPES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
++    }
++
+     const PRIMES: [u128; 64] = [
+         2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109, 113, 127, 131, 137, 139, 149, 151, 157, 163,
+         167, 173, 179, 181, 191, 193, 197, 199, 211, 223, 227, 229, 233, 239, 241, 251, 257, 263, 269, 271, 277, 281, 283, 293, 307, 311,
+@@ -176,6 +263,114 @@ mod tests {
+         lo
+     }
+ 
++    /// The wipe is a real one: volatile writes in one function, the only `unsafe` in the crate
++    /// (`deny` everywhere else, so a second use fails the build), and it clears bytes and words.
++    #[test]
++    fn the_wipe_is_volatile_and_the_only_unsafe() {
++        let mut b = [0xa5u8; 37];
++        zeroize(&mut b);
++        assert!(b.iter().all(|&x| x == 0));
++        let mut w = [u64::MAX; 5];
++        wipe(&mut w);
++        assert_eq!(w, [0; 5]);
++        let mut v = vec![7u32; 9];
++        wipe(&mut v);
++        assert!(v.iter().all(|&x| x == 0));
++        wipe::<u8>(&mut []);
++        let src = include_str!("lib.rs");
++        assert!(src.contains("#![deny(unsafe_code)]") && !src.contains(concat!("#![forbid(", "unsafe_code)]")));
++        assert!(src.contains("core::ptr::write_volatile") && src.contains("// SAFETY:"));
++        // the sources are read where they are: a test program run on another machine (Alpine-Phai) has none
++        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
++        let Ok(files) = std::fs::read_dir(dir) else { return };
++        let mut allows = 0;
++        for e in files {
++            let text = std::fs::read_to_string(e.unwrap().path()).unwrap();
++            allows += text.matches(concat!("#[allow(", "unsafe_code)]")).count();
++        }
++        assert_eq!(allows, 1, "one function may use unsafe: wipe");
++    }
++
++    /// Wiping the buffers before they are returned must not touch what is returned: the keyed
++    /// functions give the same answers twice in a row, as their known-answer tests check.
++    #[test]
++    fn wiping_leaves_the_answers_alone() {
++        let k = [9u8; 32];
++        assert_eq!(mac::hmac_sha256(&k, b"m"), mac::hmac_sha256(&k, b"m"));
++        assert_eq!(mac::hmac(mac::Hash::Sha256, &k, b"m"), mac::hmac_sha256(&k, b"m").to_vec());
++        assert_eq!(mac::hkdf_expand(&k, b"i", 45).len(), 45);
++        assert_eq!(ed25519::sign(&k, b"m"), ed25519::sign(&k, b"m"));
++        assert_eq!(x25519::public(&k), x25519::public(&k));
++        assert_eq!(p256::sign(&k, &k), p256::sign(&k, &k));
++        let s = chacha::seal(&k, &[1; 12], b"a", b"plain");
++        assert_eq!(chacha::open(&k, &[1; 12], b"a", &s).as_deref(), Some(&b"plain"[..]));
++    }
++
++    /// Every way that works on a private key or a nonce runs its wipes and clears the stack
++    /// after itself (counted on this thread), and the answers stay those of the known-answer tests.
++    #[test]
++    fn the_secret_paths_wipe() {
++        let count = |f: &dyn Fn()| {
++            let (w, s) = (WIPES.with(|n| n.get()), STACK_WIPES.with(|n| n.get()));
++            f();
++            (WIPES.with(|n| n.get()) - w, STACK_WIPES.with(|n| n.get()) - s)
++        };
++        let k = [9u8; 32];
++        use std::hint::black_box as keep;
++        let paths: [(&str, usize, &dyn Fn()); 6] = [
++            ("ed25519 sign", 20, &|| { keep(ed25519::sign(&k, b"m")); }),
++            ("ed25519 public key", 10, &|| { keep(ed25519::public_key(&k)); }),
++            ("p256 sign", 15, &|| { keep(p256::sign(&k, &k)); }),
++            ("p256 public key", 5, &|| { keep(p256::public_key(&k)); }),
++            ("p256 nonce", 5, &|| { keep(p256::rfc6979_k(&k, &k)); }),
++            ("x25519", 5, &|| { keep(x25519::public(&k)); }),
++        ];
++        for (name, at_least, f) in paths {
++            let (wipes, stacks) = count(f);
++            assert!(wipes >= at_least, "{name}: {wipes} wipes");
++            assert!(stacks >= 1, "{name}: the stack was not cleared");
++        }
++        // a message schedule wiped per block: two blocks, at least two wipes
++        let (wipes, _) = count(&|| { keep(Sha256::digest(&[1; 100])); });
++        assert!(wipes >= 2);
++        let (wipes, _) = count(&|| { keep(sha512::Sha512::digest(&[1; 200])); });
++        assert!(wipes >= 2);
++        // the same signatures as before the wipes (RFC 8032 7.1 test 1, RFC 6979 A.2.5)
++        let seed: [u8; 32] = core::array::from_fn(|i| u8::from_str_radix(&"9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"[i * 2..i * 2 + 2], 16).unwrap());
++        assert_eq!(hex(&ed25519::sign(&seed, b"")), "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b");
++        let x: [u8; 32] = core::array::from_fn(|i| u8::from_str_radix(&"C9AFA9D845BA75166B5C215767B1D6934E50C3DB36E89B127B8A622B120F6721"[i * 2..i * 2 + 2], 16).unwrap());
++        let (_, s) = p256::sign(&x, &Sha256::digest(b"sample")).unwrap();
++        assert_eq!(hex(&s), "f7cb1c942d657c41d436c7a1b6e29f65f3e900dbb9aff4064dc4ab2f843acda8");
++    }
++
++    /// What the work costs (run on purpose: `cargo test --release -p phai-crypto -- --ignored
++    /// --nocapture timings`): signing, the key ladder and hashing, per call.
++    #[test]
++    #[ignore]
++    fn timings() {
++        let time = |name: &str, n: u32, f: &mut dyn FnMut()| {
++            f();
++            let t = std::time::Instant::now();
++            for _ in 0..n {
++                f();
++            }
++            println!("{name}: {:.1} us", t.elapsed().as_secs_f64() * 1e6 / n as f64);
++        };
++        let k = [9u8; 32];
++        let mut sink = 0u8;
++        time("ed25519 sign", 300, &mut || sink ^= ed25519::sign(&k, b"message")[0]);
++        time("p256 sign", 100, &mut || sink ^= p256::sign(&k, &k).unwrap().0[0]);
++        time("x25519", 300, &mut || sink ^= x25519::public(&k)[0]);
++        let mb = vec![7u8; 1 << 20];
++        time("sha256 1 MiB", 50, &mut || sink ^= Sha256::digest(&mb)[0]);
++        time("sha512 1 MiB", 50, &mut || sink ^= sha512::Sha512::digest(&mb)[0]);
++        time("sha512-crypt 5000 rounds", 20, &mut || sink ^= shacrypt::sha512_crypt(b"pw", b"saltsalt", None).len() as u8);
++        let c = ecdsa::Curve::p256();
++        let peer = c.public(&[0x22; 32]);
++        time("p256 ECDH shared (bignum)", 50, &mut || sink ^= c.shared(&k, &peer).unwrap()[0]);
++        println!("({sink})");
++    }
++
+     #[test]
+     fn constants_from_their_definition() {
+         // cbrt(p) * 2^32 = cbrt(p * 2^96); its low 32 bits are the fractional part's first 32 bits.
+diff --git a/crates/phai-crypto/src/mac.rs b/crates/phai-crypto/src/mac.rs
+index 8ad7af3..01045b2 100644
+--- a/crates/phai-crypto/src/mac.rs
++++ b/crates/phai-crypto/src/mac.rs
+@@ -70,17 +70,24 @@ impl Digest {
+ pub fn hmac(h: Hash, key: &[u8], data: &[u8]) -> Vec<u8> {
+     let mut k = vec![0u8; h.block()];
+     if key.len() > k.len() {
+-        let d = h.digest(key);
++        let mut d = h.digest(key);
+         k[..d.len()].copy_from_slice(&d);
++        crate::zeroize(&mut d);
+     } else {
+         k[..key.len()].copy_from_slice(key);
+     }
++    // the key and its two pads are wiped before they are freed (the hashes wipe their own state)
++    let mut ipad: Vec<u8> = k.iter().map(|b| b ^ 0x36).collect();
++    let mut opad: Vec<u8> = k.iter().map(|b| b ^ 0x5c).collect();
++    crate::zeroize(&mut k);
+     let mut inner = Digest::new(h);
+-    inner.update(&k.iter().map(|b| b ^ 0x36).collect::<Vec<u8>>());
++    inner.update(&ipad);
++    crate::zeroize(&mut ipad);
+     inner.update(data);
+     let ih = inner.finish();
+     let mut outer = Digest::new(h);
+-    outer.update(&k.iter().map(|b| b ^ 0x5c).collect::<Vec<u8>>());
++    outer.update(&opad);
++    crate::zeroize(&mut opad);
+     outer.update(&ih);
+     outer.finish()
+ }
+@@ -94,19 +101,28 @@ pub fn hkdf_extract_with(h: Hash, salt: &[u8], ikm: &[u8]) -> Vec<u8> {
+     }
+ }
+ 
+-/// HKDF-Expand with the hash `h`: `len` bytes (at most 255 blocks).
++/// HKDF-Expand with the hash `h`: `len` bytes, at most 255 blocks (RFC 5869 2.3). More is the
++/// caller's mistake: it panics rather than give fewer bytes than asked (Fable's review F-23).
+ pub fn hkdf_expand_with(h: Hash, prk: &[u8], info: &[u8], len: usize) -> Vec<u8> {
+-    let mut out = Vec::with_capacity(len);
++    assert!(len <= 255 * h.len(), "HKDF-Expand: at most 255 blocks ({} bytes)", 255 * h.len());
++    let mut out = Vec::with_capacity(len + h.len()); // room for the last block: never moved
+     let mut t: Vec<u8> = Vec::new();
+     let mut i = 1u8;
+     while out.len() < len && i != 0 {
+-        let mut m = t.clone();
++        let mut m = Vec::with_capacity(t.len() + info.len() + 1); // never moved
++        m.extend_from_slice(&t);
+         m.extend_from_slice(info);
+         m.push(i);
++        crate::zeroize(&mut t);
+         t = hmac(h, prk, &m);
++        crate::zeroize(&mut m);
+         out.extend_from_slice(&t);
+         i = i.wrapping_add(1);
+     }
++    crate::zeroize(&mut t);
++    // the bytes past `len` are key material too
++    let cut = len.min(out.len());
++    crate::zeroize(&mut out[cut..]);
+     out.truncate(len);
+     out
+ }
+@@ -115,16 +131,24 @@ pub fn hkdf_expand_with(h: Hash, prk: &[u8], info: &[u8], len: usize) -> Vec<u8>
+ pub fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
+     let mut k = [0u8; 64];
+     if key.len() > 64 {
+-        k[..32].copy_from_slice(&Sha256::digest(key));
++        let mut d = Sha256::digest(key);
++        k[..32].copy_from_slice(&d);
++        crate::zeroize(&mut d);
+     } else {
+         k[..key.len()].copy_from_slice(key);
+     }
++    // the key and its two pads are wiped (the hashes wipe their own state when dropped)
++    let mut ipad = k.map(|b| b ^ 0x36);
++    let mut opad = k.map(|b| b ^ 0x5c);
++    crate::zeroize(&mut k);
+     let mut inner = Sha256::new();
+-    inner.update(&k.map(|b| b ^ 0x36));
++    inner.update(&ipad);
++    crate::zeroize(&mut ipad);
+     inner.update(data);
+     let ih = inner.finish();
+     let mut outer = Sha256::new();
+-    outer.update(&k.map(|b| b ^ 0x5c));
++    outer.update(&opad);
++    crate::zeroize(&mut opad);
+     outer.update(&ih);
+     outer.finish()
+ }
+@@ -136,17 +160,22 @@ pub fn hkdf_extract(salt: &[u8], ikm: &[u8]) -> [u8; 32] {
+ 
+ /// HKDF-Expand (RFC 5869 2.3): `len` bytes (at most 255 x 32) from a pseudorandom key and `info`.
+ pub fn hkdf_expand(prk: &[u8], info: &[u8], len: usize) -> Vec<u8> {
+-    let mut out = Vec::with_capacity(len);
++    let mut out = Vec::with_capacity(len + 32); // room for the last block: never moved
+     let mut t: Vec<u8> = Vec::new();
+     let mut i = 1u8;
+     while out.len() < len && i != 0 {
+         let mut m = t.clone();
+         m.extend_from_slice(info);
+         m.push(i);
++        crate::zeroize(&mut t);
+         t = hmac_sha256(prk, &m).to_vec();
++        crate::zeroize(&mut m);
+         out.extend_from_slice(&t);
+         i = i.wrapping_add(1);
+     }
++    crate::zeroize(&mut t);
++    let cut = len.min(out.len());
++    crate::zeroize(&mut out[cut..]);
+     out.truncate(len);
+     out
+ }
+diff --git a/crates/phai-crypto/src/p256.rs b/crates/phai-crypto/src/p256.rs
+index 15818e0..8a24572 100644
+--- a/crates/phai-crypto/src/p256.rs
++++ b/crates/phai-crypto/src/p256.rs
+@@ -175,6 +175,15 @@ struct Point {
+     z: L,
+ }
+ 
++impl Point {
++    /// Zeros over the coordinates: a point made from a secret scalar (d G, k G, the ladder's).
++    fn wipe(&mut self) {
++        for c in [&mut self.x, &mut self.y, &mut self.z] {
++            crate::wipe(c);
++        }
++    }
++}
++
+ struct Curve {
+     f: Mont,
+     b: L,
+@@ -245,7 +254,8 @@ impl Curve {
+         Point { x: x3, y: y3, z: z3 }
+     }
+ 
+-    /// k * P by a Montgomery ladder: the same additions whatever k's bits are.
++    /// k * P by a Montgomery ladder: the same additions whatever k's bits are. The second rung
++    /// is wiped; the caller wipes the point it gets when k is secret.
+     fn mul(&self, k: &L, p: &Point) -> Point {
+         let mut r0 = self.infinity();
+         let mut r1 = *p;
+@@ -257,14 +267,18 @@ impl Curve {
+             r0 = self.add(&r0, &r0);
+             cswap(m, &mut r0, &mut r1);
+         }
++        r1.wipe();
+         r0
+     }
+ 
+     /// The affine x and y (normal form), or None for the point at infinity.
++    /// The affine x and y (normal form), or None for the point at infinity. 1/Z is wiped (Z
++    /// belongs to k G when signing).
+     fn affine(&self, p: &Point) -> Option<(L, L)> {
+-        let zi = self.f.inv(&p.z);
++        let mut zi = self.f.inv(&p.z);
+         let x = self.f.from(&self.f.mul(&p.x, &zi));
+         let y = self.f.from(&self.f.mul(&p.y, &zi));
++        crate::wipe(&mut zi);
+         (p.z != [0; 4]).then_some((x, y))
+     }
+ }
+@@ -296,12 +310,20 @@ fn reduce_n(x: &L) -> L {
+ /// The public key (uncompressed SEC 1 point, 65 bytes) of a private scalar, or None for a
+ /// scalar outside 1..n-1.
+ pub fn public_key(private: &[u8; 32]) -> Option<[u8; 65]> {
+-    let d = from_be(private);
+-    if is_zero(&d) || !lt(&d, &N) {
+-        return None;
+-    }
++    let mut d = from_be(private);
++    let ok = !is_zero(&d) && lt(&d, &N);
+     let c = Curve::new();
+-    let (x, y) = c.affine(&c.mul(&d, &c.g()))?;
++    let point = if ok {
++        let mut dg = c.mul(&d, &c.g());
++        let xy = c.affine(&dg);
++        dg.wipe();
++        xy
++    } else {
++        None
++    };
++    crate::wipe(&mut d);
++    crate::wipe_stack();
++    let (x, y) = point?;
+     let mut out = [0u8; 65];
+     out[0] = 4;
+     out[1..33].copy_from_slice(&to_be(&x));
+@@ -310,21 +332,34 @@ pub fn public_key(private: &[u8; 32]) -> Option<[u8; 65]> {
+ }
+ 
+ /// RFC 6979 3.2: the nonce k for the private key `x` and the message hash `h1` (SHA-256).
++/// The generator's K and V, the messages holding the private key, and each candidate are wiped.
+ pub fn rfc6979_k(private: &[u8; 32], h1: &[u8; 32]) -> [u8; 32] {
+     let h1o = to_be(&reduce_n(&from_be(h1))); // bits2octets
+     let mut v = [1u8; 32];
+     let mut k = [0u8; 32];
+-    k = hmac_sha256(&k, &[&v[..], &[0], private, &h1o].concat());
++    let mut m = [&v[..], &[0], private, &h1o].concat();
++    k = hmac_sha256(&k, &m);
++    crate::zeroize(&mut m);
+     v = hmac_sha256(&k, &v);
+-    k = hmac_sha256(&k, &[&v[..], &[1], private, &h1o].concat());
++    let mut m = [&v[..], &[1], private, &h1o].concat();
++    k = hmac_sha256(&k, &m);
++    crate::zeroize(&mut m);
+     v = hmac_sha256(&k, &v);
+     loop {
+         v = hmac_sha256(&k, &v);
+-        let t = from_be(&v);
+-        if !is_zero(&t) && lt(&t, &N) {
+-            return v;
++        let mut t = from_be(&v);
++        let good = !is_zero(&t) && lt(&t, &N);
++        crate::wipe(&mut t);
++        if good {
++            let out = v;
++            crate::zeroize(&mut k);
++            crate::zeroize(&mut v);
++            crate::wipe_stack();
++            return out;
+         }
+-        k = hmac_sha256(&k, &[&v[..], &[0]].concat());
++        let mut m = [&v[..], &[0]].concat();
++        k = hmac_sha256(&k, &m);
++        crate::zeroize(&mut m);
+         v = hmac_sha256(&k, &v);
+     }
+ }
+@@ -332,30 +367,55 @@ pub fn rfc6979_k(private: &[u8; 32], h1: &[u8; 32]) -> [u8; 32] {
+ /// ECDSA signature (r, s) of the SHA-256 hash `h` with the private scalar `private`
+ /// (FIPS 186-5 6.4.1; k from RFC 6979). None for a private key outside 1..n-1.
+ pub fn sign(private: &[u8; 32], h: &[u8; 32]) -> Option<([u8; 32], [u8; 32])> {
+-    let d = from_be(private);
++    let mut d = from_be(private);
+     if is_zero(&d) || !lt(&d, &N) {
++        crate::wipe(&mut d);
+         return None;
+     }
+     let c = Curve::new();
+     let n = Mont::new(N);
+     let z = reduce_n(&from_be(h));
+     let mut kb = rfc6979_k(private, h);
++    // the private scalar d and the nonce k (whoever learns k learns d) are wiped on every way
++    // out, then the stack the ladder and the field steps used
++    let wipe_all = |d: &mut L, k: &mut L, kb: &mut [u8; 32]| {
++        crate::wipe(d);
++        crate::wipe(k);
++        crate::zeroize(kb);
++        crate::wipe_stack();
++    };
+     loop {
+-        let k = from_be(&kb);
+-        let (x, _) = c.affine(&c.mul(&k, &c.g()))?;
++        let mut k = from_be(&kb);
++        let mut kg = c.mul(&k, &c.g());
++        let affine = c.affine(&kg);
++        kg.wipe();
++        let Some((x, mut y)) = affine else {
++            wipe_all(&mut d, &mut k, &mut kb);
++            return None;
++        };
++        crate::wipe(&mut y);
+         let r = reduce_n(&x);
+         if !is_zero(&r) {
+-            // s = k^-1 (z + r d) mod n, in Montgomery form
+-            let km = n.to(&k);
+-            let rd = n.mul(&n.to(&r), &n.to(&d));
+-            let sum = n.add(&n.to(&z), &rd);
+-            let s = n.from(&n.mul(&n.inv(&km), &sum));
++            // s = k^-1 (z + r d) mod n, in Montgomery form; everything but r, z and s holds d or k
++            let mut km = n.to(&k);
++            let mut kinv = n.inv(&km);
++            let mut dm = n.to(&d);
++            let mut rd = n.mul(&n.to(&r), &dm);
++            let mut sum = n.add(&n.to(&z), &rd);
++            let s = n.from(&n.mul(&kinv, &sum));
++            for v in [&mut km, &mut kinv, &mut dm, &mut rd, &mut sum] {
++                crate::wipe(v);
++            }
+             if !is_zero(&s) {
++                wipe_all(&mut d, &mut k, &mut kb);
+                 return Some((to_be(&r), to_be(&s)));
+             }
+         }
++        crate::wipe(&mut k);
+         // r or s of zero: astronomically unlikely; the next value of the RFC 6979 generator
+-        kb = hmac_sha256(&kb, b"phai-p256-retry");
++        let next = hmac_sha256(&kb, b"phai-p256-retry");
++        crate::zeroize(&mut kb);
++        kb = next;
+     }
+ }
+ 
+diff --git a/crates/phai-crypto/src/rsa.rs b/crates/phai-crypto/src/rsa.rs
+index 668ae6c..4748699 100644
+--- a/crates/phai-crypto/src/rsa.rs
++++ b/crates/phai-crypto/src/rsa.rs
+@@ -44,12 +44,26 @@ impl PublicKey {
+         self.n.iter().skip_while(|&&b| b == 0).count()
+     }
+ 
++    /// The public exponent, leading zeros dropped, when it is one a key may have: odd and at
++    /// least 3 (RFC 8017 3.1: 3 <= e <= n - 1), at most 256 bits (FIPS 186-5 5.4: e < 2^256).
++    /// e = 1 would make every well-formed block a valid signature; a huge e would cost a long
++    /// exponentiation.
++    fn exponent(&self) -> Option<&[u8]> {
++        let e = &self.e[self.e.iter().position(|&b| b != 0)?..];
++        if e.len() > 32 || e[e.len() - 1] & 1 == 0 || (e.len() == 1 && e[0] < 3) {
++            return None;
++        }
++        Some(e)
++    }
++
+     /// RSAVP1: s^e mod n as k bytes (None when s >= n or the key is not usable).
+     fn open(&self, sig: &[u8]) -> Option<Vec<u8>> {
+         let k = self.k();
+         if sig.len() != k || k < 128 || k > 1024 {
+             return None;
+         }
++        // e has at most 32 bytes and n at least 128, so e < n too
++        let e = self.exponent()?;
+         let limbs = k.div_ceil(4);
+         let n = from_be(&self.n, limbs)?;
+         if n[0] & 1 == 0 {
+@@ -60,7 +74,7 @@ impl PublicKey {
+             return None;
+         }
+         let m = Mont::new(n);
+-        let em = m.from(&m.pow(&m.to(&s), &self.e));
++        let em = m.from(&m.pow(&m.to(&s), e));
+         Some(to_be(&em, k))
+     }
+ 
+@@ -128,3 +142,47 @@ impl PublicKey {
+         hash.digest(&m2) == h
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    /// A 1024-bit odd modulus (not a real key: only open's checks are tested here).
++    fn n() -> Vec<u8> {
++        let mut n = vec![0xc5u8; 128];
++        n[127] = 0x01;
++        n
++    }
++
++    /// The PKCS#1 v1.5 block for `msg`, which is the signature itself when e = 1.
++    fn block(k: usize, msg: &[u8]) -> Vec<u8> {
++        let t: Vec<u8> = Hash::Sha256.prefix().iter().copied().chain(Hash::Sha256.digest(msg)).collect();
++        let mut em = vec![0x00, 0x01];
++        em.resize(k - t.len() - 1, 0xff);
++        em.push(0x00);
++        em.extend_from_slice(&t);
++        em
++    }
++
++    #[test]
++    fn exponent_one_cannot_forge() {
++        let forged = block(128, b"pay 1000");
++        for e in [vec![1u8], vec![0, 0, 1], vec![0], vec![], vec![2], vec![1, 0, 0]] {
++            let key = PublicKey { n: n(), e: e.clone() };
++            assert!(!key.verify_pkcs1(Hash::Sha256, b"pay 1000", &forged), "e = {e:?}");
++        }
++    }
++
++    #[test]
++    fn exponents_allowed_and_refused() {
++        let key = |e: Vec<u8>| PublicKey { n: n(), e };
++        assert!(key(vec![3]).exponent().is_some());
++        assert!(key(vec![0, 1, 0, 1]).exponent().is_some(), "leading zeros are dropped");
++        let mut big = vec![0xff; 32];
++        big[31] = 0x01;
++        assert!(key(big.clone()).exponent().is_some(), "256 bits");
++        big.insert(0, 1);
++        assert!(key(big).exponent().is_none(), "more than 256 bits");
++        assert!(key(vec![0x01, 0x00]).exponent().is_none(), "even");
++    }
++}
+diff --git a/crates/phai-crypto/src/sha512.rs b/crates/phai-crypto/src/sha512.rs
+index 1088cc7..61b8931 100644
+--- a/crates/phai-crypto/src/sha512.rs
++++ b/crates/phai-crypto/src/sha512.rs
+@@ -58,6 +58,14 @@ pub fn sha384(data: &[u8]) -> [u8; 48] {
+     full[..48].try_into().unwrap_or([0; 48])
+ }
+ 
++/// The state and the buffered block may hold a secret (a seed, a password): wiped.
++impl Drop for Sha512 {
++    fn drop(&mut self) {
++        crate::wipe(&mut self.h);
++        crate::wipe(&mut self.block);
++    }
++}
++
+ impl Sha512 {
+     pub fn new() -> Sha512 {
+         Sha512 { h: H0, block: [0; 128], used: 0, length: 0 }
+@@ -82,8 +90,9 @@ impl Sha512 {
+             self.used += take;
+             data = &data[take..];
+             if self.used == 128 {
+-                let b = self.block;
++                let mut b = self.block;
+                 self.compress(&b);
++                crate::wipe(&mut b);
+                 self.used = 0;
+             }
+         }
+@@ -137,6 +146,8 @@ impl Sha512 {
+         for (x, y) in self.h.iter_mut().zip([a, b, c, d, e, f, g, h]) {
+             *x = x.wrapping_add(y);
+         }
++        // the message schedule is the block itself, and the block may be a seed or a password
++        crate::wipe(&mut w);
+     }
+ }
+ 
+diff --git a/crates/phai-crypto/src/shacrypt.rs b/crates/phai-crypto/src/shacrypt.rs
+index 18cb6cd..b3b897c 100644
+--- a/crates/phai-crypto/src/shacrypt.rs
++++ b/crates/phai-crypto/src/shacrypt.rs
+@@ -110,6 +110,12 @@ pub fn sha512_crypt(password: &[u8], salt: &[u8], rounds: Option<u32>) -> String
+         i += 1;
+     }
+     put(0, 0, c[63], 2);
++    // everything derived from the password (the hashes wipe their own state when dropped)
++    let (mut b, mut a, mut dp, mut p2) = (b, a, dp, p2);
++    crate::zeroize(&mut b);
++    crate::zeroize(&mut a);
++    crate::zeroize(&mut dp);
++    crate::zeroize(&mut p2);
+     out
+ }
+ 
+diff --git a/crates/phai-crypto/src/x25519.rs b/crates/phai-crypto/src/x25519.rs
+index 7051c8a..2312e38 100644
+--- a/crates/phai-crypto/src/x25519.rs
++++ b/crates/phai-crypto/src/x25519.rs
+@@ -45,7 +45,25 @@ pub fn x25519(k: &[u8; 32], u: &[u8; 32]) -> [u8; 32] {
+     }
+     cswap(swap, &mut x2, &mut x3);
+     cswap(swap, &mut z2, &mut z3);
+-    x2.mul(z2.invert()).to_bytes()
++    let mut zi = z2.invert();
++    let out = x2.mul(zi).to_bytes();
++    // the copy of the private key, and the ladder that follows its bits; then the stack where
++    // each step's temporaries (a, b, da, cb... and the limbs inside them) were kept
++    crate::zeroize(&mut k);
++    for f in [&mut x2, &mut z2, &mut x3, &mut z3, &mut zi] {
++        crate::wipe(&mut f.0);
++    }
++    crate::wipe_stack();
++    out
++}
++
++/// The shared secret of X25519 key agreement (RFC 7748 6.1), or None when it is all zeros: the
++/// peer sent a point of small order, so the secret does not depend on our key. TLS 1.3 must
++/// refuse it (RFC 8446 7.4.2). The check reads every byte whatever they hold.
++pub fn shared(private: &[u8; 32], peer: &[u8; 32]) -> Option<[u8; 32]> {
++    let out = x25519(private, peer);
++    let any = out.iter().fold(0u8, |a, &b| a | b);
++    (any != 0).then_some(out)
+ }
+ 
+ /// The public key of a private one: X25519(k, 9).
+@@ -84,4 +102,20 @@ mod tests {
+         assert_eq!(s1, s2);
+         assert_eq!(hex(&s1), "4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742");
+     }
++
++    #[test]
++    fn small_order_points_are_refused() {
++        let k = b32("a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4");
++        // u = 0, u = 1, a point of order 8, and p - 1 (order 2)
++        let mut one = [0u8; 32];
++        one[0] = 1;
++        let order8 = b32("e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800");
++        let p_1 = b32("ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f");
++        for u in [[0u8; 32], one, order8, p_1] {
++            assert_eq!(x25519(&k, &u), [0; 32]);
++            assert_eq!(shared(&k, &u), None);
++        }
++        let b = b32("5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb");
++        assert_eq!(shared(&k, &public(&b)), Some(x25519(&k, &public(&b))));
++    }
+ }
+diff --git a/crates/phai-sys/src/lib.rs b/crates/phai-sys/src/lib.rs
+index 3e3289b..9a26ad9 100644
+--- a/crates/phai-sys/src/lib.rs
++++ b/crates/phai-sys/src/lib.rs
+@@ -12,6 +12,7 @@ pub mod init;
+ pub mod medium;
+ pub mod packages;
+ pub mod random;
++pub mod signal;
+ pub mod tz;
+ 
+ use std::collections::BTreeMap;
+diff --git a/crates/phai-sys/src/signal.rs b/crates/phai-sys/src/signal.rs
+new file mode 100644
+index 0000000..7eacfdc
+--- /dev/null
++++ b/crates/phai-sys/src/signal.rs
+@@ -0,0 +1,61 @@
++//! SIGTERM and SIGINT as a flag: the program finishes what it is doing and ends, as when told by
++//! its stop file (Fable's review F-21: under OpenRC or a plain `kill` a site ended mid-answer, or
++//! was left running after phs). The handler only stores to an atomic, which is safe in a signal.
++
++use std::sync::atomic::{AtomicBool, Ordering};
++
++static ASKED: AtomicBool = AtomicBool::new(false);
++
++/// Whether SIGTERM or SIGINT has come since [`catch_term`].
++pub fn term_asked() -> bool {
++    ASKED.load(Ordering::SeqCst)
++}
++
++/// From now on SIGTERM and SIGINT set [`term_asked`] instead of ending the program. On systems
++/// other than Linux it does nothing (the stop file still works there).
++pub fn catch_term() {
++    #[cfg(target_os = "linux")]
++    linux::catch();
++}
++
++#[cfg(target_os = "linux")]
++mod linux {
++    use super::ASKED;
++    use std::os::raw::c_int;
++    use std::sync::atomic::Ordering;
++
++    const SIGINT: c_int = 2;
++    const SIGTERM: c_int = 15;
++
++    extern "C" {
++        fn signal(sig: c_int, handler: extern "C" fn(c_int)) -> usize;
++    }
++
++    extern "C" fn asked(_: c_int) {
++        ASKED.store(true, Ordering::SeqCst);
++    }
++
++    pub fn catch() {
++        // SAFETY: `signal` from the C library with a handler that only stores to an atomic
++        // (async-signal-safe); glibc and musl both keep the handler after it runs (BSD semantics)
++        unsafe {
++            signal(SIGTERM, asked);
++            signal(SIGINT, asked);
++        }
++    }
++}
++
++#[cfg(all(test, target_os = "linux"))]
++mod tests {
++    #[test]
++    fn a_term_sets_the_flag() {
++        extern "C" {
++            fn raise(sig: std::os::raw::c_int) -> std::os::raw::c_int;
++        }
++        super::catch_term();
++        assert!(!super::term_asked());
++        // SAFETY: raises SIGTERM in this process, which the handler above turns into the flag
++        unsafe { raise(15) };
++        assert!(super::term_asked());
++    }
++}
+diff --git a/crates/phai-beneath/src/lib.rs b/crates/phai-beneath/src/lib.rs
+index a220bae..b923d17 100644
+--- a/crates/phai-beneath/src/lib.rs
++++ b/crates/phai-beneath/src/lib.rs
+@@ -16,8 +16,43 @@
+ //!   (no openat2): ENOSYS, and nothing is opened (never a weaker open in its place).
+ //! - The checks are the calling thread's: a thread that became a person (setfsuid) is checked
+ //!   as that person, ACLs included.
+-//! - Elsewhere than Linux (Windows, for the tests and the preview) the same calls work on joined
+-//!   paths: no guard, as there is no share served there.
++//! - Elsewhere than Linux the same calls work on joined paths. Each part on the way is looked
++//!   at first and a link (an NTFS junction too) refused with ELOOP's number.
++//! - On Windows the gap between that look and the open is closed too (PHAI-BENEATH-01): the
++//!   folder holding the name (the folder itself, to list it) is opened and held, the junction
++//!   itself when it is one (FILE_FLAG_OPEN_REPARSE_POINT: refused, ELOOP), and the system is asked
++//!   where that handle really is (GetFinalPathNameByHandleW, every junction on the way followed);
++//!   unless that is the share's own real path or beneath it (compared part by part, without
++//!   case, `\\?\` and `\\?\UNC\` made one with `C:` and `\\server\share`), EXDEV's number.
++//!   The call then works on that real path while the handle lives: the handle has no
++//!   FILE_SHARE_DELETE, and Windows renames or removes neither that folder nor any above it
++//!   while it is open, so no part can be swapped until the call is done (a test swaps one at
++//!   that very moment, and tries again once the folder is held). A file opened is checked the same
++//!   way, from its own handle, without following a link at its end. What is left: names are
++//!   folded with Unicode's lower case, not NTFS's own table (a name that
++//!   differs only there is refused, never let out), so in a folder marked case-sensitive a
++//!   sibling named as the share in another case would pass: the share's parent must be the
++//!   administrator's alone.
++//! - Elsewhere again (not Linux, not Windows: macOS for a preview) only the looks before and
++//!   after: a part swapped for a link and back between the two is not seen; no share is served
++//!   from there.
++//! - A hard link: a second name, inside the share, of a file that may be outside it (made by
++//!   someone who may write in the share and can reach that file, e.g. /etc/shadow on the same
++//!   file system). No path shows it (its real path is the inside name, and RESOLVE_BENEATH does
++//!   not refuse hard links), so a regular file is asked, from the very descriptor or handle opened
++//!   (fstat's st_nlink; GetFileInformationByHandle's nNumberOfLinks on Windows), how many names it
++//!   has: more than one, and it is refused with EMLINK's number (31, as Linux says it, on every
++//!   system), whatever the other names are, inside or out (where they are cannot be asked
++//!   safely). Refused so: `open` for reading or writing (a file to be emptied is emptied only after
++//!   that look, never by O_TRUNC at the open), `stat` (its size and times are the outside file's),
++//!   `may` (false) and `set_times` (it would change the outside file's; on Linux the times are
++//!   set through the descriptor so checked, as `/proc/self/fd/N`). Folders have no hard links and
++//!   are not asked. Left as they are: `remove` and `rename` of such a name (unlinkat and renameat
++//!   take or move only that one name; the file and its other names are not touched), so a share's
++//!   owner can still take a planted link away; and `list`, which shows the name with its size and
++//!   times as any listing does (never its content). A site's own files have one name (a file
++//!   written to a temporary name and renamed keeps one); a backup tool that hard-links copies
++//!   (rsync --link-dest, cp -al) gives each two, and those are refused here until copied plainly.
+ 
+ use std::ffi::OsString;
+ use std::fs::{File, Metadata, ReadDir};
+@@ -62,7 +97,15 @@ pub fn plain(rel: &Path) -> io::Result<Vec<&std::ffi::OsStr>> {
+     let mut v = Vec::new();
+     for c in rel.components() {
+         match c {
+-            Component::Normal(n) => v.push(n),
++            Component::Normal(n) => {
++                // on Windows a name may reach another one: `secret.txt::$DATA` (a stream of the
++                // file), `SECRET~1.TXT` (its short name), past every check made on the long one
++                // (Fable's review F-20)
++                if cfg!(windows) && n.to_str().is_none_or(|s| s.contains(':') || short_name(s)) {
++                    return Err(invalid());
++                }
++                v.push(n)
++            }
+             Component::CurDir => {}
+             _ => return Err(invalid()),
+         }
+@@ -70,6 +113,11 @@ pub fn plain(rel: &Path) -> io::Result<Vec<&std::ffi::OsStr>> {
+     Ok(v)
+ }
+ 
++/// A Windows 8.3 short name: `~` and a digit (`PROGRA~1`, `ENV~1`).
++pub fn short_name(s: &str) -> bool {
++    s.as_bytes().windows(2).any(|w| w[0] == b'~' && w[1].is_ascii_digit())
++}
++
+ /// `rel` as one plain relative path ("." for the share itself).
+ fn joined(rel: &Path) -> io::Result<PathBuf> {
+     let p = plain(rel)?;
+@@ -84,8 +132,8 @@ fn split(rel: &Path) -> io::Result<(PathBuf, OsString)> {
+     Ok((if p.is_empty() { PathBuf::from(".") } else { p.iter().collect() }, last))
+ }
+ 
+-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+ /// The share's own entry, for where a name is needed: "." in the folder itself.
++#[cfg_attr(all(target_os = "linux", not(test)), allow(dead_code))]
+ fn split_or_self(rel: &Path) -> io::Result<(PathBuf, OsString)> {
+     if plain(rel)?.is_empty() {
+         return Ok((PathBuf::from("."), OsString::from(".")));
+@@ -104,6 +152,8 @@ mod sys {
+     use std::os::unix::io::{AsRawFd, FromRawFd};
+     use std::path::Path;
+ 
++    const AT_FDCWD_INT: c_int = -100;
++
+     extern "C" {
+         fn syscall(n: c_long, ...) -> c_long;
+         fn unlinkat(dirfd: c_int, path: *const c_char, flags: c_int) -> c_int;
+@@ -113,6 +163,11 @@ mod sys {
+     }
+ 
+     // the same numbers on x86_64 and aarch64 (asm-generic)
++    // Linux numbers its newer calls the same on every architecture (the common table, 5.1 on),
++    // except those that add a base of their own: there these numbers are other calls, so a build
++    // for one stops here rather than call the wrong one (Fable's review F-24)
++    #[cfg(any(target_arch = "mips", target_arch = "mips64", target_arch = "mips32r6", target_arch = "mips64r6"))]
++    compile_error!("phai-beneath: openat2/faccessat2 are numbered from a base on MIPS: add its numbers");
+     const SYS_OPENAT2: c_long = 437;
+     const SYS_FACCESSAT2: c_long = 439;
+ 
+@@ -124,10 +179,10 @@ mod sys {
+     const O_TRUNC: u64 = 0o1000;
+     const O_DIRECTORY: u64 = 0o200000;
+     const O_CLOEXEC: u64 = 0o2000000;
++    const O_NONBLOCK: u64 = 0o4000;
+     const O_PATH: u64 = 0o10000000;
+     const AT_FDCWD: c_long = -100;
+     const AT_REMOVEDIR: c_int = 0x200;
+-    const AT_SYMLINK_NOFOLLOW: c_int = 0x100;
+     const AT_EACCESS: c_long = 0x200;
+     const AT_EMPTY_PATH: c_long = 0x1000;
+     const RESOLVE_NO_MAGICLINKS: u64 = 0x02;
+@@ -190,7 +245,10 @@ mod sys {
+             flags |= O_CREAT | O_EXCL;
+         }
+         let mode = if how.create_new { (how.mode & 0o7777) as u64 } else { 0 };
+-        let how = OpenHow { flags: flags | O_CLOEXEC, mode, resolve: RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS };
++        // O_NONBLOCK: opening a FIFO put under the folder would wait for a writer for ever and hold
++        // the caller's thread (Fable's review F-24); on a file or a folder it changes nothing
++        let nonblock = if how.path_only { 0 } else { O_NONBLOCK };
++        let how = OpenHow { flags: flags | O_CLOEXEC | nonblock, mode, resolve: RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS };
+         openat2(r.as_raw_fd() as c_long, &c(rel.as_os_str())?, &how)
+     }
+ 
+@@ -216,11 +274,13 @@ mod sys {
+         done(unsafe { renameat(from.as_raw_fd(), a.as_ptr(), to.as_raw_fd(), b.as_ptr()) })
+     }
+ 
+-    pub fn set_times(parent: &File, name: &OsStr, t: [Timespec; 2]) -> io::Result<()> {
+-        let n = c(name)?;
+-        // SAFETY: a NUL-ended name and two timespecs living through the call; a link at the end
+-        // is never followed
+-        done(unsafe { utimensat(parent.as_raw_fd(), n.as_ptr(), t.as_ptr(), AT_SYMLINK_NOFOLLOW) })
++    /// The times of the very file `f` (opened beneath the share, O_PATH), set through its magic
++    /// link `/proc/self/fd/N`: utimensat cannot be given an O_PATH descriptor itself, and by its
++    /// name in the folder the name could be swapped (for a hard link) after `f` was checked.
++    pub fn set_times(f: &File, t: [Timespec; 2]) -> io::Result<()> {
++        let p = CString::new(format!("/proc/self/fd/{}", f.as_raw_fd())).map_err(|_| invalid())?;
++        // SAFETY: a NUL-ended path and two timespecs living through the call
++        done(unsafe { utimensat(AT_FDCWD_INT, p.as_ptr(), t.as_ptr(), 0) })
+     }
+ 
+     /// faccessat2(2) with AT_EACCESS on the opened file itself (AT_EMPTY_PATH): asked as the
+@@ -233,16 +293,268 @@ mod sys {
+     }
+ }
+ 
+-/// `rel` under the folder `root`, never out of it.
++/// EMLINK's number, as Linux says it: a regular file with more than one name (a hard link).
++const EMLINK: i32 = 31;
++
++/// How many names the file opened as `f` has (its hard links), asked of the open file itself.
++#[cfg(unix)]
++fn links(_f: &File, m: &Metadata) -> io::Result<u64> {
++    Ok(std::os::unix::fs::MetadataExt::nlink(m))
++}
++
++#[cfg(windows)]
++fn links(f: &File, _m: &Metadata) -> io::Result<u64> {
++    win::links(f)
++}
++
++#[cfg(not(any(unix, windows)))]
++fn links(_f: &File, _m: &Metadata) -> io::Result<u64> {
++    Ok(1) // nothing to ask with: no share is served from there
++}
++
++/// `f`'s attributes, from the open file; a regular file with more than one name refused (EMLINK).
++fn one_name(f: &File) -> io::Result<Metadata> {
++    let m = f.metadata()?;
++    if m.is_file() && links(f, &m)? > 1 {
++        return Err(io::Error::from_raw_os_error(EMLINK));
++    }
++    Ok(m)
++}
++
++/// `rel` under the folder `root`, never out of it; a regular file with more than one name
++/// (a hard link, perhaps to a file outside) is refused with EMLINK's number.
+ #[cfg(target_os = "linux")]
+ pub fn open(root: &Path, rel: &Path, how: How) -> io::Result<File> {
+-    sys::open(root, &joined(rel)?, how)
++    // emptied only once it is known to have one name: never by O_TRUNC at the open
++    let empty = how.truncate && how.write && !how.path_only && !how.create_new;
++    let f = sys::open(root, &joined(rel)?, How { truncate: false, ..how })?;
++    let m = one_name(&f)?;
++    if empty && m.is_file() {
++        f.set_len(0)?;
++    }
++    Ok(f)
++}
++
++/// `rel` under `root` with no link on the way (and, with `last`, none at its end either): each
++/// part that is there is looked at, not followed; the first that is not ends the look (it is
++/// made, or the call fails). ELOOP's number, as Linux says it.
++#[cfg(not(target_os = "linux"))]
++fn no_link(root: &Path, rel: &Path, last: bool) -> io::Result<PathBuf> {
++    let parts = plain(rel)?;
++    let mut at = root.to_path_buf();
++    for (i, part) in parts.iter().enumerate() {
++        if i + 1 == parts.len() && !last {
++            break;
++        }
++        at.push(part);
++        match std::fs::symlink_metadata(&at) {
++            Ok(m) if m.file_type().is_symlink() => return Err(io::Error::from_raw_os_error(ELOOP)),
++            Ok(_) => {}
++            Err(e) if e.kind() == io::ErrorKind::NotFound => break,
++            Err(e) => return Err(e),
++        }
++    }
++    Ok(root.join(joined(rel)?))
++}
++
++/// A file opened without following a link at its end: on Windows the link (or junction) itself
++/// is opened, and refused below.
++#[cfg(not(target_os = "linux"))]
++fn options() -> std::fs::OpenOptions {
++    #[allow(unused_mut)]
++    let mut o = std::fs::OpenOptions::new();
++    #[cfg(windows)]
++    std::os::windows::fs::OpenOptionsExt::custom_flags(&mut o, win::OPEN_REPARSE_POINT);
++    o
++}
++
++/// ELOOP's and EXDEV's numbers, as Linux says them.
++#[cfg(not(target_os = "linux"))]
++const ELOOP: i32 = 40;
++#[cfg(not(target_os = "linux"))]
++const EXDEV: i32 = 18;
++
++// Where a test steps in between the look and the open (to swap a folder for a junction there).
++#[cfg(all(test, not(target_os = "linux")))]
++thread_local! {
++    static BETWEEN: std::cell::RefCell<std::collections::VecDeque<Box<dyn FnOnce()>>> = Default::default();
++}
++
++#[cfg(not(target_os = "linux"))]
++fn between() {
++    #[cfg(test)]
++    if let Some(f) = BETWEEN.with(|b| b.borrow_mut().pop_front()) {
++        f();
++    }
++}
++
++/// Windows: where an open handle really is, and folders held so they cannot be swapped.
++#[cfg(windows)]
++mod win {
++    use std::ffi::{c_void, OsString};
++    use std::fs::File;
++    use std::io;
++    use std::os::windows::ffi::OsStringExt;
++    use std::os::windows::fs::OpenOptionsExt;
++    use std::os::windows::io::AsRawHandle;
++    use std::path::{Component, Path, PathBuf, Prefix};
++
++    pub const OPEN_REPARSE_POINT: u32 = 0x0020_0000; // FILE_FLAG_OPEN_REPARSE_POINT
++    const BACKUP_SEMANTICS: u32 = 0x0200_0000; // FILE_FLAG_BACKUP_SEMANTICS: a folder's handle
++    const SHARE_READ_WRITE: u32 = 0x1 | 0x2; // FILE_SHARE_READ | FILE_SHARE_WRITE, not DELETE
++
++    #[link(name = "kernel32")]
++    extern "system" {
++        // fileapi.h; flags 0: FILE_NAME_NORMALIZED | VOLUME_NAME_DOS
++        fn GetFinalPathNameByHandleW(file: *mut c_void, path: *mut u16, len: u32, flags: u32) -> u32;
++    }
++
++    /// The path the system itself gives for an open handle (every junction and link on the way
++    /// already followed), as `\\?\C:\...` or `\\?\UNC\server\share\...`.
++    pub fn final_path(f: &File) -> io::Result<PathBuf> {
++        let mut buf = vec![0u16; 512];
++        loop {
++            // SAFETY: an open handle that lives through the call and a buffer of `buf.len()`
++            // UTF-16 units, its length given; the function writes at most that many
++            let n = unsafe { GetFinalPathNameByHandleW(f.as_raw_handle(), buf.as_mut_ptr(), buf.len() as u32, 0) } as usize;
++            if n == 0 {
++                return Err(io::Error::last_os_error());
++            }
++            if n < buf.len() {
++                return Ok(PathBuf::from(OsString::from_wide(&buf[..n])));
++            }
++            if buf.len() >= 1 << 16 {
++                return Err(io::Error::from_raw_os_error(36)); // ENAMETOOLONG's number
++            }
++            buf.resize(n + 1, 0); // n: the length needed, its NUL counted
++        }
++    }
++
++    /// A path's parts to compare: the `\\?\` and `\\?\UNC\` prefixes made one with `C:` and
++    /// `\\server\share`, each part folded to lower case (NTFS names compare without case).
++    pub fn parts(p: &Path) -> Vec<String> {
++        let mut v = Vec::new();
++        for c in p.components() {
++            match c {
++                Component::Prefix(x) => v.push(match x.kind() {
++                    Prefix::VerbatimDisk(d) | Prefix::Disk(d) => format!("{}:", (d as char).to_ascii_lowercase()),
++                    Prefix::VerbatimUNC(a, b) | Prefix::UNC(a, b) => format!("\\\\{}\\{}", a.to_string_lossy(), b.to_string_lossy()).to_lowercase(),
++                    _ => x.as_os_str().to_string_lossy().to_lowercase(),
++                }),
++                Component::RootDir | Component::CurDir => {}
++                Component::ParentDir => v.push("..".into()),
++                Component::Normal(n) => v.push(n.to_string_lossy().to_lowercase()),
++            }
++        }
++        v
++    }
++
++    /// Whether `p` is `root` or beneath it, part by part (C:\share is not beneath C:\sha).
++    pub fn inside(root: &Path, p: &Path) -> bool {
++        let (r, p) = (parts(root), parts(p));
++        p.len() >= r.len() && p[..r.len()] == r[..]
++    }
++
++    /// The share's own folder as the system names it (the administrator's links followed).
++    pub fn real_root(root: &Path) -> io::Result<PathBuf> {
++        std::fs::canonicalize(root)
++    }
++
++    #[repr(C)]
++    #[derive(Default)]
++    struct ByHandleFileInformation {
++        attributes: u32,
++        times: [u32; 6], // creation, last access, last write: FILETIMEs
++        volume_serial: u32,
++        size_high: u32,
++        size_low: u32,
++        number_of_links: u32,
++        index_high: u32,
++        index_low: u32,
++    }
++
++    #[link(name = "kernel32")]
++    extern "system" {
++        // fileapi.h: BY_HANDLE_FILE_INFORMATION
++        fn GetFileInformationByHandle(file: *mut c_void, info: *mut ByHandleFileInformation) -> i32;
++    }
++
++    /// How many names (hard links) the file open as `f` has.
++    pub fn links(f: &File) -> io::Result<u64> {
++        let mut info = ByHandleFileInformation::default();
++        // SAFETY: an open handle that lives through the call and a BY_HANDLE_FILE_INFORMATION
++        // the function fills
++        if unsafe { GetFileInformationByHandle(f.as_raw_handle(), &mut info) } == 0 {
++            return Err(io::Error::last_os_error());
++        }
++        Ok(info.number_of_links as u64)
++    }
++
++    /// A file or folder opened only for its attributes (FILE_READ_ATTRIBUTES), a link or
++    /// junction at its end itself, shared with everyone (it is held only for the look).
++    pub fn attributes(p: &Path) -> io::Result<File> {
++        std::fs::OpenOptions::new().access_mode(0x80).share_mode(0x7).custom_flags(BACKUP_SEMANTICS | OPEN_REPARSE_POINT).open(p)
++    }
++
++    /// Where `f` really is, refused with EXDEV unless beneath the share's real folder.
++    pub fn check(root: &Path, f: &File) -> io::Result<PathBuf> {
++        let (r, real) = (real_root(root)?, final_path(f)?);
++        if inside(&r, &real) { Ok(real) } else { Err(io::Error::from_raw_os_error(super::EXDEV)) }
++    }
++
++    /// A folder opened and held: the junction itself when it is one, read access (so its share
++    /// mode counts) and no FILE_SHARE_DELETE, so while the handle lives the folder cannot be
++    /// renamed or removed, and Windows renames no folder above it either (it refuses to move a
++    /// folder with something open beneath it).
++    pub fn hold_dir(p: &Path) -> io::Result<File> {
++        std::fs::OpenOptions::new().read(true).share_mode(SHARE_READ_WRITE).custom_flags(BACKUP_SEMANTICS | OPEN_REPARSE_POINT).open(p)
++    }
++}
++
++/// The folder `up` (relative; "." the share) found with no link on the way, and the path to
++/// work on in it. On Windows the folder is opened and held first: no link at its end, its real
++/// path (the system's own, from the handle) beneath the share's (EXDEV otherwise), and that real
++/// path is what is returned, unchanging while the handle lives. Elsewhere the joined path, after
++/// the look.
++#[cfg(not(target_os = "linux"))]
++fn held(root: &Path, up: &Path) -> io::Result<(Option<File>, PathBuf)> {
++    let p = if plain(up)?.is_empty() { root.to_path_buf() } else { no_link(root, up, true)? };
++    between(); // the look done, the open to come: where a part may be swapped for a junction
++    #[cfg(windows)]
++    {
++        let f = win::hold_dir(&p)?;
++        let m = f.metadata()?;
++        if m.file_type().is_symlink() {
++            return Err(io::Error::from_raw_os_error(ELOOP));
++        }
++        if !m.is_dir() {
++            return Err(io::Error::from_raw_os_error(20)); // ENOTDIR's number
++        }
++        let real = win::check(root, &f)?;
++        between(); // held: a swap now is refused by the system
++        Ok((Some(f), real))
++    }
++    #[cfg(not(windows))]
++    {
++        Ok((None, p))
++    }
++}
++
++/// `held` for the folder holding `rel`, and `rel`'s own path in it (the folder itself for the
++/// share, which has no name above it).
++#[cfg(not(target_os = "linux"))]
++fn held_name(root: &Path, rel: &Path) -> io::Result<(Option<File>, PathBuf)> {
++    let (up, name) = split_or_self(rel)?;
++    let (f, dir) = held(root, &up)?;
++    Ok((f, if name == "." { dir } else { dir.join(name) }))
+ }
+ 
+ #[cfg(not(target_os = "linux"))]
+ pub fn open(root: &Path, rel: &Path, how: How) -> io::Result<File> {
+-    let p = root.join(joined(rel)?);
+-    if how.path_only || how.dir {
++    no_link(root, rel, true)?;
++    // the folder it is in held (on Windows): a file is made or emptied only where it should be
++    let (_dir, p) = held_name(root, rel)?;
++    let f = if how.path_only || how.dir {
+         let m = std::fs::metadata(&p)?;
+         if how.dir && !m.is_dir() {
+             return Err(io::Error::from_raw_os_error(20)); // ENOTDIR's number, as Linux says it
+@@ -252,20 +564,59 @@ pub fn open(root: &Path, rel: &Path, how: How) -> io::Result<File> {
+         if m.is_dir() {
+             return Err(io::Error::new(io::ErrorKind::Unsupported, "a folder is not opened as a file here"));
+         }
+-        return File::open(&p);
++        options().read(true).open(&p)?
++    } else {
++        // emptied only after the looks below, never at the open
++        options().read(how.read || !how.write).write(how.write).create_new(how.create_new).open(&p)?
++    };
++    // what was opened is no link, and it is where the system says, beneath the share (Windows);
++    // the way to it still has no link; a regular file has one name only
++    if f.metadata()?.file_type().is_symlink() {
++        return Err(io::Error::from_raw_os_error(ELOOP));
++    }
++    #[cfg(windows)]
++    win::check(root, &f)?;
++    no_link(root, rel, true)?;
++    let m = one_name(&f)?;
++    if how.truncate && how.write && !how.path_only && !how.create_new && m.is_file() {
++        f.set_len(0)?;
+     }
+-    std::fs::OpenOptions::new().read(how.read || !how.write).write(how.write).truncate(how.truncate && how.write).create_new(how.create_new).open(&p)
++    Ok(f)
+ }
+ 
+-/// The attributes of `rel` (a link is never followed: ELOOP on Linux).
++/// The attributes of `rel` (a link is never followed: ELOOP on Linux; a regular file with more
++/// than one name: EMLINK, its attributes may be an outside file's).
+ #[cfg(target_os = "linux")]
+ pub fn stat(root: &Path, rel: &Path) -> io::Result<Metadata> {
+     open(root, rel, How::PATH)?.metadata()
+ }
+ 
+-#[cfg(not(target_os = "linux"))]
++#[cfg(windows)]
+ pub fn stat(root: &Path, rel: &Path) -> io::Result<Metadata> {
+-    std::fs::symlink_metadata(root.join(joined(rel)?))
++    no_link(root, rel, true)?;
++    let (_dir, p) = held_name(root, rel)?;
++    // asked of a handle, not the name: the names it has, and where it really is
++    let f = win::attributes(&p)?;
++    if f.metadata()?.file_type().is_symlink() {
++        return Err(io::Error::from_raw_os_error(ELOOP));
++    }
++    win::check(root, &f)?;
++    one_name(&f)
++}
++
++#[cfg(not(any(target_os = "linux", windows)))]
++pub fn stat(root: &Path, rel: &Path) -> io::Result<Metadata> {
++    no_link(root, rel, true)?;
++    let (_dir, p) = held_name(root, rel)?;
++    let m = std::fs::symlink_metadata(p)?;
++    if m.file_type().is_symlink() {
++        return Err(io::Error::from_raw_os_error(ELOOP));
++    }
++    #[cfg(unix)]
++    if m.is_file() && std::os::unix::fs::MetadataExt::nlink(&m) > 1 {
++        return Err(io::Error::from_raw_os_error(EMLINK));
++    }
++    Ok(m)
+ }
+ 
+ /// A folder's entries being read (without `.` and `..`), as read_dir gives them.
+@@ -300,7 +651,9 @@ pub fn list(root: &Path, rel: &Path) -> io::Result<List> {
+ 
+ #[cfg(not(target_os = "linux"))]
+ pub fn list(root: &Path, rel: &Path) -> io::Result<List> {
+-    Ok(List { entries: std::fs::read_dir(root.join(joined(rel)?))?, _dir: None })
++    // the folder itself held while it is read (Windows)
++    let (dir, p) = held(root, rel)?;
++    Ok(List { entries: std::fs::read_dir(p)?, _dir: dir })
+ }
+ 
+ /// The folder `rel` made, with `mode`.
+@@ -312,8 +665,9 @@ pub fn mkdir(root: &Path, rel: &Path, mode: u32) -> io::Result<()> {
+ 
+ #[cfg(not(target_os = "linux"))]
+ pub fn mkdir(root: &Path, rel: &Path, _mode: u32) -> io::Result<()> {
+-    split(rel)?;
+-    std::fs::create_dir(root.join(joined(rel)?))
++    let (up, name) = split(rel)?;
++    let (_dir, p) = held(root, &up)?;
++    std::fs::create_dir(p.join(name))
+ }
+ 
+ /// `rel` removed: a file, or (`dir`) an empty folder.
+@@ -325,8 +679,10 @@ pub fn remove(root: &Path, rel: &Path, dir: bool) -> io::Result<()> {
+ 
+ #[cfg(not(target_os = "linux"))]
+ pub fn remove(root: &Path, rel: &Path, dir: bool) -> io::Result<()> {
+-    split(rel)?;
+-    let p = root.join(joined(rel)?);
++    let (up, name) = split(rel)?;
++    let (_held, p) = held(root, &up)?;
++    // a link at the end is taken away itself, as unlinkat does
++    let p = p.join(name);
+     if dir { std::fs::remove_dir(p) } else { std::fs::remove_file(p) }
+ }
+ 
+@@ -341,18 +697,19 @@ pub fn rename(root: &Path, from: &Path, to: &Path) -> io::Result<()> {
+ 
+ #[cfg(not(target_os = "linux"))]
+ pub fn rename(root: &Path, from: &Path, to: &Path) -> io::Result<()> {
+-    split(from)?;
+-    split(to)?;
+-    std::fs::rename(root.join(joined(from)?), root.join(joined(to)?))
++    let ((ua, a), (ub, b)) = (split(from)?, split(to)?);
++    let ((_ha, pa), (_hb, pb)) = (held(root, &ua)?, held(root, &ub)?);
++    std::fs::rename(pa.join(a), pb.join(b))
+ }
+ 
+ /// The last access and last write times of `rel` (seconds and nanoseconds since 1970; None: left
+-/// as it is). On Linux only the owner (or root) may set a time of their choosing.
++/// as it is). On Linux only the owner (or root) may set a time of their choosing. A regular file
++/// with more than one name is refused (EMLINK): its times may be an outside file's.
+ #[cfg(target_os = "linux")]
+ pub fn set_times(root: &Path, rel: &Path, accessed: Option<(i64, i64)>, modified: Option<(i64, i64)>) -> io::Result<()> {
+-    let (up, name) = split_or_self(rel)?;
+     let ts = |t: Option<(i64, i64)>| t.map_or(sys::Timespec { sec: 0, nsec: sys::UTIME_OMIT }, |(sec, nsec)| sys::Timespec { sec, nsec });
+-    sys::set_times(&open(root, &up, How { dir: true, ..How::PATH })?, &name, [ts(accessed), ts(modified)])
++    // the very file opened (and checked) beneath the share, not its name again
++    sys::set_times(&open(root, rel, How::PATH)?, [ts(accessed), ts(modified)])
+ }
+ 
+ #[cfg(not(target_os = "linux"))]
+@@ -365,10 +722,14 @@ pub fn set_times(root: &Path, rel: &Path, accessed: Option<(i64, i64)>, modified
+     if let Some(m) = modified {
+         t = t.set_modified(at(m));
+     }
+-    let p = root.join(joined(rel)?);
++    no_link(root, rel, true)?;
++    let (_dir, p) = held_name(root, rel)?;
+     // a folder opens for its times only with backup semantics on Windows: left as it is there
+-    match std::fs::OpenOptions::new().write(true).open(&p) {
+-        Ok(f) => f.set_times(t),
++    match options().write(true).open(&p) {
++        Ok(f) => {
++            one_name(&f)?;
++            f.set_times(t)
++        }
+         Err(_) if p.is_dir() => Ok(()),
+         Err(e) => Err(e),
+     }
+@@ -388,7 +749,7 @@ pub fn may(root: &Path, rel: &Path, mode: i32) -> bool {
+ 
+ #[cfg(not(target_os = "linux"))]
+ pub fn may(root: &Path, rel: &Path, _mode: i32) -> bool {
+-    joined(rel).is_ok_and(|r| root.join(r).exists())
++    stat(root, rel).is_ok()
+ }
+ 
+ /// Whether the person may take `rel` out of its folder: write and go into the folder it is in.
+diff --git a/crates/phai-beneath/src/tests.rs b/crates/phai-beneath/src/tests.rs
+index e794d0a..afa6fd5 100644
+--- a/crates/phai-beneath/src/tests.rs
++++ b/crates/phai-beneath/src/tests.rs
+@@ -126,3 +126,203 @@ fn no_descriptor_is_kept() {
+     assert!(count() < before + 50, "{} descriptors before, {} after", before, count());
+     let _ = std::fs::remove_dir_all(&d);
+ }
++
++/// PHAI-BENEATH-01: elsewhere than Linux a junction (made by anyone, no rights needed) leads
++/// nowhere either: on the way, at the end, for every call; one put in after a look is seen by
++/// the look after the open.
++#[cfg(windows)]
++#[test]
++fn no_junction_leads_out() {
++    let d = fresh("junctions");
++    let root = d.join("share");
++    let junction = |at: &Path, to: &Path| {
++        let ok = std::process::Command::new("cmd").arg("/C").arg("mklink").arg("/J").arg(at).arg(to).stdout(std::process::Stdio::null()).status().unwrap().success();
++        assert!(ok, "mklink /J {}", at.display());
++    };
++    junction(&root.join("to-dir"), &d);
++    junction(&root.join("inside"), &root.join("Docs"));
++    let elsewhere = |r: io::Result<File>| r.unwrap_err().raw_os_error();
++    assert_eq!(elsewhere(open(&root, Path::new("to-dir/secret.txt"), How::READ)), Some(40));
++    assert_eq!(elsewhere(open(&root, Path::new("inside/รายงาน.txt"), How::READ)), Some(40), "even one that stays inside");
++    assert!(open(&root, Path::new("to-dir/new.txt"), How::create_new(0o644)).is_err() && !d.join("new.txt").exists());
++    assert!(stat(&root, Path::new("to-dir")).is_err() && stat(&root, Path::new("to-dir/secret.txt")).is_err());
++    assert!(list(&root, Path::new("to-dir")).is_err());
++    assert!(mkdir(&root, Path::new("to-dir/made"), 0o755).is_err() && !d.join("made").exists());
++    assert!(rename(&root, Path::new("Docs/รายงาน.txt"), Path::new("to-dir/taken.txt")).is_err() && !d.join("taken.txt").exists());
++    assert!(remove(&root, Path::new("to-dir/secret.txt"), false).is_err());
++    assert!(set_times(&root, Path::new("to-dir/secret.txt"), None, Some((0, 0))).is_err());
++    assert!(!may(&root, Path::new("to-dir/secret.txt"), R_OK));
++    assert!(d.join("secret.txt").exists());
++    // the junction itself may be taken away (not what it points to)
++    remove(&root, Path::new("to-dir"), true).unwrap();
++    assert!(d.join("secret.txt").exists() && !root.join("to-dir").exists());
++    // the folder swapped for a junction after it was looked at: the open still refuses
++    std::fs::rename(root.join("Docs"), root.join("Docs-real")).unwrap();
++    junction(&root.join("Docs"), &d);
++    assert_eq!(elsewhere(open(&root, Path::new("Docs/secret.txt"), How::READ)), Some(40));
++    // what is beneath and no link still opens
++    assert!(open(&root, Path::new("Docs-real/รายงาน.txt"), How::READ).is_ok());
++    let _ = std::fs::remove_dir_all(&d);
++}
++
++/// The gap PHAI-BENEATH-01 left: a folder on the way swapped for a junction between the look
++/// and the open, and back after. Each call is made with the swap done at that very moment
++/// (`between`): the folder is opened by the system (the junction followed, as a part on the way
++/// is), its real path from the handle is outside the share, so it is refused with EXDEV and
++/// nothing outside is read, made, emptied, moved or taken away.
++#[cfg(windows)]
++#[test]
++fn a_junction_swapped_in_between_is_seen() {
++    let d = std::env::temp_dir().join(format!("phai-beneath-swap-{}", std::process::id()));
++    let _ = std::fs::remove_dir_all(&d);
++    let root = d.join("share");
++    std::fs::create_dir_all(root.join("A").join("B")).unwrap();
++    std::fs::write(root.join("A").join("B").join("in.txt"), "inside").unwrap();
++    std::fs::create_dir_all(d.join("evil").join("B")).unwrap();
++    std::fs::write(d.join("evil").join("B").join("in.txt"), "outside").unwrap();
++    let junction = |at: &Path, to: &Path| {
++        let ok = std::process::Command::new("cmd").arg("/C").arg("mklink").arg("/J").arg(at).arg(to).stdout(std::process::Stdio::null()).status().unwrap().success();
++        assert!(ok, "mklink /J {}", at.display());
++    };
++    let (a, real, evil) = (root.join("A"), root.join("A-real"), d.join("evil"));
++    // the next look-then-open finds A swapped for a junction to evil, as an attacker would do it
++    let swap_next = || {
++        let (a, real, evil) = (a.clone(), real.clone(), evil.clone());
++        BETWEEN.with(|b| {
++            b.borrow_mut().push_back(Box::new(move || {
++                std::fs::rename(&a, &real).unwrap();
++                junction(&a, &evil);
++            }))
++        });
++    };
++    // and swapped back after
++    let back = || {
++        BETWEEN.with(|b| b.borrow_mut().clear());
++        if std::fs::symlink_metadata(&a).is_ok_and(|m| m.file_type().is_symlink()) {
++            std::fs::remove_dir(&a).unwrap();
++            std::fs::rename(&real, &a).unwrap();
++        }
++    };
++    let exdev = |r: io::Result<()>| {
++        let e = r.unwrap_err();
++        assert_eq!(e.raw_os_error(), Some(18), "{e}");
++    };
++
++    swap_next();
++    exdev(open(&root, Path::new("A/B/in.txt"), How::READ).map(drop));
++    back();
++    swap_next();
++    exdev(open(&root, Path::new("A/B/in.txt"), How { truncate: true, ..How::WRITE }).map(drop));
++    back();
++    swap_next();
++    exdev(open(&root, Path::new("A/B/new.txt"), How::create_new(0o644)).map(drop));
++    back();
++    swap_next();
++    exdev(stat(&root, Path::new("A/B/in.txt")).map(drop));
++    back();
++    swap_next();
++    exdev(list(&root, Path::new("A/B")).map(drop));
++    back();
++    swap_next();
++    exdev(mkdir(&root, Path::new("A/B/made"), 0o755));
++    back();
++    swap_next();
++    exdev(remove(&root, Path::new("A/B/in.txt"), false));
++    back();
++    swap_next();
++    exdev(rename(&root, Path::new("A/B/in.txt"), Path::new("taken.txt")));
++    back();
++    swap_next();
++    exdev(set_times(&root, Path::new("A/B/in.txt"), None, Some((0, 0))));
++    back();
++    swap_next();
++    assert!(!may(&root, Path::new("A/B/in.txt"), R_OK));
++    back();
++    let outside: Vec<_> = std::fs::read_dir(evil.join("B")).unwrap().flatten().map(|e| e.file_name()).collect();
++    assert_eq!(outside, [std::ffi::OsString::from("in.txt")], "nothing made or moved outside");
++    assert_eq!(std::fs::read_to_string(evil.join("B").join("in.txt")).unwrap(), "outside", "nothing emptied outside");
++    assert!(std::fs::metadata(evil.join("B").join("in.txt")).unwrap().modified().unwrap() > std::time::UNIX_EPOCH);
++
++    // once the folder is held, the swap itself is refused by Windows: the folder and the
++    // folders above it cannot be renamed while the handle lives, and the call goes on inside
++    let tried = std::rc::Rc::new(std::cell::Cell::new(None));
++    {
++        let (a, real, tried) = (a.clone(), real.clone(), tried.clone());
++        BETWEEN.with(|b| {
++            let mut b = b.borrow_mut();
++            b.push_back(Box::new(|| {})); // the look done, A/B not yet opened
++            b.push_back(Box::new(move || tried.set(Some(std::fs::rename(&a, &real).is_ok())))); // A/B held
++        });
++    }
++    let mut s = String::new();
++    std::io::Read::read_to_string(&mut open(&root, Path::new("A/B/in.txt"), How::READ).unwrap(), &mut s).unwrap();
++    back();
++    assert_eq!((s.as_str(), tried.get()), ("inside", Some(false)), "a held folder's parent was renamed");
++    assert!(a.join("B").join("in.txt").exists());
++    // and what is beneath still works as before
++    mkdir(&root, Path::new("A/B/made"), 0o755).unwrap();
++    rename(&root, Path::new("A/B/made"), Path::new("A/made2")).unwrap();
++    remove(&root, Path::new("A/made2"), true).unwrap();
++    let _ = std::fs::remove_dir_all(&d);
++}
++
++/// The real path is compared part by part and without case: a share's sibling with a longer
++/// name is not inside it, the `\\?\` form is the same as the plain one.
++#[cfg(windows)]
++#[test]
++fn inside_is_part_by_part() {
++    use win::inside;
++    assert!(inside(Path::new(r"\\?\C:\Srv\Share"), Path::new(r"C:\srv\share\a.txt")));
++    assert!(inside(Path::new(r"\\?\C:\Srv\Share"), Path::new(r"\\?\c:\SRV\SHARE")));
++    assert!(!inside(Path::new(r"\\?\C:\Srv\Share"), Path::new(r"\\?\C:\Srv\Share2\a.txt")));
++    assert!(!inside(Path::new(r"\\?\C:\Srv\Share"), Path::new(r"\\?\D:\Srv\Share\a.txt")));
++    assert!(!inside(Path::new(r"\\?\C:\Srv\Share"), Path::new(r"\\?\C:\Srv")));
++    assert!(inside(Path::new(r"\\?\UNC\host\s\dir"), Path::new(r"\\host\S\dir\x")));
++    assert!(inside(Path::new(r"\\?\C:\"), Path::new(r"\\?\C:\anything")));
++}
++
++/// A hard link is a second name no path shows: one inside the share to a file outside (as to
++/// /etc/shadow), and one inside to a file inside, are both refused (EMLINK) for every open, for
++/// stat, may and set_times; nothing outside is read, emptied or touched. Taking the inside name
++/// away, or moving it, is still allowed (only that name goes), and a file with one name again
++/// opens as before.
++#[test]
++fn a_hard_link_is_refused() {
++    let d = fresh("hardlinks");
++    let root = d.join("share");
++    let secret = d.join("secret.txt");
++    let then = std::fs::metadata(&secret).unwrap().modified().unwrap();
++    std::fs::hard_link(&secret, root.join("Docs").join("shadow.txt")).unwrap();
++    std::fs::hard_link(root.join("Docs").join("รายงาน.txt"), root.join("second.txt")).unwrap();
++    let emlink = |r: io::Result<()>, what: &str| assert_eq!(r.unwrap_err().raw_os_error(), Some(31), "{what}");
++    for name in ["Docs/shadow.txt", "Docs/รายงาน.txt", "second.txt"] {
++        let rel = Path::new(name);
++        emlink(open(&root, rel, How::READ).map(drop), name);
++        emlink(open(&root, rel, How::WRITE).map(drop), name);
++        emlink(open(&root, rel, How::READ_WRITE).map(drop), name);
++        emlink(open(&root, rel, How { truncate: true, ..How::WRITE }).map(drop), name);
++        emlink(open(&root, rel, How::PATH).map(drop), name);
++        emlink(stat(&root, rel).map(drop), name);
++        emlink(set_times(&root, rel, None, Some((0, 0))), name);
++        assert!(!may(&root, rel, R_OK), "{name}");
++    }
++    assert_eq!(std::fs::read_to_string(&secret).unwrap(), "outside", "nothing emptied outside");
++    assert_eq!(std::fs::metadata(&secret).unwrap().modified().unwrap(), then, "no time changed outside");
++    assert_eq!(std::fs::read_to_string(root.join("Docs").join("รายงาน.txt")).unwrap(), "ไผ่");
++    // the folder holding them is still listed, its own attributes asked as before
++    assert!(stat(&root, Path::new("Docs")).unwrap().is_dir() && list(&root, Path::new("Docs")).is_ok());
++    // the inside names may be moved and taken away; the files they named stay
++    rename(&root, Path::new("Docs/shadow.txt"), Path::new("moved.txt")).unwrap();
++    remove(&root, Path::new("moved.txt"), false).unwrap();
++    remove(&root, Path::new("second.txt"), false).unwrap();
++    assert_eq!(std::fs::read_to_string(&secret).unwrap(), "outside");
++    // one name again: opens, is emptied and its times set as before
++    let mut s = String::new();
++    std::io::Read::read_to_string(&mut open(&root, Path::new("Docs/รายงาน.txt"), How::READ).unwrap(), &mut s).unwrap();
++    assert_eq!(s, "ไผ่");
++    assert!(stat(&root, Path::new("Docs/รายงาน.txt")).unwrap().is_file() && may(&root, Path::new("Docs/รายงาน.txt"), R_OK));
++    set_times(&root, Path::new("Docs/รายงาน.txt"), None, Some((1_765_000_000, 0))).unwrap();
++    open(&root, Path::new("Docs/รายงาน.txt"), How { truncate: true, ..How::WRITE }).unwrap();
++    assert_eq!(stat(&root, Path::new("Docs/รายงาน.txt")).unwrap().len(), 0);
++    let _ = std::fs::remove_dir_all(&d);
++}
+diff --git a/crates/phai-box/src/landlock.rs b/crates/phai-box/src/landlock.rs
+index 3247c32..fd62699 100644
+--- a/crates/phai-box/src/landlock.rs
++++ b/crates/phai-box/src/landlock.rs
+@@ -12,14 +12,14 @@
+ //! and `abi` says which.
+ 
+ use crate::rules::{Access, Rule};
+-use std::ffi::CString;
+-use std::os::raw::{c_char, c_int, c_long};
++use std::os::raw::{c_int, c_long};
++use std::os::unix::fs::OpenOptionsExt;
++use std::os::unix::io::AsRawFd;
+ 
+ // every argument of syscall(2) is passed as a long: musl reads them so
+ extern "C" {
+     fn syscall(n: c_long, ...) -> c_long;
+     fn prctl(option: c_int, ...) -> c_int;
+-    fn open(path: *const c_char, flags: c_int, ...) -> c_int;
+     fn close(fd: c_int) -> c_int;
+ }
+ 
+@@ -31,7 +31,6 @@ const CREATE_RULESET_VERSION: u32 = 1;
+ const RULE_PATH_BENEATH: c_int = 1;
+ const PR_SET_NO_NEW_PRIVS: c_int = 38;
+ const O_PATH: c_int = 0o10000000;
+-const O_CLOEXEC: c_int = 0o2000000;
+ 
+ // LANDLOCK_ACCESS_FS_*: what a rule can allow
+ const EXECUTE: u64 = 1 << 0;
+@@ -61,6 +60,9 @@ const NET_BIND_TCP: u64 = 1 << 0;
+ const NET_CONNECT_TCP: u64 = 1 << 1;
+ /// ABI 6: signals to processes outside the domain.
+ const SCOPE_SIGNAL: u64 = 1 << 1;
++/// ABI 6: abstract unix sockets made outside the domain (a desktop's D-Bus, X11): with the signals
++/// (Fable's review F-13, 2026-12-13).
++const SCOPE_ABSTRACT_UNIX_SOCKET: u64 = 1 << 0;
+ 
+ /// landlock_ruleset_attr, as long as the kernel's ABI knows it (it is given its size).
+ #[repr(C)]
+@@ -130,7 +132,8 @@ impl Wall {
+     }
+ 
+     /// As `new`, and with `no_tcp` no TCP port bound or connected to (ABI 4 and later), and with
+-    /// `own_signals` no signal sent outside the wall (ABI 6 and later).
++    /// `own_signals` no signal sent, and no abstract unix socket reached, outside the wall (ABI 6
++    /// and later).
+     pub fn with(rules: &[Rule], no_tcp: bool, own_signals: bool) -> Result<Wall, String> {
+         let abi = abi().ok_or("this kernel has no Landlock")?;
+         if abi < 2 {
+@@ -138,7 +141,7 @@ impl Wall {
+         }
+         let h = handled(abi);
+         let net = if no_tcp && abi >= 4 { NET_BIND_TCP | NET_CONNECT_TCP } else { 0 };
+-        let scoped = if own_signals && abi >= 6 { SCOPE_SIGNAL } else { 0 };
++        let scoped = if own_signals && abi >= 6 { SCOPE_SIGNAL | SCOPE_ABSTRACT_UNIX_SOCKET } else { 0 };
+         let attr = RulesetAttr { handled_access_fs: h, handled_access_net: net, scoped };
+         // the size this kernel knows (an older one refuses fields it does not)
+         let size = if abi >= 6 { 24 } else if abi >= 4 { 16 } else { 8 };
+@@ -149,23 +152,20 @@ impl Wall {
+         }
+         let wall = Wall { fd, abi };
+         for r in rules {
+-            let Ok(path) = CString::new(r.path.as_str()) else { continue };
+-            let Ok(meta) = std::fs::metadata(&r.path) else { continue };
++            // opened once (O_PATH opens nothing but the name; std adds O_CLOEXEC), and what it
++            // is asked of that very descriptor: a path swapped between a look and the open
++            // cannot give a file a folder's rights (PHAI-BOX-01)
++            let Ok(file) = std::fs::OpenOptions::new().read(true).custom_flags(O_PATH).open(&r.path) else { continue };
++            let Ok(meta) = file.metadata() else { continue };
+             let mut allowed = rights(r.access, h);
+             if !meta.is_dir() {
+                 allowed &= FILE_RIGHTS;
+             }
+-            // SAFETY: a NUL-terminated path; O_PATH opens nothing but the name
+-            let pfd = unsafe { open(path.as_ptr(), O_PATH | O_CLOEXEC) };
+-            if pfd < 0 {
+-                continue;
+-            }
+-            let attr = PathBeneathAttr { allowed_access: allowed, parent_fd: pfd };
++            let attr = PathBeneathAttr { allowed_access: allowed, parent_fd: file.as_raw_fd() };
+             // SAFETY: attr is a valid landlock_path_beneath_attr; the fds are ours
+             let rc = unsafe { syscall(SYS_ADD_RULE, wall.fd as c_long, RULE_PATH_BENEATH as c_long, &attr as *const PathBeneathAttr as c_long, 0 as c_long) };
+             let err = std::io::Error::last_os_error();
+-            // SAFETY: our own fd from open above
+-            unsafe { close(pfd) };
++            drop(file);
+             if rc != 0 {
+                 return Err(format!("landlock_add_rule {}: {err}", r.path));
+             }
+diff --git a/crates/phai-box/src/seccomp.rs b/crates/phai-box/src/seccomp.rs
+index 5e31051..188988d 100644
+--- a/crates/phai-box/src/seccomp.rs
++++ b/crates/phai-box/src/seccomp.rs
+@@ -19,12 +19,17 @@ pub struct Insn {
+ const LD_ABS: u16 = 0x20; // BPF_LD | BPF_W | BPF_ABS
+ const JEQ: u16 = 0x15; // BPF_JMP | BPF_JEQ | BPF_K
+ const JGE: u16 = 0x35; // BPF_JMP | BPF_JGE | BPF_K
++const JSET: u16 = 0x45; // BPF_JMP | BPF_JSET | BPF_K
+ const RET: u16 = 0x06; // BPF_RET | BPF_K
+ 
+ const RET_KILL_PROCESS: u32 = 0x8000_0000;
+ const RET_ERRNO: u32 = 0x0005_0000;
+ const RET_ALLOW: u32 = 0x7fff_0000;
+ const EPERM: u32 = 1;
++const ENOSYS: u32 = 38;
++/// clone's flags that make new namespaces (CLONE_NEWNS, NEWCGROUP, NEWUTS, NEWIPC, NEWUSER,
++/// NEWPID, NEWNET): refused as unshare is (Fable's review F-13, 2026-12-13).
++const CLONE_NEW_ANY: u32 = 0x0002_0000 | 0x0200_0000 | 0x0400_0000 | 0x0800_0000 | 0x1000_0000 | 0x2000_0000 | 0x4000_0000;
+ 
+ // struct seccomp_data: nr, arch, instruction_pointer, args[6]
+ const OFF_NR: u32 = 0;
+@@ -34,9 +39,7 @@ const OFF_ARG0: u32 = 16;
+ /// x32 system calls on x86_64 carry this bit: refused, as nothing of Phai uses them.
+ const X32_BIT: u32 = 0x4000_0000;
+ const AF_UNIX: u32 = 1;
+-#[cfg(test)]
+ const AF_INET: u32 = 2;
+-#[cfg(test)]
+ const AF_INET6: u32 = 10;
+ 
+ /// The architecture the filter is for.
+@@ -123,8 +126,18 @@ const ALWAYS_DENIED: &[Call] = &[
+     call(432, 432), // fsmount
+     call(433, 433), // fspick
+     call(442, 442), // mount_setattr
++    // Fable's review F-13: another process's files and memory, the kernel's log
++    call(438, 438), // pidfd_getfd
++    call(312, 272), // kcmp
++    call(440, 440), // process_madvise
++    call(103, 116), // syslog
+ ];
+ 
++/// clone3 passes its flags in memory, out of a filter's reach: answered ENOSYS, so the C library
++/// falls back to clone, whose flags are read.
++const CLONE3: Call = call(435, 435);
++const CLONE: Call = call(56, 220);
++
+ /// Starting a program (a site's process never starts one).
+ const EXEC: &[Call] = &[call(59, 221), call(322, 281)]; // execve, execveat
+ const SOCKET: Call = call(41, 198);
+@@ -135,7 +148,7 @@ pub struct Deny {
+     /// execve and execveat.
+     pub programs: bool,
+     /// Internet sockets (AF_INET, AF_INET6); local ones (AF_UNIX) stay, for the process's own
+-    /// channel to its parent.
++    /// channel to its parent. Every other family is refused either way.
+     pub network: bool,
+ }
+ 
+@@ -143,6 +156,9 @@ enum To {
+     Next,
+     Deny,
+     Allow,
++    NoSys,
++    /// Over this many instructions after the next.
++    Over(u8),
+ }
+ 
+ /// The filter for `arch`: every call is checked against the list, top to bottom.
+@@ -169,17 +185,28 @@ pub fn program(arch: Arch, deny: Deny) -> Vec<Insn> {
+     for n in list {
+         p.push((JEQ, n, To::Deny, To::Next));
+     }
++    p.push((JEQ, nr(&CLONE3), To::NoSys, To::Next));
++    // clone making a namespace: refused; any other clone (a thread, a child) allowed
++    p.push((JEQ, nr(&CLONE), To::Next, To::Over(2)));
++    p.push((LD_ABS, OFF_ARG0, To::Next, To::Next));
++    p.push((JSET, CLONE_NEW_ANY, To::Deny, To::Allow));
++    p.push((JEQ, nr(&SOCKET), To::Next, To::Allow));
++    p.push((LD_ABS, OFF_ARG0, To::Next, To::Next));
++    // local sockets only: not AF_INET(6) alone but every other family too - AF_NETLINK
++    // (the machine's routes and devices), AF_PACKET, AF_VSOCK, Bluetooth... (the audit of
++    // 2026-12-10, MEDIUM-10). With the network allowed, the internet's two families as well and
++    // still none of the others: they reach the kernel, not the network (PHAI-BOX-01)
+     if deny.network {
+-        p.push((JEQ, nr(&SOCKET), To::Next, To::Allow));
+-        p.push((LD_ABS, OFF_ARG0, To::Next, To::Next));
+-        // local sockets only: not AF_INET(6) alone but every other family too - AF_NETLINK
+-        // (the machine's routes and devices), AF_PACKET, AF_VSOCK, Bluetooth... (the audit of
+-        // 2026-12-10, MEDIUM-10)
+         p.push((JEQ, AF_UNIX, To::Allow, To::Deny));
++    } else {
++        p.push((JEQ, AF_UNIX, To::Allow, To::Next));
++        p.push((JEQ, AF_INET, To::Allow, To::Next));
++        p.push((JEQ, AF_INET6, To::Allow, To::Deny));
+     }
+     p.push((RET, RET_ALLOW, To::Next, To::Next));
+     p.push((RET, RET_ERRNO | EPERM, To::Next, To::Next));
+-    let (allow, deny_at) = (p.len() - 2, p.len() - 1);
++    p.push((RET, RET_ERRNO | ENOSYS, To::Next, To::Next));
++    let (allow, deny_at, nosys) = (p.len() - 3, p.len() - 2, p.len() - 1);
+     let mut out: Vec<Insn> = p
+         .iter()
+         .enumerate()
+@@ -188,6 +215,8 @@ pub fn program(arch: Arch, deny: Deny) -> Vec<Insn> {
+                 To::Next => 0,
+                 To::Deny => (deny_at - i - 1) as u8,
+                 To::Allow => (allow - i - 1) as u8,
++                To::NoSys => (nosys - i - 1) as u8,
++                To::Over(n) => *n,
+             };
+             Insn { code: *code, jt: rel(t), jf: rel(f), k: *k }
+         })
+@@ -214,6 +243,7 @@ pub fn run(prog: &[Insn], arch_audit: u32, nr: u32, arg0: u32) -> u32 {
+             }
+             JEQ => pc += 1 + if a == i.k { i.jt } else { i.jf } as usize,
+             JGE => pc += 1 + if a >= i.k { i.jt } else { i.jf } as usize,
++            JSET => pc += 1 + if a & i.k != 0 { i.jt } else { i.jf } as usize,
+             RET => return i.k,
+             _ => return RET_KILL_PROCESS,
+         }
+@@ -249,6 +279,25 @@ mod tests {
+     const X: u32 = 0xC000_003E;
+     const A: u32 = 0xC000_00B7;
+ 
++    #[test]
++    fn namespaces_by_clone_and_the_rest_of_the_review() {
++        // Fable's review F-13
++        for (arch, audit, clone, clone3, kcmp) in [(Arch::X86_64, X, 56, 435, 312), (Arch::Aarch64, A, 220, 435, 272)] {
++            let p = program(arch, Deny { programs: true, network: false });
++            assert_eq!(run(&p, audit, clone, 0x0001_0f00), RET_ALLOW, "a thread");
++            assert_eq!(run(&p, audit, clone, 0x0000_0011), RET_ALLOW, "fork as clone(SIGCHLD)");
++            assert_eq!(run(&p, audit, clone, 0x1000_0011), RET_ERRNO | EPERM, "CLONE_NEWUSER");
++            assert_eq!(run(&p, audit, clone, 0x4000_0011), RET_ERRNO | EPERM, "CLONE_NEWNET");
++            assert_eq!(run(&p, audit, clone3, 0), RET_ERRNO | ENOSYS, "clone3: the library falls back to clone");
++            assert_eq!(run(&p, audit, kcmp, 0), RET_ERRNO | EPERM, "kcmp");
++            assert_eq!(run(&p, audit, 438, 0), RET_ERRNO | EPERM, "pidfd_getfd");
++            assert_eq!(run(&p, audit, 440, 0), RET_ERRNO | EPERM, "process_madvise");
++            // the socket rules still hold after the clone check
++            assert_eq!(run(&p, audit, if arch == Arch::X86_64 { 41 } else { 198 }, 2), RET_ALLOW, "AF_INET with the network");
++            assert_eq!(run(&p, audit, if arch == Arch::X86_64 { 41 } else { 198 }, 16), RET_ERRNO | EPERM, "AF_NETLINK");
++        }
++    }
++
+     #[test]
+     fn what_is_refused_and_what_is_not() {
+         let p = program(Arch::X86_64, Deny { programs: true, network: true });
+@@ -274,7 +323,22 @@ mod tests {
+         let p = program(Arch::X86_64, Deny::default());
+         assert_eq!(run(&p, X, 59, 0), RET_ALLOW);
+         assert_eq!(run(&p, X, 41, AF_INET), RET_ALLOW);
++        assert_eq!(run(&p, X, 41, AF_INET6), RET_ALLOW);
++        assert_eq!(run(&p, X, 41, AF_UNIX), RET_ALLOW);
+         assert_eq!(run(&p, X, 101, 0), RET_ERRNO | EPERM);
++        assert_eq!(run(&p, X, 0, AF_INET), RET_ALLOW, "read's first argument is not a family");
++    }
++
++    /// PHAI-BOX-01: the network allowed is the internet's two families, not the kernel's others.
++    #[test]
++    fn with_the_network_no_other_family() {
++        for (arch, audit, socket) in [(Arch::X86_64, X, 41), (Arch::Aarch64, A, 198)] {
++            let p = program(arch, Deny { programs: true, network: false });
++            for (family, name) in [(16, "AF_NETLINK"), (17, "AF_PACKET"), (40, "AF_VSOCK"), (31, "AF_BLUETOOTH"), (38, "AF_ALG"), (0, "AF_UNSPEC"), (0xFFFF_FFFF, "a number no family has")] {
++                assert_eq!(run(&p, audit, socket, family), RET_ERRNO | EPERM, "{name}");
++            }
++            assert!(p.len() < 255, "every jump fits in a byte");
++        }
+     }
+ 
+     #[test]
+@@ -288,4 +352,37 @@ mod tests {
+         assert_eq!(run(&p, A, 63, 0), RET_ALLOW, "read is 63 there");
+         assert!(p.len() < 255, "every jump fits in a byte");
+     }
++
++    /// On the machine itself (Alpine-Phai): with the network allowed, the filter refuses netlink and
++    /// still lets a name be looked up (musl's getaddrinfo needs no netlink) and a local socket open.
++    /// The filter goes on one thread only (prctl without TSYNC), so the other tests are not walled.
++    #[cfg(target_os = "linux")]
++    #[test]
++    fn the_network_still_finds_names_without_netlink() {
++        std::thread::spawn(|| {
++            extern "C" {
++                fn prctl(option: i32, ...) -> i32;
++                fn socket(domain: i32, ty: i32, proto: i32) -> i32;
++                fn close(fd: i32) -> i32;
++            }
++            const PR_SET_NO_NEW_PRIVS: i32 = 38;
++            let Some(arch) = Arch::this() else { return };
++            // SAFETY: plain calls with constant arguments; the descriptors are closed at once
++            unsafe { assert_eq!(prctl(PR_SET_NO_NEW_PRIVS, 1usize, 0usize, 0usize, 0usize), 0) };
++            install(&program(arch, Deny { programs: true, network: false })).unwrap();
++            let netlink = unsafe { socket(16, 2, 0) };
++            assert!(netlink < 0, "netlink is refused");
++            assert_eq!(std::io::Error::last_os_error().raw_os_error(), Some(1), "EPERM");
++            use std::net::ToSocketAddrs;
++            let found: Vec<_> = ("localhost", 80).to_socket_addrs().expect("getaddrinfo works").collect();
++            assert!(!found.is_empty());
++            let udp = std::net::UdpSocket::bind("127.0.0.1:0").expect("AF_INET is allowed");
++            drop(udp);
++            let fd = unsafe { socket(1, 1, 0) };
++            assert!(fd >= 0, "AF_UNIX is allowed");
++            unsafe { close(fd) };
++        })
++        .join()
++        .unwrap();
++    }
+ }
+diff --git a/crates/phai-box/src/windows.rs b/crates/phai-box/src/windows.rs
+index 1022034..af29b64 100644
+--- a/crates/phai-box/src/windows.rs
++++ b/crates/phai-box/src/windows.rs
+@@ -50,6 +50,7 @@ extern "system" {
+     fn AssignProcessToJobObject(job: Handle, process: Handle) -> i32;
+     fn GetCurrentProcess() -> Handle;
+     fn SetProcessMitigationPolicy(policy: i32, buffer: *const c_void, size: usize) -> i32;
++    fn CloseHandle(h: Handle) -> i32;
+ }
+ 
+ /// Whether this process runs in an AppContainer (its token says so).
+@@ -59,9 +60,6 @@ pub fn in_container() -> bool {
+         fn OpenProcessToken(process: Handle, access: u32, token: *mut Handle) -> i32;
+         fn GetTokenInformation(token: Handle, class: u32, info: *mut c_void, size: u32, needed: *mut u32) -> i32;
+     }
+-    extern "system" {
+-        fn CloseHandle(h: Handle) -> i32;
+-    }
+     // SAFETY: this process's token, queried for a u32 (TokenIsAppContainer, 29)
+     unsafe {
+         let mut token = std::ptr::null_mut();
+@@ -126,6 +124,8 @@ pub fn enter(programs: bool, memory_limit: usize) -> Walls {
+                 w.job = true;
+             } else {
+                 w.missing.push(format!("job object: {}", last()));
++                // not ours to keep: the process is not in it (PHAI-BOX-01)
++                CloseHandle(job);
+             }
+         }
+         for (policy, flags, name) in [

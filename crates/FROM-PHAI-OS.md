@@ -27,6 +27,12 @@ Changes from phai-os:
 - 2026-12-13: taken again at phai-os `12e32aa` (its VPN วพ1): `blake2s.rs` new, and its XChaCha20-Poly1305 and
   `pub mod blake2s` applied by hand onto PHS's own `chacha.rs` and `lib.rs` (both kept by the script); phai-crypto's
   tests 56 to 61, all pass. phai-sys's `lib.rs` and `signal.rs` are now on the script's list too.
+- **For phai-os's session: `crates/TO-PHAI-OS.patch`** (2026-12-13, against phai-os `12e32aa`): every change above
+  in one patch, 21 files of phai-http, phai-crypto, phai-sys, phai-beneath, phai-box (phai-fw's test is not in it).
+  In phai-os: `git apply --ignore-whitespace ../phai-phs/crates/TO-PHAI-OS.patch` (checked: it applies cleanly),
+  run phai-os's tests (callers of `hkdf_expand` asking past 255 blocks now panic; none here does), commit. Then here:
+  take the crates again with the script, and empty CHANGED_HERE in the script and in `apps/phs/tests/from_phai_os.rs`
+  of what phai-os took. phai-phs's session did not change phai-os itself: another session was at work there.
 - phai-fw's test that phai-os's CD `firewall.conf` matches the defaults is left out (that file is phai-os's).
 - phai-http keeps a connection for the next request (`Response::head_framed_kept`, 2026-12-12): made here
   for PHS's keep-alive, to go back to phai-os (tell its session). Until phai-os has it, the script keeps

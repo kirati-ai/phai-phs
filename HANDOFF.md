@@ -468,3 +468,6 @@ Commit 59eaf59 (F-13 ถึง F-19) และ commit นี้ (F-20 ถึง 
   ผู้ใช้แยกต่อเว็บเป็นค่าเริ่มต้น, `CapabilityBoundingSet` ใน phs.service (ยังไม่มี systemd ให้ลอง)
 - **เทสต์ `from_phai_os` แดง:** phai-os เพิ่ง commit `crates/phai-crypto/src/blake2s.rs` จึงต้องนำมา (`sh crates/from-phai-os.sh`) ในรอบถัดไป
   และส่งการแก้ของรอบนี้ (crates/FROM-PHAI-OS.md) กลับไป phai-os
+- **ตามมา (เจ้านายสั่ง "Bring it in"):** ดึง phai-crypto จาก phai-os `12e32aa` แล้ว (BLAKE2s ใหม่, XChaCha20-Poly1305 ใส่ลงบน `chacha.rs`
+  และ `lib.rs` ของเรา, เทสต์ 61 ผ่าน) `from_phai_os` เขียวแล้ว; การแก้ทั้งหมดของเราสำหรับ phai-os อยู่ใน `crates/TO-PHAI-OS.patch`
+  (21 ไฟล์ ลองแล้วใส่ใน phai-os ได้ไม่ติด) **ยังไม่ได้ใส่ใน phai-os** เพราะ session ของ phai-os กำลังทำงานอยู่ (วิธีใส่: crates/FROM-PHAI-OS.md)
