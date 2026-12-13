@@ -101,4 +101,4 @@ Redis และ MongoDB: `from_url` ของ phai-data ยังไม่รั
 ของ session ของ Studio (`PHS_DB`) ตัวอย่างคือ `manual/examples/shop-any` ชุดเทสต์เดียวรันกับทุกฐาน ผลวันนี้: ไฟล์ .phdb, phai-sql-server
 (ในโปรเซสของเทสต์), MySQL 8.0.27, SQL Server 2025 Express และ PostgreSQL 18.3 ผ่าน; Firebird ไม่มีในเครื่อง
 ผู้ใช้ `phs_test` บน MySQL และ SQL Server ผมสร้างแล้ว รหัสผ่านอยู่ใน environment ของผู้ใช้ Windows `PHS_TEST_PASSWORD` เท่านั้น
-`/db-ssh` เขียนจากผลที่ session ของ Studio ลองกับ MariaDB ใน Alpine-Phai (phai-phs 893f2d7) ยังเหลือ: เมื่อ phs-db ต่อผ่าน SSH ได้
+`/db-ssh` เขียนจากผลที่ session ของ Studio ลองกับ MariaDB ใน Alpine-Phai (phai-phs 893f2d7) ยังเหลือ: Firebird (ไม่มีในเครื่อง) และความช้าของ SSH (32-43 ms ต่อคำสั่ง)
