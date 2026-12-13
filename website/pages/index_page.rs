@@ -3,43 +3,177 @@
 use crate::phs_site::prelude::*;
 
 pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
-     let title = "ภาษาไผ่ · PHS: เขียนเว็บง่าย ทำงานเป็น Rust"; 
-    out.text("<!doctype html>\n<html lang=\"th\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>")?;
+     let title = req.tr("ภาษาไผ่ · PHS: เขียนเว็บง่าย ทำงานเป็น Rust", "PHS: write the web simply, run it as Rust"); 
+    out.text("<!doctype html>\n<html lang=\"")?;
+    out.value(&( req.lang() ))?;
+    out.text("\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>")?;
     out.value(&( title ))?;
-    out.text("</title>\n<meta name=\"description\" content=\"ภาษาไผ่ · PHS: เขียนเว็บเป็นหน้า HTML ผสมโค้ด แล้วทำงานเป็นโปรแกรม Rust เร็ว ปลอดภัยตั้งแต่ต้น ฟรี ภาษาไทยก่อน\">\n<link rel=\"stylesheet\" href=\"/site.css\">\n<link rel=\"icon\" href=\"/logo.svg\">\n</head>\n<body>\n<div id=\"grid-bg\" aria-hidden=\"true\"></div>\n<header class=\"top\">\n  <div class=\"wrap top-row\">\n    <a class=\"brand\" href=\"/\"><img src=\"/logo-3d.svg\" alt=\"\" width=\"86\" height=\"46\"><span><small>PHAI HYPERTEXT SERVER</small><b>ภาษาไผ่ · PHS</b></span></a>\n    <span class=\"badge\" title=\"ยังไม่ออกรุ่นจริง ลองใช้และแจ้งปัญหาได้\">รุ่นทดสอบ ")?;
+    out.text("</title>\n<meta name=\"description\" content=\"")?;
+    out.value(&(req.tr("ภาษาไผ่ · PHS: เขียนเว็บเป็นหน้า HTML ผสมโค้ด แล้วทำงานเป็นโปรแกรม Rust เร็ว ปลอดภัยตั้งแต่ต้น ฟรี ภาษาไทยก่อน", "PHS: write the web as HTML pages with code inside, run as one Rust program. Fast, safe from the start, free, Thai first.")))?;
+    out.text("\">\n<link rel=\"stylesheet\" href=\"/site.css\">\n<link rel=\"icon\" href=\"/logo.svg\">\n</head>\n<body>\n<div id=\"grid-bg\" aria-hidden=\"true\"></div>\n")?;
+    { let part: &crate::phs_site::part_3_top::Part = &( "main" ); crate::phs_site::part_3_top_part::render(part, req, out)?; }
+    out.text("\n<main>\n")?;
+    out.text("<section class=\"hero\">\n  <div class=\"wrap hero-grid\">\n    <div>\n      <span class=\"label\">")?;
+    out.value(&(req.tr("วิทยาทาน · ฟรี · ภาษาไทยก่อน", "A gift · free · Thai first")))?;
+    out.text("</span>\n      <h1>")?;
+    out.value(&(req.tr("เขียนเว็บง่าย", "Write the web simply")))?;
+    out.text("<br><em>")?;
+    out.value(&(req.tr("ทำงานเป็น Rust", "run it as Rust")))?;
+    out.text("</em></h1>\n")?;
+    if req.lang() == "th" {
+    out.text("      <p class=\"lead\">ภาษาไผ่ · PHS ให้คุณเขียนหน้าเว็บเป็น HTML ที่มีโค้ดแทรกอยู่ ไฟล์ละหน้า แบบที่คนทำเว็บคุ้นมือ\n      ก่อนขึ้นเว็บ ทุกหน้าถูกแปลงเป็น Rust แล้วรวมเป็นโปรแกรมเดียว เร็ว ผิดตรงไหนรู้ตั้งแต่ build และปลอดภัยโดยไม่ต้องจำ</p>\n")?;
+    } else if req.lang() == "en" {
+    out.text("      <p class=\"lead\">PHS lets you write web pages as HTML with code inside, one file a page, the way web makers are used to.\n      Before the site goes up, every page is turned into Rust and built into one program: fast, every mistake found at build time, and safe without having to remember how.</p>\n")?;
+    }
+    out.text("      <div class=\"cta\">\n        <a class=\"btn\" href=\"/manual/start\">")?;
+    out.value(&(req.tr("เริ่มเลย", "Start")))?;
+    out.text("</a>\n        <a class=\"btn ghost\" href=\"/manual\">")?;
+    out.value(&(req.tr("อ่านคู่มือ", "Read the manual")))?;
+    out.text("</a>\n      </div>\n      <p class=\"tested\">")?;
+    out.value(&(req.tr("รุ่นทดสอบ", "Test version")))?;
+    out.text(" ")?;
     out.value(&( version().0 ))?;
-    out.text("</span>\n    <nav class=\"nav\" aria-label=\"เมนูหลัก\">\n      <a href=\"/#install\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 3v12M7 10l5 5 5-5M4 20h16\"/></svg>ติดตั้ง</a>\n      <a href=\"/#what\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 7.5v.5\"/></svg>คืออะไร</a>\n      <a href=\"/#db\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3\"/></svg>ฐานข้อมูล</a>\n      <a href=\"/changes\"")?;
-     if req.path() == "/changes" { 
-    out.text(" aria-current=\"page\"")?;
-     } 
-    out.text("><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 12a9 9 0 1 0 3-6.7M3 4v4.5h4.5M12 7.5V12l3 2\"/></svg>ความเปลี่ยนแปลง</a>\n      <a class=\"btn sm\" href=\"/manual\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5zM4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5\"/></svg>คู่มือ</a>\n    </nav>\n  </div>\n</header>\n<main>\n")?;
-    out.text("<section class=\"hero\">\n  <div class=\"wrap hero-grid\">\n    <div>\n      <span class=\"label\">วิทยาทาน · ฟรี · ภาษาไทยก่อน</span>\n      <h1>เขียนเว็บง่าย<br><em>ทำงานเป็น Rust</em></h1>\n      <p class=\"lead\">ภาษาไผ่ · PHS ให้คุณเขียนหน้าเว็บเป็น HTML ที่มีโค้ดแทรกอยู่ ไฟล์ละหน้า แบบที่คนทำเว็บคุ้นมือ\n      ก่อนขึ้นเว็บ ทุกหน้าถูกแปลงเป็น Rust แล้วรวมเป็นโปรแกรมเดียว เร็ว ผิดตรงไหนรู้ตั้งแต่ build และปลอดภัยโดยไม่ต้องจำ</p>\n      <div class=\"cta\">\n        <a class=\"btn\" href=\"/manual/start\">เริ่มเลย</a>\n        <a class=\"btn ghost\" href=\"/manual\">อ่านคู่มือ</a>\n      </div>\n      <p class=\"tested\">รุ่นทดสอบ ")?;
-    out.value(&( version().0 ))?;
-    out.text(" · ยังไม่ออกรุ่นจริง · <a href=\"/changes\">ดูว่าเปลี่ยนอะไรไปบ้าง</a></p>\n    </div>\n    <div class=\"hero-art\">\n      <img class=\"hero-logo\" src=\"/logo-3d.svg\" alt=\"โลโก้ภาษาไผ่ · PHS\" width=\"428\" height=\"230\">\n    </div>\n  </div>\n</section>\n\n<section id=\"install\" class=\"band install\">\n  <div class=\"wrap\">\n    <span class=\"label\">ติดตั้ง</span>\n    <h2>ติดตั้งภาษาไผ่</h2>\n    <p class=\"sub\">เครื่องที่เขียนเว็บใช้ Windows หรือ Linux ก็ได้ ส่วนเซิร์ฟเวอร์ที่เปิดเว็บให้คนเข้าเป็น Linux\n    รุ่นทดสอบนี้ยังไม่มีตัวติดตั้งแบบกดทีเดียว ทำตามขั้นข้างล่าง (ละเอียดใน<a href=\"/manual/install\">หน้าติดตั้งของคู่มือ</a>)</p>\n    <div class=\"grid g2 os\">\n      <div class=\"card os-card\">\n        <div class=\"os-head\"><svg class=\"os-ic\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 5.5 10.5 4.5v7H3zM12 4.3 21 3v8.5h-9zM3 12.5h7.5v7L3 18.5zM12 12.5h9V21l-9-1.3z\"/></svg><b>Windows · เครื่องที่เขียน</b></div>\n        <ol class=\"os-steps\">\n          <li>ติดตั้ง Rust จาก <b>rustup.rs</b> (ยอมให้ติดตั้ง Build Tools ของ C++ ตามที่มันเสนอ)</li>\n          <li>build ตัว <code>phs</code> จากต้นฉบับ แล้วใส่โฟลเดอร์ <code>target\\release</code> ไว้ใน PATH</li>\n          <li>สร้างเว็บแรกแล้วเปิดดู</li>\n        </ol>\n        <div class=\"code-win\"><div class=\"code-bar\"><i></i><i></i><i></i><span>PowerShell</span></div>\n<pre><code>cargo build --release -p phs-cli\nphs new ร้าน\ncd ร้าน\nphs dev        <span class=\"c\"># เปิด http://127.0.0.1:8080</span></code></pre></div>\n        <p class=\"os-note\">มี XAMPP, DesktopServer หรือ Apache ตัวอื่นอยู่แล้ว: เว็บภาษาไผ่ใช้ร่วมกับเว็บ PHP เดิมได้ และ Apache เปิดปิดให้เอง <a href=\"/manual/windows\">ดูวิธี</a></p>\n      </div>\n      <div class=\"card os-card\">\n        <div class=\"os-head\"><svg class=\"os-ic\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M5 4h14v12H5zM9 20h6M12 16v4\"/></svg><b>Linux · เซิร์ฟเวอร์</b></div>\n        <ol class=\"os-steps\">\n          <li>ติดตั้ง <code>phs</code> ไฟล์เดียว: ใส่ใน /usr/bin สร้างผู้ใช้ phs และบริการให้ (systemd หรือ OpenRC)</li>\n          <li>บนเครื่องที่เขียน ห่อเว็บพร้อมลายเซ็น แล้วคัดลอกขึ้นไป</li>\n          <li>ตั้ง nginx หรือ Apache ส่งต่อมาที่เว็บ เว็บรุ่นใหม่สลับเองโดยคนใช้ไม่หลุด</li>\n        </ol>\n        <div class=\"code-win\"><div class=\"code-bar\"><i></i><i></i><i></i><span>bash</span></div>\n<pre><code>sudo sh install.sh\nphs pack --target x86_64-unknown-linux-musl --sign ร้าน.key\n<span class=\"c\"># บนเซิร์ฟเวอร์</span>\nsudo cp ร้าน.phsa /var/lib/phs/sites/</code></pre></div>\n        <p class=\"os-note\">ใช้ได้ทั้ง Debian, Ubuntu, RHEL, Alpine และ Arch เว็บนี้เองก็รันแบบนี้</p>\n      </div>\n    </div>\n  </div>\n</section>\n\n<section id=\"what\" class=\"band\">\n  <div class=\"wrap\">\n    <span class=\"label\">คืออะไร</span>\n    <h2>หนึ่งไฟล์คือหนึ่งหน้า</h2>\n    <div class=\"what\">\n      <div>\n        <p class=\"sub\">ไฟล์ <code>pages/shop.phs</code> คือหน้า <code>/shop</code> ข้างในเป็น HTML ตรงไหนอยากแสดงค่าก็ใส่ <code>&lt;?= ค่า ?&gt;</code>\n    งานคิดของหน้า (ดึงข้อมูล รับฟอร์ม) อยู่ในไฟล์ <code>.rs</code> ข้างกัน หน้าจึงอ่านง่าย</p>\n        <p class=\"sub\">ไม่ต้องเรียนภาษาใหม่ทั้งภาษา: แท็กมีแค่ไม่กี่ตัว ส่วนที่เป็น Rust คือ if, for และการเรียกฟังก์ชัน ที่เหลือเป็น HTML ที่คุณรู้จักอยู่แล้ว</p>\n        <a class=\"btn ghost\" href=\"/manual/start\">ดูแท็กทั้งหมด</a>\n      </div>\n      <div class=\"code-win\" aria-label=\"ตัวอย่างหน้า pages/shop.phs\">\n        <div class=\"code-bar\"><i></i><i></i><i></i><span>pages/shop.phs</span></div>\n<pre><code><span class=\"t\">&lt;h1&gt;</span>สินค้าทั้งหมด<span class=\"t\">&lt;/h1&gt;</span>\n<span class=\"k\">&lt;?phs</span> for p in &amp;page.products { <span class=\"k\">?&gt;</span>\n  <span class=\"t\">&lt;a</span> <span class=\"a\">href</span>=<span class=\"s\">\"/product/<span class=\"k\">&lt;?=</span> p.id <span class=\"k\">?&gt;</span>\"</span><span class=\"t\">&gt;</span>\n    <span class=\"k\">&lt;?=</span> p.name <span class=\"k\">?&gt;</span> · <span class=\"k\">&lt;?=</span> baht(p.price) <span class=\"k\">?&gt;</span>\n  <span class=\"t\">&lt;/a&gt;</span>\n<span class=\"k\">&lt;?phs</span> } <span class=\"k\">?&gt;</span></code></pre>\n      </div>\n    </div>\n    <div class=\"grid g3\">\n      <div class=\"card\"><span class=\"ic red\">1</span><b>ผิดตรงไหน รู้ตั้งแต่ build</b><span>พิมพ์ชื่อผิด ลืมกรณีไม่มีข้อมูล ส่งชนิดผิด compiler ไม่ยอมสร้างโปรแกรม และบอกบรรทัดในไฟล์ .phs ที่คุณเขียน คนใช้เว็บจึงไม่เจอหน้าพังกลางคัน</span></div>\n      <div class=\"card\"><span class=\"ic green\">2</span><b>เร็ว เบา</b><span>ไม่มีการแปลภาษาตอนมีคนเปิดหน้า ร้านตัวอย่างอ่านสินค้า 100 แถวจากฐานข้อมูลทุกคำขอ ยังตอบได้ราว 2,000 หน้าต่อวินาที ใช้หน่วยความจำ 18 MB</span></div>\n      <div class=\"card\"><span class=\"ic red\">3</span><b>ปลอดภัยโดยไม่ต้องจำ</b><span>ทุกค่าถูก escape ตามที่ที่มันอยู่ ทุกฟอร์มมีตัวกัน CSRF และบน Linux แต่ละเว็บอยู่ในกำแพงของตัวเอง</span></div>\n    </div>\n  </div>\n</section>\n\n<section class=\"band tint\">\n  <div class=\"wrap\">\n    <span class=\"label\">ทำงานอย่างไร</span>\n    <h2>จากเครื่องที่เขียน ถึงเซิร์ฟเวอร์</h2>\n    <ol class=\"steps\">\n      <li><code>phs new ร้าน</code><span>สร้างเว็บใหม่ พร้อมหน้าแรก</span></li>\n      <li><code>phs dev</code><span>เปิดดูที่เครื่องตัวเอง แก้ไฟล์แล้วบันทึก เบราว์เซอร์รีเฟรชให้เอง</span></li>\n      <li><code>phs pack --sign</code><span>ห่อทั้งเว็บเป็นไฟล์ .phsa ไฟล์เดียว พร้อมลายเซ็นของคุณ</span></li>\n      <li><code>phs serve</code><span>บนเซิร์ฟเวอร์ Linux: รันทุกเว็บของเครื่อง เปลี่ยนรุ่นใหม่โดยคนใช้ไม่หลุด</span></li>\n    </ol>\n    <p class=\"sub\">เครื่องที่เขียนต้องมี Rust ส่วนเซิร์ฟเวอร์ไม่ต้องมีอะไรนอกจาก <code>phs</code> ไฟล์เดียวกับไฟล์ของเว็บ ไม่มีตัวแปลภาษาให้ต้องอัปเดต</p>\n  </div>\n</section>\n\n<section id=\"safe\" class=\"band\">\n  <div class=\"wrap\">\n    <span class=\"label\">ความปลอดภัย</span>\n    <h2>ค่าเริ่มต้นที่ปลอดภัย ตั้งแต่บรรทัดแรก</h2>\n    <div class=\"grid g2 checks\">\n      <p><b>escape ตามที่</b>ข้อความ attribute URL และใน script แต่ละที่ escape คนละแบบ ภาษาไผ่รู้เองว่าค่าอยู่ที่ไหน</p>\n      <p><b>CSRF ทุกฟอร์ม</b>ใส่ให้เองทุก <code>&lt;form method=\"post\"&gt;</code> และตรวจทั้งหัวคำขอและตัวกันก่อนอ่านฟอร์ม</p>\n      <p><b>CSP ทุกหน้า</b>script วิ่งได้เฉพาะจากเว็บเองหรือที่มีรหัสของคำตอบนั้น</p>\n      <p><b>กำแพงต่อเว็บ</b>บน Linux แต่ละเว็บอ่านได้แค่ของตัวเอง เขียนได้แค่โฟลเดอร์ข้อมูลของมัน และเรียกโปรแกรมอื่นไม่ได้</p>\n      <p><b>phs audit</b>ตรวจโค้ดของเว็บหาสิ่งที่ไม่ปลอดภัย เช่น SQL ที่ต่อข้อความเอง</p>\n      <p><b>ลงนามทุกรุ่น</b>เซิร์ฟเวอร์รันเฉพาะไฟล์เว็บที่ลงนามด้วยกุญแจที่คุณให้ไว้</p>\n      <p><b>ทนการถล่ม</b>คนที่ส่งช้า ๆ ค้างไว้ หรือเปิดการเชื่อมต่อทีละมาก ๆ ถูกตัด เว็บยังตอบคนอื่นได้</p>\n      <p><b>ทดสอบด้วยการโจมตี</b>ทุกส่วนที่รับข้อมูลจากข้างนอกถูก fuzz และมีชุดโจมตีที่รู้จักเป็นเทสต์ประจำ</p>\n    </div>\n  </div>\n</section>\n\n<section id=\"db\" class=\"band tint\">\n  <div class=\"wrap\">\n    <span class=\"label\">ฐานข้อมูล</span>\n    <h2>โค้ดชุดเดียว ต่อได้หลายฐาน</h2>\n    <p class=\"sub\">เริ่มที่ฐานข้อมูลไผ่ที่อยู่ในโปรแกรมเดียวกับเว็บ ไม่ต้องตั้งเซิร์ฟเวอร์ วันหลังย้ายไปฐานอื่นด้วยการเปลี่ยนที่อยู่ใน <code>PHS_DB</code> อย่างเดียว\n    ทุกฐานเก็บข้อความไทยและอังกฤษได้ครบ ทุกฐานในรายการนี้ทดสอบกับร้านตัวอย่างแล้ว (ชื่อสินค้าภาษาไทย) ยกเว้น Firebird</p>\n    <div class=\"chips\">\n")?;
+    out.text(" · ")?;
+    out.value(&(req.tr("ยังไม่ออกรุ่นจริง", "not released yet")))?;
+    out.text(" · <a href=\"/changes\">")?;
+    out.value(&(req.tr("ดูว่าเปลี่ยนอะไรไปบ้าง", "see what has changed")))?;
+    out.text("</a></p>\n    </div>\n    <div class=\"hero-art\">\n      <img class=\"hero-logo\" src=\"/logo-3d.svg\" alt=\"")?;
+    out.value(&(req.tr("โลโก้ภาษาไผ่ · PHS", "The PHS logo")))?;
+    out.text("\" width=\"428\" height=\"230\">\n    </div>\n  </div>\n</section>\n\n<section id=\"install\" class=\"band install\">\n  <div class=\"wrap\">\n    <span class=\"label\">")?;
+    out.value(&(req.tr("ติดตั้ง", "Install")))?;
+    out.text("</span>\n    <h2>")?;
+    out.value(&(req.tr("ติดตั้งภาษาไผ่", "Install PHS")))?;
+    out.text("</h2>\n")?;
+    if req.lang() == "th" {
+    out.text("    <p class=\"sub\">เครื่องที่เขียนเว็บใช้ Windows หรือ Linux ก็ได้ ส่วนเซิร์ฟเวอร์ที่เปิดเว็บให้คนเข้าเป็น Linux\n    รุ่นทดสอบนี้ยังไม่มีตัวติดตั้งแบบกดทีเดียว ทำตามขั้นข้างล่าง (ละเอียดใน<a href=\"/manual/install\">หน้าติดตั้งของคู่มือ</a>)</p>\n")?;
+    } else if req.lang() == "en" {
+    out.text("    <p class=\"sub\">The machine you write on can run Windows or Linux; the server that opens the site to people runs Linux.\n    This test version has no one-click installer yet: follow the steps below (in full on the <a href=\"/manual/install\">manual's install page</a>).</p>\n")?;
+    }
+    out.text("    <div class=\"grid g2 os\">\n      <div class=\"card os-card\">\n        <div class=\"os-head\"><svg class=\"os-ic\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 5.5 10.5 4.5v7H3zM12 4.3 21 3v8.5h-9zM3 12.5h7.5v7L3 18.5zM12 12.5h9V21l-9-1.3z\"/></svg><b>")?;
+    out.value(&(req.tr("Windows · เครื่องที่เขียน", "Windows · where you write")))?;
+    out.text("</b></div>\n        <ol class=\"os-steps\">\n")?;
+    if req.lang() == "th" {
+    out.text("          <li>ติดตั้ง Rust จาก <b>rustup.rs</b> (ยอมให้ติดตั้ง Build Tools ของ C++ ตามที่มันเสนอ)</li>\n          <li>build ตัว <code>phs</code> จากต้นฉบับ แล้วใส่โฟลเดอร์ <code>target\\release</code> ไว้ใน PATH</li>\n          <li>สร้างเว็บแรกแล้วเปิดดู</li>\n")?;
+    } else if req.lang() == "en" {
+    out.text("          <li>Install Rust from <b>rustup.rs</b> (let it install the C++ Build Tools it offers)</li>\n          <li>Build <code>phs</code> from its source and put the folder <code>target\\release</code> in PATH</li>\n          <li>Make a first site and open it</li>\n")?;
+    }
+    out.text("        </ol>\n        <div class=\"code-win\"><div class=\"code-bar\"><i></i><i></i><i></i><span>PowerShell</span></div>\n<pre><code>cargo build --release -p phs-cli\nphs new ")?;
+    out.value(&(req.tr("ร้าน", "shop")))?;
+    out.text("\ncd ")?;
+    out.value(&(req.tr("ร้าน", "shop")))?;
+    out.text("\nphs dev        <span class=\"c\"># ")?;
+    out.value(&(req.tr("เปิด", "open")))?;
+    out.text(" http://127.0.0.1:8080</span></code></pre></div>\n        <p class=\"os-note\">")?;
+    out.value(&(req.tr("มี XAMPP, DesktopServer หรือ Apache ตัวอื่นอยู่แล้ว: เว็บภาษาไผ่ใช้ร่วมกับเว็บ PHP เดิมได้ และ Apache เปิดปิดให้เอง", "Already have XAMPP, DesktopServer or another Apache: a PHS site lives beside the PHP sites there, and Apache starts and stops it.")))?;
+    out.text(" <a href=\"/manual/windows\">")?;
+    out.value(&(req.tr("ดูวิธี", "See how")))?;
+    out.text("</a></p>\n      </div>\n      <div class=\"card os-card\">\n        <div class=\"os-head\"><svg class=\"os-ic\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M5 4h14v12H5zM9 20h6M12 16v4\"/></svg><b>")?;
+    out.value(&(req.tr("Linux · เซิร์ฟเวอร์", "Linux · the server")))?;
+    out.text("</b></div>\n        <ol class=\"os-steps\">\n")?;
+    if req.lang() == "th" {
+    out.text("          <li>ติดตั้ง <code>phs</code> ไฟล์เดียว: ใส่ใน /usr/bin สร้างผู้ใช้ phs และบริการให้ (systemd หรือ OpenRC)</li>\n          <li>บนเครื่องที่เขียน ห่อเว็บพร้อมลายเซ็น แล้วคัดลอกขึ้นไป</li>\n          <li>ตั้ง nginx หรือ Apache ส่งต่อมาที่เว็บ เว็บรุ่นใหม่สลับเองโดยคนใช้ไม่หลุด</li>\n")?;
+    } else if req.lang() == "en" {
+    out.text("          <li>Install <code>phs</code>, one file: it goes in /usr/bin and makes the user phs and its service (systemd or OpenRC)</li>\n          <li>On the machine you write on, pack the site with your signature and copy it up</li>\n          <li>Set nginx or Apache to pass requests to the site; a new version swaps in without dropping anyone</li>\n")?;
+    }
+    out.text("        </ol>\n        <div class=\"code-win\"><div class=\"code-bar\"><i></i><i></i><i></i><span>bash</span></div>\n<pre><code>sudo sh install.sh\nphs pack --target x86_64-unknown-linux-musl --sign ")?;
+    out.value(&(req.tr("ร้าน", "shop")))?;
+    out.text(".key\n<span class=\"c\"># ")?;
+    out.value(&(req.tr("บนเซิร์ฟเวอร์", "on the server")))?;
+    out.text("</span>\nsudo cp ")?;
+    out.value(&(req.tr("ร้าน", "shop")))?;
+    out.text(".phsa /var/lib/phs/sites/</code></pre></div>\n        <p class=\"os-note\">")?;
+    out.value(&(req.tr("ใช้ได้ทั้ง Debian, Ubuntu, RHEL, Alpine และ Arch เว็บนี้เองก็รันแบบนี้", "Works on Debian, Ubuntu, RHEL, Alpine and Arch. This site runs this way itself.")))?;
+    out.text("</p>\n      </div>\n    </div>\n  </div>\n</section>\n\n<section id=\"what\" class=\"band\">\n  <div class=\"wrap\">\n    <span class=\"label\">")?;
+    out.value(&(req.tr("คืออะไร", "What it is")))?;
+    out.text("</span>\n    <h2>")?;
+    out.value(&(req.tr("หนึ่งไฟล์คือหนึ่งหน้า", "One file is one page")))?;
+    out.text("</h2>\n    <div class=\"what\">\n      <div>\n")?;
+    if req.lang() == "th" {
+    out.text("        <p class=\"sub\">ไฟล์ <code>pages/shop.phs</code> คือหน้า <code>/shop</code> ข้างในเป็น HTML ตรงไหนอยากแสดงค่าก็ใส่ <code>&lt;?= ค่า ?&gt;</code>\n    งานคิดของหน้า (ดึงข้อมูล รับฟอร์ม) อยู่ในไฟล์ <code>.rs</code> ข้างกัน หน้าจึงอ่านง่าย</p>\n        <p class=\"sub\">ไม่ต้องเรียนภาษาใหม่ทั้งภาษา: แท็กมีแค่ไม่กี่ตัว ส่วนที่เป็น Rust คือ if, for และการเรียกฟังก์ชัน ที่เหลือเป็น HTML ที่คุณรู้จักอยู่แล้ว</p>\n        <p class=\"sub\">เว็บสองภาษาก็อยู่ในไฟล์เดียวกัน: <code>&lt;?t \"ไทย\" | \"English\" ?&gt;</code> สำหรับคำสั้น และ <code>&lt;?th ?&gt; … &lt;?en ?&gt; … &lt;?/lang ?&gt;</code> สำหรับย่อหน้า หน้านี้เองก็เขียนแบบนี้</p>\n")?;
+    } else if req.lang() == "en" {
+    out.text("        <p class=\"sub\">The file <code>pages/shop.phs</code> is the page <code>/shop</code>. Inside is HTML; wherever a value should show, write <code>&lt;?= value ?&gt;</code>.\n    The page's thinking (fetching data, taking a form) sits in the <code>.rs</code> file beside it, so the page stays easy to read.</p>\n        <p class=\"sub\">No whole new language to learn: there are only a few tags, the Rust in them is if, for and calling functions, and the rest is the HTML you already know.</p>\n        <p class=\"sub\">A site in two languages stays in the same files: <code>&lt;?t \"ไทย\" | \"English\" ?&gt;</code> for a few words and <code>&lt;?th ?&gt; … &lt;?en ?&gt; … &lt;?/lang ?&gt;</code> for paragraphs. This page is written that way.</p>\n")?;
+    }
+    out.text("        <a class=\"btn ghost\" href=\"/manual/start\">")?;
+    out.value(&(req.tr("ดูแท็กทั้งหมด", "See every tag")))?;
+    out.text("</a>\n      </div>\n      <div class=\"code-win\" aria-label=\"")?;
+    out.value(&(req.tr("ตัวอย่างหน้า pages/shop.phs", "A page: pages/shop.phs")))?;
+    out.text("\">\n        <div class=\"code-bar\"><i></i><i></i><i></i><span>pages/shop.phs</span></div>\n<pre><code><span class=\"t\">&lt;h1&gt;</span>")?;
+    out.value(&(req.tr("สินค้าทั้งหมด", "All products")))?;
+    out.text("<span class=\"t\">&lt;/h1&gt;</span>\n<span class=\"k\">&lt;?phs</span> for p in &amp;page.products { <span class=\"k\">?&gt;</span>\n  <span class=\"t\">&lt;a</span> <span class=\"a\">href</span>=<span class=\"s\">\"/product/<span class=\"k\">&lt;?=</span> p.id <span class=\"k\">?&gt;</span>\"</span><span class=\"t\">&gt;</span>\n    <span class=\"k\">&lt;?=</span> p.name <span class=\"k\">?&gt;</span> · <span class=\"k\">&lt;?=</span> baht(p.price) <span class=\"k\">?&gt;</span>\n  <span class=\"t\">&lt;/a&gt;</span>\n<span class=\"k\">&lt;?phs</span> } <span class=\"k\">?&gt;</span></code></pre>\n      </div>\n    </div>\n    <div class=\"grid g3\">\n")?;
+    if req.lang() == "th" {
+    out.text("      <div class=\"card\"><span class=\"ic red\">1</span><b>ผิดตรงไหน รู้ตั้งแต่ build</b><span>พิมพ์ชื่อผิด ลืมกรณีไม่มีข้อมูล ส่งชนิดผิด compiler ไม่ยอมสร้างโปรแกรม และบอกบรรทัดในไฟล์ .phs ที่คุณเขียน คนใช้เว็บจึงไม่เจอหน้าพังกลางคัน</span></div>\n      <div class=\"card\"><span class=\"ic green\">2</span><b>เร็ว เบา</b><span>ไม่มีการแปลภาษาตอนมีคนเปิดหน้า ร้านตัวอย่างอ่านสินค้า 100 แถวจากฐานข้อมูลทุกคำขอ ยังตอบได้ราว 2,000 หน้าต่อวินาที ใช้หน่วยความจำ 18 MB</span></div>\n      <div class=\"card\"><span class=\"ic red\">3</span><b>ปลอดภัยโดยไม่ต้องจำ</b><span>ทุกค่าถูก escape ตามที่ที่มันอยู่ ทุกฟอร์มมีตัวกัน CSRF และบน Linux แต่ละเว็บอยู่ในกำแพงของตัวเอง</span></div>\n")?;
+    } else if req.lang() == "en" {
+    out.text("      <div class=\"card\"><span class=\"ic red\">1</span><b>Mistakes found at build time</b><span>A name mistyped, a case with no data forgotten, a wrong type passed: the compiler will not make the program, and it names the line in the .phs file you wrote. People never meet a page that breaks halfway.</span></div>\n      <div class=\"card\"><span class=\"ic green\">2</span><b>Fast and light</b><span>Nothing is interpreted when someone opens a page. The sample shop reads 100 products from its database on every request and still answers about 2,000 pages a second, in 18 MB of memory.</span></div>\n      <div class=\"card\"><span class=\"ic red\">3</span><b>Safe without remembering</b><span>Every value is escaped for the place it is in, every form carries a CSRF guard, and on Linux each site lives behind its own wall.</span></div>\n")?;
+    }
+    out.text("    </div>\n  </div>\n</section>\n\n<section class=\"band tint\">\n  <div class=\"wrap\">\n    <span class=\"label\">")?;
+    out.value(&(req.tr("ทำงานอย่างไร", "How it works")))?;
+    out.text("</span>\n    <h2>")?;
+    out.value(&(req.tr("จากเครื่องที่เขียน ถึงเซิร์ฟเวอร์", "From where you write to the server")))?;
+    out.text("</h2>\n    <ol class=\"steps\">\n      <li><code>phs new ")?;
+    out.value(&(req.tr("ร้าน", "shop")))?;
+    out.text("</code><span>")?;
+    out.value(&(req.tr("สร้างเว็บใหม่ พร้อมหน้าแรก", "Makes a new site with its first page")))?;
+    out.text("</span></li>\n      <li><code>phs dev</code><span>")?;
+    out.value(&(req.tr("เปิดดูที่เครื่องตัวเอง แก้ไฟล์แล้วบันทึก เบราว์เซอร์รีเฟรชให้เอง", "Opens it on your own machine; save a file and the browser reloads by itself")))?;
+    out.text("</span></li>\n      <li><code>phs pack --sign</code><span>")?;
+    out.value(&(req.tr("ห่อทั้งเว็บเป็นไฟล์ .phsa ไฟล์เดียว พร้อมลายเซ็นของคุณ", "Packs the whole site into one .phsa file, with your signature")))?;
+    out.text("</span></li>\n      <li><code>phs serve</code><span>")?;
+    out.value(&(req.tr("บนเซิร์ฟเวอร์ Linux: รันทุกเว็บของเครื่อง เปลี่ยนรุ่นใหม่โดยคนใช้ไม่หลุด", "On the Linux server: runs every site of the machine, swaps in new versions without dropping anyone")))?;
+    out.text("</span></li>\n    </ol>\n    <p class=\"sub\">")?;
+    out.value(&(req.tr("เครื่องที่เขียนต้องมี Rust ส่วนเซิร์ฟเวอร์ไม่ต้องมีอะไรนอกจาก", "The machine you write on needs Rust; the server needs nothing but")))?;
+    out.text(" <code>phs</code> ")?;
+    out.value(&(req.tr("ไฟล์เดียวกับไฟล์ของเว็บ ไม่มีตัวแปลภาษาให้ต้องอัปเดต", "(one file) and the site's file. No interpreter to keep updated.")))?;
+    out.text("</p>\n  </div>\n</section>\n\n<section id=\"safe\" class=\"band\">\n  <div class=\"wrap\">\n    <span class=\"label\">")?;
+    out.value(&(req.tr("ความปลอดภัย", "Safety")))?;
+    out.text("</span>\n    <h2>")?;
+    out.value(&(req.tr("ค่าเริ่มต้นที่ปลอดภัย ตั้งแต่บรรทัดแรก", "Safe defaults from the first line")))?;
+    out.text("</h2>\n    <div class=\"grid g2 checks\">\n")?;
+    if req.lang() == "th" {
+    out.text("      <p><b>escape ตามที่</b>ข้อความ attribute URL และใน script แต่ละที่ escape คนละแบบ ภาษาไผ่รู้เองว่าค่าอยู่ที่ไหน</p>\n      <p><b>CSRF ทุกฟอร์ม</b>ใส่ให้เองทุก <code>&lt;form method=\"post\"&gt;</code> และตรวจทั้งหัวคำขอและตัวกันก่อนอ่านฟอร์ม</p>\n      <p><b>CSP ทุกหน้า</b>script วิ่งได้เฉพาะจากเว็บเองหรือที่มีรหัสของคำตอบนั้น</p>\n      <p><b>กำแพงต่อเว็บ</b>บน Linux แต่ละเว็บอ่านได้แค่ของตัวเอง เขียนได้แค่โฟลเดอร์ข้อมูลของมัน และเรียกโปรแกรมอื่นไม่ได้</p>\n      <p><b>phs audit</b>ตรวจโค้ดของเว็บหาสิ่งที่ไม่ปลอดภัย เช่น SQL ที่ต่อข้อความเอง</p>\n      <p><b>ลงนามทุกรุ่น</b>เซิร์ฟเวอร์รันเฉพาะไฟล์เว็บที่ลงนามด้วยกุญแจที่คุณให้ไว้</p>\n      <p><b>ทนการถล่ม</b>คนที่ส่งช้า ๆ ค้างไว้ หรือเปิดการเชื่อมต่อทีละมาก ๆ ถูกตัด เว็บยังตอบคนอื่นได้</p>\n      <p><b>ทดสอบด้วยการโจมตี</b>ทุกส่วนที่รับข้อมูลจากข้างนอกถูก fuzz และมีชุดโจมตีที่รู้จักเป็นเทสต์ประจำ</p>\n")?;
+    } else if req.lang() == "en" {
+    out.text("      <p><b>Escaped by place</b>Text, attributes, URLs and scripts each escape differently; PHS knows where each value is.</p>\n      <p><b>CSRF on every form</b>Added to every <code>&lt;form method=\"post\"&gt;</code> by itself, and both the request's headers and the guard are checked before the form is read.</p>\n      <p><b>CSP on every page</b>Scripts run only from the site itself or when they carry that answer's code.</p>\n      <p><b>A wall for each site</b>On Linux each site reads only its own files, writes only its data folder, and cannot run other programs.</p>\n      <p><b>phs audit</b>Reads the site's code for what is unsafe, such as SQL put together from text.</p>\n      <p><b>Every version signed</b>The server runs only site files signed with a key you gave it.</p>\n      <p><b>Stands a flood</b>Those who send slowly and hang on, or open many connections at once, are cut off; the site still answers everyone else.</p>\n      <p><b>Tested by attack</b>Every part that takes data from outside is fuzzed, and a set of known attacks runs as regular tests.</p>\n")?;
+    }
+    out.text("    </div>\n  </div>\n</section>\n\n<section id=\"db\" class=\"band tint\">\n  <div class=\"wrap\">\n    <span class=\"label\">")?;
+    out.value(&(req.tr("ฐานข้อมูล", "Databases")))?;
+    out.text("</span>\n    <h2>")?;
+    out.value(&(req.tr("โค้ดชุดเดียว ต่อได้หลายฐาน", "One code, many databases")))?;
+    out.text("</h2>\n")?;
+    if req.lang() == "th" {
+    out.text("    <p class=\"sub\">เริ่มที่ฐานข้อมูลไผ่ที่อยู่ในโปรแกรมเดียวกับเว็บ ไม่ต้องตั้งเซิร์ฟเวอร์ วันหลังย้ายไปฐานอื่นด้วยการเปลี่ยนที่อยู่ใน <code>PHS_DB</code> อย่างเดียว\n    ทุกฐานเก็บข้อความไทยและอังกฤษได้ครบ ทุกฐานในรายการนี้ทดสอบกับร้านตัวอย่างแล้ว (ชื่อสินค้าภาษาไทย) ยกเว้น Firebird</p>\n")?;
+    } else if req.lang() == "en" {
+    out.text("    <p class=\"sub\">Start with Phai SQL, which lives in the same program as the site: no server to set up. Later, move to another database by changing the address in <code>PHS_DB</code> alone.\n    Every database keeps Thai and English text whole, and every one listed here has been tested with the sample shop (Thai product names), except Firebird.</p>\n")?;
+    }
+    out.text("    <div class=\"chips\">\n")?;
      for d in DBS { 
     out.text("      <a href=\"")?;
     out.url(&( d.href ))?;
     out.text("\">")?;
-    out.value(&( d.name ))?;
+    out.value(&( db_name_in(d, req.lang()) ))?;
     out.text("</a>\n")?;
      } 
-    out.text("    </div>\n  </div>\n</section>\n\n<section class=\"band\">\n  <div class=\"wrap learn\">\n    <div>\n      <span class=\"label\">เรียน</span>\n      <h2>ยังไม่เคยเขียน Rust ก็เริ่มได้</h2>\n      <p class=\"sub\">คู่มือภาษาไทยพาทำร้านแรกทีละขั้น และมีบทเรียน Rust 11 บท ตั้งแต่ตัวแปรจนถึงการจัดการข้อผิดพลาด</p>\n      <div class=\"cta\">\n        <a class=\"btn\" href=\"/manual/tutorial\">ร้านแรก ทีละขั้น</a>\n        <a class=\"btn ghost\" href=\"/manual/rust-01\">เรียน Rust</a>\n      </div>\n    </div>\n    <div class=\"card note\">\n      <b>รุ่นทดสอบ ")?;
+    out.text("    </div>\n  </div>\n</section>\n\n<section class=\"band\">\n  <div class=\"wrap learn\">\n    <div>\n      <span class=\"label\">")?;
+    out.value(&(req.tr("เรียน", "Learn")))?;
+    out.text("</span>\n      <h2>")?;
+    out.value(&(req.tr("ยังไม่เคยเขียน Rust ก็เริ่มได้", "Never written Rust? You can still start")))?;
+    out.text("</h2>\n      <p class=\"sub\">")?;
+    out.value(&(req.tr("คู่มือภาษาไทยพาทำร้านแรกทีละขั้น และมีบทเรียน Rust 11 บท ตั้งแต่ตัวแปรจนถึงการจัดการข้อผิดพลาด", "The manual walks you through a first shop step by step, and has 11 Rust lessons, from variables to handling errors (the lessons are in Thai for now).")))?;
+    out.text("</p>\n      <div class=\"cta\">\n        <a class=\"btn\" href=\"/manual/tutorial\">")?;
+    out.value(&(req.tr("ร้านแรก ทีละขั้น", "A first shop")))?;
+    out.text("</a>\n        <a class=\"btn ghost\" href=\"/manual/rust-01\">")?;
+    out.value(&(req.tr("เรียน Rust", "Learn Rust")))?;
+    out.text("</a>\n      </div>\n    </div>\n    <div class=\"card note\">\n      <b>")?;
+    out.value(&(req.tr("รุ่นทดสอบ", "Test version")))?;
+    out.text(" ")?;
     out.value(&( version().0 ))?;
-    out.text("</b>\n      <span>ยังไม่มีตัวติดตั้งสำเร็จรูป ตอนนี้ build จากต้นฉบับตาม<a href=\"/manual/install\">หน้าติดตั้ง</a> ทุกการเปลี่ยนแปลงและการแก้บั๊กบันทึกพร้อมวันที่ไว้ที่<a href=\"/changes\">ความเปลี่ยนแปลง</a></span>\n    </div>\n  </div>\n</section>\n")?;
-    out.text("</main>\n<footer class=\"foot\">\n  <div class=\"wrap\">\n    <div class=\"foot-head\">\n      <img src=\"/logo-3d.svg\" alt=\"ภาษาไผ่ · PHS\" width=\"180\" height=\"97\">\n      <div>\n        <p class=\"foot-lead\">ภาษาไผ่ · PHS เป็นวิทยาทาน: ใช้ฟรีทุกงาน เรียนได้ ต่อยอดได้ (MIT) พัฒนาโดยครอบครัวไผ่ของ <a href=\"https://www.monrak.net/\">Monrak Net</a>\n        เราได้เรียนรู้มากมายจากซอฟต์แวร์ของคนอื่น จึงให้ซอฟต์แวร์ตระกูลไผ่คืนกลับไป</p>\n        <p class=\"foot-note\">ตอนนี้เป็น<b>รุ่นทดสอบ ")?;
-    out.value(&( version().0 ))?;
-    out.text("</b> ยังไม่ออกรุ่นจริง ทุกการเปลี่ยนแปลงและการแก้บั๊กบันทึกพร้อมวันที่ใน <a href=\"/changes\">ความเปลี่ยนแปลง</a></p>\n      </div>\n    </div>\n    <div class=\"foot-cols\">\n      <div>\n        <h4>ภาษาไผ่</h4>\n        <a href=\"/#install\">ติดตั้ง</a>\n        <a href=\"/#what\">คืออะไร</a>\n        <a href=\"/#safe\">ความปลอดภัย</a>\n        <a href=\"/#db\">ฐานข้อมูล</a>\n        <a href=\"/changes\">ความเปลี่ยนแปลง</a>\n      </div>\n      <div>\n        <h4>เรียน</h4>\n        <a href=\"/manual/start\">ภาษาไผ่คืออะไร</a>\n        <a href=\"/manual/install\">ติดตั้ง</a>\n        <a href=\"/manual/tutorial\">ร้านแรก ทีละขั้น</a>\n        <a href=\"/manual/rust-01\">เรียน Rust 11 บท</a>\n      </div>\n      <div>\n        <h4>ตระกูลไผ่</h4>\n")?;
-     for k in FAMILY { 
-    out.text("        <a href=\"")?;
-    out.url(&( k.href ))?;
-    out.text("\">")?;
-    out.value(&( k.name ))?;
-    out.text("</a>\n")?;
-     } 
-    out.text("      </div>\n      <div>\n        <h4>สิทธิ์</h4>\n        <span>MIT License</span>\n        <span>ชื่อและโลโก้ภาษาไผ่ เป็นของ Monrak Net</span>\n      </div>\n    </div>\n    <p class=\"copy\">Copyright © 2026 Phai Family by Monrak Net (กีรติ กิจติคุณ) · ภาษาไผ่ พัฒนาด้วยภาษา Rust · เว็บนี้เขียนด้วยภาษาไผ่</p>\n    <p class=\"copy build\" title=\"รหัสรุ่นคำนวณจากทุกไฟล์ของเว็บ เปลี่ยนเมื่อเว็บเปลี่ยน / the build id changes whenever the site does\">รุ่นเว็บ <code>")?;
-    out.value(&( BUILD.id ))?;
-    out.text("</code> · build เมื่อ ")?;
-    out.value(&( BUILD.thai() ))?;
-    out.text("</p>\n  </div>\n</footer>\n</body>\n</html>\n")?;
+    out.text("</b>\n")?;
+    if req.lang() == "th" {
+    out.text("      <span>ยังไม่มีตัวติดตั้งสำเร็จรูป ตอนนี้ build จากต้นฉบับตาม<a href=\"/manual/install\">หน้าติดตั้ง</a> ทุกการเปลี่ยนแปลงและการแก้บั๊กบันทึกพร้อมวันที่ไว้ที่<a href=\"/changes\">ความเปลี่ยนแปลง</a></span>\n")?;
+    } else if req.lang() == "en" {
+    out.text("      <span>There is no ready installer yet: build it from source as the <a href=\"/manual/install\">install page</a> says. Every change and every fix is written down with its date in <a href=\"/changes\">Changes</a>.</span>\n")?;
+    }
+    out.text("    </div>\n  </div>\n</section>\n")?;
+    out.text("</main>\n")?;
+    crate::phs_site::part_2_foot_part::render(req, out)?;
+    out.text("\n</body>\n</html>\n")?;
     Ok(())
 }

@@ -208,3 +208,7 @@ main, .foot, .top { position: relative; z-index: 2; }
 /* the site's build, under the copyright: which version this is */
 .foot .copy.build { margin-top: 4px; opacity: .8; }
 .foot .copy.build code { font-size: .95em; background: none; padding: 0; color: inherit; }
+
+/* the language button: the other language, in the header */
+.nav a.lang { border: 1px solid var(--line, #d9e2dc); border-radius: 999px; padding: 4px 12px; font-weight: 600; }
+.nav a.lang:hover { border-color: var(--red, #d71920); }

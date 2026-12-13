@@ -1,0 +1,18 @@
+<header class="top">
+  <div class="wrap top-row">
+    <a class="brand" href="/"><img src="/logo-3d.svg" alt="" width="86" height="46"><span><small>PHAI HYPERTEXT SERVER</small><b><?t "ภาษาไผ่ · PHS" | "PHS" ?></b></span></a>
+    <span class="badge" title="<?t "ยังไม่ออกรุ่นจริง ลองใช้และแจ้งปัญหาได้" | "Not released yet: try it and tell us what goes wrong" ?>"><?t "รุ่นทดสอบ" | "Test" ?> <?= version().0 ?></span>
+    <nav class="nav" aria-label="<?t "เมนูหลัก" | "Main menu" ?>">
+      <a href="/#install"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg><?t "ติดตั้ง" | "Install" ?></a>
+      <a href="/#what"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 7.5v.5"/></svg><?t "คืออะไร" | "What it is" ?></a>
+      <a href="/#db"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><?t "ฐานข้อมูล" | "Databases" ?></a>
+      <a href="/changes"<?phs if req.path() == "/changes" { ?> aria-current="page"<?phs } ?>><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v4.5h4.5M12 7.5V12l3 2"/></svg><?t "ความเปลี่ยนแปลง" | "Changes" ?></a>
+      <a class="btn sm" href="/manual"<?phs if part == "manual" { ?> aria-current="page"<?phs } ?>><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5zM4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></svg><?t "คู่มือ" | "Manual" ?></a>
+      <?phs if req.lang() == "en" { ?>
+      <a class="lang" href="<?= req.lang_href("th") ?>" hreflang="th" lang="th" title="อ่านเป็นภาษาไทย"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3.5 9h17M3.5 15h17M12 3c2.5 2.7 3.5 5.7 3.5 9s-1 6.3-3.5 9c-2.5-2.7-3.5-5.7-3.5-9s1-6.3 3.5-9z"/></svg>ไทย</a>
+      <?phs } else { ?>
+      <a class="lang" href="<?= req.lang_href("en") ?>" hreflang="en" lang="en" title="Read in English"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3.5 9h17M3.5 15h17M12 3c2.5 2.7 3.5 5.7 3.5 9s-1 6.3-3.5 9c-2.5-2.7-3.5-5.7-3.5-9s1-6.3 3.5-9z"/></svg>EN</a>
+      <?phs } ?>
+    </nav>
+  </div>
+</header>

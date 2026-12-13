@@ -1,38 +1,64 @@
 <?phs layout "manual" ?>
-<?phs let title = "รันบน Windows กับ XAMPP, DesktopServer"; ?>
-<h1>รันบน Windows กับ XAMPP, DesktopServer</h1>
+<?phs let title = req.tr("รันบน Windows กับ XAMPP, DesktopServer", "Run on Windows with XAMPP, DesktopServer"); ?>
+<h1><?t "รันบน Windows กับ XAMPP, DesktopServer" | "Run on Windows with XAMPP, DesktopServer" ?></h1>
+<?th ?>
 <p class="lead">มี Apache อยู่ในเครื่องแล้ว (XAMPP, DesktopServer, Laragon, WampServer) ก็ใช้ภาษาไผ่ร่วมกันได้ เว็บ PHP เดิมอยู่ครบ
 เว็บภาษาไผ่ได้ชื่อของตัวเอง และ Apache เปิดปิดเว็บภาษาไผ่ไปพร้อมกับตัวเอง</p>
+<?en ?>
+<p class="lead">Already have Apache on the machine (XAMPP, DesktopServer, Laragon, WampServer)? PHS works alongside it. Your PHP sites stay as they are,
+the PHS site gets a name of its own, and Apache starts and stops the PHS site along with itself.</p>
+<?/lang ?>
 
-<h2>ทำงานอย่างไร</h2>
+<h2><?t "ทำงานอย่างไร" | "How it works" ?></h2>
+<?th ?>
 <p>PHP เป็นโมดูลที่อยู่ในตัว Apache ส่วนเว็บภาษาไผ่เป็นโปรแกรมของตัวเอง (build เป็น Rust แล้ว) Apache จึงรับคนที่เข้ามาที่พอร์ต 80 ตามเดิม
 แล้วส่งต่อให้เว็บภาษาไผ่ที่ฟังอยู่ในเครื่อง (เช่น <code>127.0.0.1:8090</code>) คนที่เปิดเว็บไม่เห็นพอร์ตนี้</p>
+<?en ?>
+<p>PHP is a module inside Apache, while a PHS site is a program of its own (already built as Rust). So Apache takes visitors on port 80 as before
+and passes them on to the PHS site listening on the machine (e.g. <code>127.0.0.1:8090</code>). Visitors never see that port.</p>
+<?/lang ?>
 <table>
-  <tr><th>ตัว</th><th>ไฟล์ตั้งค่าของ Apache</th><th>ลองแล้ว</th></tr>
-  <tr><td>DesktopServer</td><td><code>D:\DesktopServer\apache24\conf\httpd.conf</code></td><td>ลองแล้ว (Apache 2.4, 2026-12-13)</td></tr>
-  <tr><td>XAMPP</td><td><code>C:\xampp\apache\conf\httpd.conf</code></td><td>Apache 2.4 ตัวเดียวกัน ยังไม่ได้ลองบนเครื่องจริง</td></tr>
-  <tr><td>Laragon</td><td><code>C:\laragon\bin\apache\httpd-…\conf\httpd.conf</code></td><td>ยังไม่ได้ลอง</td></tr>
-  <tr><td>WampServer</td><td><code>C:\wamp64\bin\apache\apache2.4.…\conf\httpd.conf</code></td><td>ยังไม่ได้ลอง</td></tr>
+  <tr><th><?t "ตัว" | "Which" ?></th><th><?t "ไฟล์ตั้งค่าของ Apache" | "Apache's settings file" ?></th><th><?t "ลองแล้ว" | "Tried" ?></th></tr>
+  <tr><td>DesktopServer</td><td><code>D:\DesktopServer\apache24\conf\httpd.conf</code></td><td><?t "ลองแล้ว (Apache 2.4, 2026-12-13)" | "Tried (Apache 2.4, 2026-12-13)" ?></td></tr>
+  <tr><td>XAMPP</td><td><code>C:\xampp\apache\conf\httpd.conf</code></td><td><?t "Apache 2.4 ตัวเดียวกัน ยังไม่ได้ลองบนเครื่องจริง" | "The same Apache 2.4; not yet tried on a real machine" ?></td></tr>
+  <tr><td>Laragon</td><td><code>C:\laragon\bin\apache\httpd-…\conf\httpd.conf</code></td><td><?t "ยังไม่ได้ลอง" | "Not tried yet" ?></td></tr>
+  <tr><td>WampServer</td><td><code>C:\wamp64\bin\apache\apache2.4.…\conf\httpd.conf</code></td><td><?t "ยังไม่ได้ลอง" | "Not tried yet" ?></td></tr>
 </table>
 
-<h2>1. build เว็บแบบไม่มีหน้าต่าง</h2>
+<h2><?t "1. build เว็บแบบไม่มีหน้าต่าง" | "1. Build the site with no window" ?></h2>
+<?th ?>
 <p>Windows เปิดหน้าต่างดำให้ทุกโปรแกรมแบบ console ที่ Apache เปิด และถ้าใครปิดหน้าต่างนั้น เว็บก็หยุด จึง build แบบไม่มีหน้าต่าง:</p>
+<?en ?>
+<p>Windows opens a black window for every console program Apache starts, and if anyone closes that window, the site stops. So build it with no window:</p>
+<?/lang ?>
 <pre><code>cd ร้าน
 phs build --release --no-window</code></pre>
+<?th ?>
 <p>ได้โปรแกรมใน <code>target\no-window\release\</code> คัดลอกโปรแกรมนั้นกับโฟลเดอร์ <code>public\</code> ไปไว้ที่เดียวกัน เช่น <code>C:\phs\ร้าน\</code></p>
+<?en ?>
+<p>The program is in <code>target\no-window\release\</code>. Copy it and the <code>public\</code> folder to one place, e.g. <code>C:\phs\ร้าน\</code>.</p>
+<?/lang ?>
 
-<h2>2. เปิดโมดูลของ Apache</h2>
+<h2><?t "2. เปิดโมดูลของ Apache" | "2. Turn on Apache's modules" ?></h2>
+<?th ?>
 <p>ใน <code>httpd.conf</code> เอา <code>#</code> หน้าสามบรรทัดนี้ออก:</p>
+<?en ?>
+<p>In <code>httpd.conf</code>, remove the <code>#</code> in front of these three lines:</p>
+<?/lang ?>
 <pre><code>LoadModule headers_module modules/mod_headers.so
 LoadModule proxy_module modules/mod_proxy.so
 LoadModule proxy_http_module modules/mod_proxy_http.so</code></pre>
 
-<h2>3. เพิ่มไฟล์ตั้งค่าของเว็บ</h2>
+<h2><?t "3. เพิ่มไฟล์ตั้งค่าของเว็บ" | "3. Add the site's settings file" ?></h2>
+<?th ?>
 <p>สร้าง <code>conf\extra\phs-ร้าน.conf</code> แล้วเพิ่ม <code>Include conf/extra/phs-ร้าน.conf</code> ไว้บรรทัดสุดท้ายของ <code>httpd.conf</code></p>
-<pre><code># Apache เปิดเว็บตอนเริ่ม และเว็บหยุดเองเมื่อ Apache หยุด
+<?en ?>
+<p>Make <code>conf\extra\phs-ร้าน.conf</code>, then add <code>Include conf/extra/phs-ร้าน.conf</code> as the last line of <code>httpd.conf</code>.</p>
+<?/lang ?>
+<pre><code># <?t "Apache เปิดเว็บตอนเริ่ม และเว็บหยุดเองเมื่อ Apache หยุด" | "Apache starts the site when it starts, and the site stops by itself when Apache stops" ?>
 CustomLog "|C:/phs/ร้าน/ร้าน.exe --listen 127.0.0.1:8090 --root C:/phs/ร้าน --until-stdin-closes" "%h"
 
-# localhost ไว้ก่อน: ชื่อที่ไม่มีใครรู้จักไปที่ตัวแรก เว็บเดิมจึงเหมือนเดิม
+# <?t "localhost ไว้ก่อน: ชื่อที่ไม่มีใครรู้จักไปที่ตัวแรก เว็บเดิมจึงเหมือนเดิม" | "localhost first: a name nobody knows goes to the first one, so your old sites stay as they were" ?>
 &lt;VirtualHost *:80&gt;
     ServerName localhost
     ServerAlias 127.0.0.1
@@ -45,20 +71,42 @@ CustomLog "|C:/phs/ร้าน/ร้าน.exe --listen 127.0.0.1:8090 --root 
     ProxyPassReverse / http://127.0.0.1:8090/
     RequestHeader set X-Forwarded-Proto "http"
 &lt;/VirtualHost&gt;</code></pre>
+<?th ?>
 <p>ชื่อที่ลงท้ายด้วย <code>.localhost</code> เบราว์เซอร์ส่งมาที่เครื่องตัวเองเสมอ ไม่ต้องแก้ไฟล์ hosts ใช้ชื่อเป็นภาษาอังกฤษจะง่ายที่สุด เช่น <code>shop.localhost</code></p>
+<?en ?>
+<p>A browser always sends a name ending in <code>.localhost</code> to its own machine, so there is no hosts file to edit. An English name is easiest, e.g. <code>shop.localhost</code>.</p>
+<?/lang ?>
 
-<h2>4. ตรวจแล้วเริ่ม Apache ใหม่</h2>
+<h2><?t "4. ตรวจแล้วเริ่ม Apache ใหม่" | "4. Check, then restart Apache" ?></h2>
 <pre><code>C:\xampp\apache\bin\httpd.exe -t</code></pre>
+<?th ?>
 <p>ต้องได้ <code>Syntax OK</code> แล้วกด Stop และ Start Apache ในหน้าควบคุม (XAMPP Control Panel, DesktopServerManager) เปิด <code>http://shop.localhost/</code></p>
 
 <div class="note"><b>ทำไมมีเว็บสองตัวในรายการโปรแกรม:</b> Apache บน Windows มีสองตัว (ตัวหลักและตัวลูก) แต่ละตัวเปิดเว็บหนึ่งครั้ง
 ตัวที่สองเห็นว่าพอร์ตมีคนใช้แล้วก็รอเงียบ ๆ ถ้าตัวแรกหยุด ตัวที่สองรับต่อทันที และทั้งสองหยุดเมื่อ Apache หยุด</div>
+<?en ?>
+<p>You should get <code>Syntax OK</code>. Then press Stop and Start for Apache in its control panel (XAMPP Control Panel, DesktopServerManager) and open <code>http://shop.localhost/</code>.</p>
 
-<h2>เมื่อมีรุ่นใหม่</h2>
+<div class="note"><b>Why the site shows twice in the program list:</b> Apache on Windows runs as two processes (a parent and a child), and each starts the site once.
+The second sees the port already taken and waits quietly. If the first stops, the second takes over at once, and both stop when Apache stops.</div>
+<?/lang ?>
+
+<h2><?t "เมื่อมีรุ่นใหม่" | "When there is a new version" ?></h2>
+<?th ?>
 <p>build ใหม่ด้วย <code>phs build --release --no-window</code> แล้วเปลี่ยนชื่อโปรแกรมเก่าก่อน (Windows ยอมให้เปลี่ยนชื่อโปรแกรมที่รันอยู่ แต่ไม่ยอมให้เขียนทับ)
 คัดลอกตัวใหม่ไปแทน แล้วเริ่ม Apache ใหม่</p>
+<?en ?>
+<p>Build again with <code>phs build --release --no-window</code>, then rename the old program first (Windows lets you rename a running program, but not write over it).
+Copy the new one into its place, then restart Apache.</p>
+<?/lang ?>
 
-<h2>ไม่มี Apache</h2>
+<h2><?t "ไม่มี Apache" | "No Apache" ?></h2>
+<?th ?>
 <p>เว็บภาษาไผ่ตอบเองได้ เปิดหน้าต่างคำสั่งแล้วรัน <code>ร้าน.exe --listen 127.0.0.1:8080</code> ใช้ build ปกติ (ไม่ใส่ <code>--no-window</code>)
 IIS และ nginx บน Windows ยังไม่ได้ลอง</p>
 <p>เซิร์ฟเวอร์ที่เปิดเว็บให้คนทั่วไปเข้า ใช้ Linux ตาม<a href="/manual/install">หน้าติดตั้ง</a></p>
+<?en ?>
+<p>A PHS site can answer by itself: open a command window and run <code>ร้าน.exe --listen 127.0.0.1:8080</code>, from a normal build (without <code>--no-window</code>).
+IIS and nginx on Windows have not been tried yet.</p>
+<p>For a server open to the public, use Linux, as on the <a href="/manual/install">Install</a> page.</p>
+<?/lang ?>

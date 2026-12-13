@@ -1,33 +1,56 @@
 <?phs layout "manual" ?>
-<?phs let title = "ฐานข้อมูลไผ่แบบเซิร์ฟเวอร์"; ?>
+<?phs let title = req.tr("ฐานข้อมูลไผ่แบบเซิร์ฟเวอร์", "Phai SQL as a server"); ?>
 <?part "dbpick" req.path() ?>
-<h1>ฐานข้อมูลไผ่แบบเซิร์ฟเวอร์</h1>
+<h1><?t "ฐานข้อมูลไผ่แบบเซิร์ฟเวอร์" | "Phai SQL as a server" ?></h1>
+<?th ?>
 <p class="lead">phai-sql-server เปิดไฟล์ฐานข้อมูลไผ่ให้หลายโปรแกรมใช้ร่วมกันผ่านเครือข่าย พูดภาษาเดียวกับ MySQL จึงต่อด้วยที่อยู่ <code>mysql://</code></p>
+<?en ?>
+<p class="lead">phai-sql-server opens Phai SQL files for many programs to share over the network. It speaks MySQL's protocol, so you connect with a <code>mysql://</code> address.</p>
+<?/lang ?>
 
-<h2>เมื่อไรใช้แบบเซิร์ฟเวอร์</h2>
+<h2><?t "เมื่อไรใช้แบบเซิร์ฟเวอร์" | "When to use the server" ?></h2>
 <table>
-  <tr><th></th><th>ในตัวเว็บ (ไฟล์)</th><th>แบบเซิร์ฟเวอร์</th></tr>
-  <tr><td>ใครใช้ข้อมูล</td><td>เว็บนี้เว็บเดียว</td><td>หลายเว็บ หลายโปรแกรม หรือ Phai DB Studio ขณะเว็บรัน</td></tr>
-  <tr><td>ตั้งอะไรบ้าง</td><td>ไม่ต้องตั้ง</td><td>รัน phai-sql-server และตั้งผู้ใช้</td></tr>
-  <tr><td>อ่านหน้าแรก (ร้านตัวอย่าง)</td><td>0.1 ms</td><td>1.8 ms (ผ่าน socket และ login ครั้งแรกของแต่ละ thread)</td></tr>
+  <tr><th></th><th><?t "ในตัวเว็บ (ไฟล์)" | "Inside the site (a file)" ?></th><th><?t "แบบเซิร์ฟเวอร์" | "As a server" ?></th></tr>
+  <tr><td><?t "ใครใช้ข้อมูล" | "Who uses the data" ?></td><td><?t "เว็บนี้เว็บเดียว" | "This site alone" ?></td><td><?t "หลายเว็บ หลายโปรแกรม หรือ Phai DB Studio ขณะเว็บรัน" | "Many sites, many programs, or Phai DB Studio while the site runs" ?></td></tr>
+  <tr><td><?t "ตั้งอะไรบ้าง" | "What to set up" ?></td><td><?t "ไม่ต้องตั้ง" | "Nothing" ?></td><td><?t "รัน phai-sql-server และตั้งผู้ใช้" | "Run phai-sql-server and set up a user" ?></td></tr>
+  <tr><td><?t "อ่านหน้าแรก (ร้านตัวอย่าง)" | "Reading the front page (sample shop)" ?></td><td>0.1 ms</td><td><?t "1.8 ms (ผ่าน socket และ login ครั้งแรกของแต่ละ thread)" | "1.8 ms (through a socket, and a login the first time on each thread)" ?></td></tr>
 </table>
 
-<h2>ตั้งเซิร์ฟเวอร์</h2>
-<pre><code># ผู้ใช้ของเว็บ (รหัสผ่านจาก PHAI_PASSWORD หรือบรรทัดแรกที่พิมพ์)
+<h2><?t "ตั้งเซิร์ฟเวอร์" | "Set up the server" ?></h2>
+<pre><code># <?t "ผู้ใช้ของเว็บ (รหัสผ่านจาก PHAI_PASSWORD หรือบรรทัดแรกที่พิมพ์)" | "The site's user (the password from PHAI_PASSWORD, or the first line typed)" ?>
 phai-sql-server /var/lib/phai-sql --set-password shop
 
-# เปิดเซิร์ฟเวอร์ ฟังแค่เครื่องนี้
+# <?t "เปิดเซิร์ฟเวอร์ ฟังแค่เครื่องนี้" | "Start the server, listening on this machine only" ?>
 phai-sql-server /var/lib/phai-sql --listen 127.0.0.1:3307</code></pre>
+<?th ?>
 <p>แต่ละฐานคือไฟล์ <code>ชื่อ.phdb</code> ในโฟลเดอร์นั้น สร้างฐานของเว็บด้วย <code>CREATE DATABASE shop</code> (ผ่าน Phai DB Studio หรือ <code>mysql</code> ตัวไหนก็ได้)
 phai-sql-server ฟังแค่ <code>127.0.0.1</code> ถ้าไม่สั่งเป็นอื่น และไม่มี TLS ถ้าไม่ได้ให้ใบรับรอง (<code>--tls-cert</code>/<code>--tls-key</code>): ให้อยู่เครื่องเดียวกับเว็บ หรือคุยผ่าน VPN</p>
+<?en ?>
+<p>Each database is a file <code>name.phdb</code> in that folder. Make the site's database with <code>CREATE DATABASE shop</code> (from Phai DB Studio or any <code>mysql</code> client).
+phai-sql-server listens only on <code>127.0.0.1</code> unless told otherwise, and has no TLS unless given a certificate (<code>--tls-cert</code>/<code>--tls-key</code>): keep it on the same machine as the site, or talk over a VPN.</p>
+<?/lang ?>
 
-<h2>ที่อยู่</h2>
-<pre><code>PHS_DB=mysql://shop:รหัสผ่าน@127.0.0.1:3307/shop</code></pre>
+<h2><?t "ที่อยู่" | "The address" ?></h2>
+<pre><code>PHS_DB=mysql://shop:<?t "รหัสผ่าน" | "password" ?>@127.0.0.1:3307/shop</code></pre>
+<?th ?>
 <p>ใช้ SQL แบบเดียวกับ <a href="/manual/database">ฐานข้อมูลไผ่ในตัวเว็บ</a>: id ที่เพิ่มเองเขียน <code>BIGINT AUTO_INCREMENT PRIMARY KEY</code> แบบ MySQL หรือ <code>INTEGER PRIMARY KEY</code> ก็ได้
 เลขของแถวที่เพิ่งเพิ่มคือ <code>db.0.last_insert_id()?</code></p>
+<?en ?>
+<p>The SQL is the same as <a href="/manual/database">Phai SQL inside the site</a>: write an id that counts itself as <code>BIGINT AUTO_INCREMENT PRIMARY KEY</code>, as in MySQL, or as <code>INTEGER PRIMARY KEY</code>.
+The id of the row just added is <code>db.0.last_insert_id()?</code></p>
+<?/lang ?>
 
+<?th ?>
 <div class="note">phai-sql-server ให้เวลา login แต่ละครั้งรวม 10 วินาที (กันคนที่ส่งทีละไบต์ค้างไว้) การตรวจรหัสผ่านตั้งใจให้ช้า ถ้า build เว็บแบบ debug ให้ไลบรารีถูก optimize ด้วย
 <code>[profile.dev.package."*"] opt-level = 3</code> ใน <code>Cargo.toml</code> ไม่อย่างนั้นเครื่องที่ทำงานหนักอาจ login ไม่ทัน และเว็บได้ error "failed to fill whole buffer"</div>
+<?en ?>
+<div class="note">phai-sql-server gives each login 10 seconds in all (against someone who sends one byte at a time to hold it open), and checking the password is slow on purpose. If you build the site in debug, have the libraries optimized with
+<code>[profile.dev.package."*"] opt-level = 3</code> in <code>Cargo.toml</code>; otherwise a busy machine may not finish the login in time, and the site gets the error "failed to fill whole buffer".</div>
+<?/lang ?>
 
-<h2>ทดสอบแล้ว</h2>
+<h2><?t "ทดสอบแล้ว" | "Tested" ?></h2>
+<?th ?>
 <p>เทสต์ของร้านตัวอย่าง <code>shop-any</code> เปิด phai-sql-server ในโปรเซสของมันเอง สร้างผู้ใช้และฐาน แล้วรันชุดเดียวกับฐานอื่น ผ่านทุกข้อ</p>
+<?en ?>
+<p>The sample shop <code>shop-any</code>'s test starts phai-sql-server in its own process, makes the user and the database, then runs the same set as for the other databases. Every test passes.</p>
+<?/lang ?>

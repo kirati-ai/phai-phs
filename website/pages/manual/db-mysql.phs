@@ -1,44 +1,79 @@
 <?phs layout "manual" ?>
-<?phs let title = "MySQL และ MariaDB"; ?>
+<?phs let title = req.tr("MySQL และ MariaDB", "MySQL and MariaDB"); ?>
 <?part "dbpick" req.path() ?>
-<h1>MySQL และ MariaDB</h1>
+<h1><?t "MySQL และ MariaDB" | "MySQL and MariaDB" ?></h1>
+<?th ?>
 <p class="lead">ฐานข้อมูลที่โฮสต์ส่วนใหญ่มีให้ ใช้ได้ทั้ง MySQL, MariaDB, Percona Server และ TiDB ด้วยที่อยู่แบบเดียวกัน</p>
+<?en ?>
+<p class="lead">The database most hosts offer. MySQL, MariaDB, Percona Server and TiDB all work with the same kind of address.</p>
+<?/lang ?>
 
-<h2>ที่อยู่</h2>
-<pre><code>PHS_DB=mysql://shop:รหัสผ่าน@127.0.0.1:3306/shop</code></pre>
+<h2><?t "ที่อยู่" | "The address" ?></h2>
+<pre><code>PHS_DB=mysql://shop:<?t "รหัสผ่าน" | "password" ?>@127.0.0.1:3306/shop</code></pre>
+<?th ?>
 <ul>
   <li>พอร์ตไม่ได้เขียน = 3306 (TiDB ใช้ 4000) เขียน <code>mariadb://</code> แทน <code>mysql://</code> ก็ได้</li>
   <li>เซิร์ฟเวอร์อยู่เครื่องอื่น: ต่อท้าย <code>?ssl=1</code> ให้คุยกันผ่าน TLS</li>
   <li>รหัสผ่านที่มี <code>@</code> <code>:</code> <code>/</code> เขียนแบบ % (<code>@</code> คือ <code>%40</code>)</li>
 </ul>
+<?en ?>
+<ul>
+  <li>No port written = 3306 (TiDB uses 4000). <code>mariadb://</code> works in place of <code>mysql://</code></li>
+  <li>The server is on another machine: add <code>?ssl=1</code> at the end to talk over TLS</li>
+  <li>A password with <code>@</code> <code>:</code> <code>/</code> is written with % (<code>@</code> is <code>%40</code>)</li>
+</ul>
+<?/lang ?>
 
-<h2>เตรียมฐานข้อมูลให้เว็บ</h2>
+<h2><?t "เตรียมฐานข้อมูลให้เว็บ" | "Prepare a database for the site" ?></h2>
+<?th ?>
 <p>รันครั้งเดียวด้วยผู้ดูแลของ MySQL (<code>mysql -u root -p</code>): ฐานของเว็บ และผู้ใช้ที่มีสิทธิ์แค่ในฐานนั้น</p>
+<?en ?>
+<p>Run once as MySQL's administrator (<code>mysql -u root -p</code>): the site's database, and a user with rights in that database only.</p>
+<?/lang ?>
 <pre><code>CREATE DATABASE shop CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
-CREATE USER 'shop'@'127.0.0.1' IDENTIFIED BY 'รหัสผ่านยาวๆ';
-CREATE USER 'shop'@'localhost' IDENTIFIED BY 'รหัสผ่านยาวๆ';
+CREATE USER 'shop'@'127.0.0.1' IDENTIFIED BY '<?t "รหัสผ่านยาวๆ" | "a-long-password" ?>';
+CREATE USER 'shop'@'localhost' IDENTIFIED BY '<?t "รหัสผ่านยาวๆ" | "a-long-password" ?>';
 GRANT ALL ON shop.* TO 'shop'@'127.0.0.1';
 GRANT ALL ON shop.* TO 'shop'@'localhost';</code></pre>
+<?th ?>
 <ul>
   <li><b><code>utf8mb4</code></b> เก็บภาษาไทยและ emoji ได้ครบ (<code>utf8</code> แบบเก่าของ MySQL เก็บได้แค่ 3 ไบต์ต่อตัวอักษร)</li>
   <li><b>ผู้ใช้สองแถว</b> MySQL แยก <code>127.0.0.1</code> (ต่อผ่าน TCP) กับ <code>localhost</code> ออกจากกัน</li>
   <li>เมื่อสร้างตารางแล้ว ลดสิทธิ์เหลือแค่ที่เว็บใช้ได้: <code>REVOKE ALL ON shop.* FROM ...; GRANT SELECT, INSERT, UPDATE, DELETE ON shop.* TO ...;</code></li>
 </ul>
+<?en ?>
+<ul>
+  <li><b><code>utf8mb4</code></b> keeps Thai and emoji whole (MySQL's old <code>utf8</code> holds only 3 bytes per character)</li>
+  <li><b>Two user lines</b>: MySQL treats <code>127.0.0.1</code> (over TCP) and <code>localhost</code> as different</li>
+  <li>Once the tables are made, cut the rights down to what the site uses: <code>REVOKE ALL ON shop.* FROM ...; GRANT SELECT, INSERT, UPDATE, DELETE ON shop.* TO ...;</code></li>
+</ul>
+<?/lang ?>
 
-<h2>ต่างจากฐานอื่นตรงไหน</h2>
+<h2><?t "ต่างจากฐานอื่นตรงไหน" | "How it differs from the others" ?></h2>
 <table>
-  <tr><th>เรื่อง</th><th>MySQL</th></tr>
-  <tr><td>id ที่เพิ่มเอง</td><td><code>id BIGINT AUTO_INCREMENT PRIMARY KEY</code></td></tr>
-  <tr><td>เลขของแถวที่เพิ่งเพิ่ม</td><td><code>db.0.last_insert_id()?</code> หลัง <code>INSERT</code> บนการเชื่อมต่อเดียวกัน</td></tr>
-  <tr><td>ข้อความยาว</td><td><code>VARCHAR(200)</code>, ยาวมาก <code>TEXT</code></td></tr>
-  <tr><td>ที่ของค่า</td><td><code>?</code> เหมือนที่เขียน</td></tr>
+  <tr><th><?t "เรื่อง" | "What" ?></th><th>MySQL</th></tr>
+  <tr><td><?t "id ที่เพิ่มเอง" | "An id that counts itself" ?></td><td><code>id BIGINT AUTO_INCREMENT PRIMARY KEY</code></td></tr>
+  <tr><td><?t "เลขของแถวที่เพิ่งเพิ่ม" | "The id of the row just added" ?></td><td><code>db.0.last_insert_id()?</code> <?t "หลัง" | "after" ?> <code>INSERT</code> <?t "บนการเชื่อมต่อเดียวกัน" | "on the same connection" ?></td></tr>
+  <tr><td><?t "ข้อความยาว" | "Long text" ?></td><td><code>VARCHAR(200)</code>, <?t "ยาวมาก" | "very long:" ?> <code>TEXT</code></td></tr>
+  <tr><td><?t "ที่ของค่า" | "Placeholders" ?></td><td><code>?</code> <?t "เหมือนที่เขียน" | "as written" ?></td></tr>
 </table>
 
-<h2>การเชื่อมต่อที่หลุด</h2>
+<h2><?t "การเชื่อมต่อที่หลุด" | "Dropped connections" ?></h2>
+<?th ?>
 <p>MySQL ปิดการเชื่อมต่อที่ว่างนานกว่า <code>wait_timeout</code> (8 ชั่วโมง) และทุกการเชื่อมต่อเมื่อรีสตาร์ต phs-db ต่อใหม่ให้เอง
 ในการทดสอบ ผู้ดูแลสั่ง <code>KILL</code> การเชื่อมต่อของเว็บ: คำสั่งถัดไปของเว็บได้ error หนึ่งครั้ง คำสั่งหลังจากนั้นต่อใหม่และได้ข้อมูลครบ</p>
+<?en ?>
+<p>MySQL closes a connection left idle longer than <code>wait_timeout</code> (8 hours), and every connection when it restarts. phs-db connects again by itself.
+In the test, the administrator ran <code>KILL</code> on the site's connection: the site's next statement got one error, and the statements after it reconnected and got all their data.</p>
+<?/lang ?>
 
-<h2>ทดสอบแล้ว</h2>
+<h2><?t "ทดสอบแล้ว" | "Tested" ?></h2>
+<?th ?>
 <p>MySQL 8.0.27 บนเครื่องเดียวกับเว็บ ร้านตัวอย่าง <code>shop-any</code> ผ่านทุกข้อ: ตารางและสินค้าภาษาไทย, เลขใบสั่ง, สั่งพร้อมกันสามชิ้น, ล้มกลางทางแล้วย้อนทั้งหมด,
 ค่าที่พยายามเป็น SQL, 4 thread สั่งพร้อมกัน 100 ใบ, และการเชื่อมต่อที่ถูกตัด อ่านหน้าแรกบนการเชื่อมต่อที่ถือไว้ 1.8 ms
 MariaDB, Percona และ TiDB พูดโปรโตคอลเดียวกัน แต่ยังไม่ได้รันกับเว็บ</p>
+<?en ?>
+<p>MySQL 8.0.27 on the same machine as the site. The sample shop <code>shop-any</code> passes every test: tables and products in Thai, order numbers, three items ordered at once, a failure halfway that rolls everything back,
+a value that tries to be SQL, 4 threads placing 100 orders at once, and a connection that was cut. Reading the front page on a held connection: 1.8 ms.
+MariaDB, Percona and TiDB speak the same protocol, but have not yet been run with a site.</p>
+<?/lang ?>

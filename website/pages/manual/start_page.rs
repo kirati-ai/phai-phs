@@ -3,37 +3,43 @@
 use crate::phs_site::prelude::*;
 
 pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
-     let title = "ภาษาไผ่คืออะไร"; 
-    out.text("<!doctype html>\n<html lang=\"th\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>")?;
+     let title = req.tr("ภาษาไผ่คืออะไร", "What is PHS"); 
+    out.text("<!doctype html>\n<html lang=\"")?;
+    out.value(&( req.lang() ))?;
+    out.text("\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>")?;
     out.value(&( title ))?;
     out.text(" - ")?;
-    out.value(&( manual_name() ))?;
+    out.value(&( manual_name_in(req.lang()) ))?;
     out.text("</title>\n<link rel=\"stylesheet\" href=\"/site.css\">\n<link rel=\"stylesheet\" href=\"/help.css\">\n<link rel=\"icon\" href=\"/logo.svg\">\n<script")?;
     out.text(&req.nonce_attr())?;
     out.text(">try{if(JSON.parse(localStorage.getItem('phai-help-hidden'))&&innerWidth>860)document.documentElement.classList.add('nav-hidden')}catch(e){}</script>\n<script src=\"/help.js\" defer")?;
     out.text(&req.nonce_attr())?;
-    out.text("></script>\n</head>\n<body>\n<div id=\"grid-bg\" aria-hidden=\"true\"></div>\n<header class=\"top\">\n  <div class=\"wrap top-row\">\n    <a class=\"brand\" href=\"/\"><img src=\"/logo-3d.svg\" alt=\"\" width=\"86\" height=\"46\"><span><small>PHAI HYPERTEXT SERVER</small><b>ภาษาไผ่ · PHS</b></span></a>\n    <span class=\"badge\" title=\"ยังไม่ออกรุ่นจริง ลองใช้และแจ้งปัญหาได้\">รุ่นทดสอบ ")?;
-    out.value(&( version().0 ))?;
-    out.text("</span>\n    <nav class=\"nav\" aria-label=\"เมนูหลัก\">\n      <a href=\"/#install\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 3v12M7 10l5 5 5-5M4 20h16\"/></svg>ติดตั้ง</a>\n      <a href=\"/#what\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 7.5v.5\"/></svg>คืออะไร</a>\n      <a href=\"/#db\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3\"/></svg>ฐานข้อมูล</a>\n      <a href=\"/changes\"")?;
-     if req.path() == "/changes" { 
-    out.text(" aria-current=\"page\"")?;
-     } 
-    out.text("><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 12a9 9 0 1 0 3-6.7M3 4v4.5h4.5M12 7.5V12l3 2\"/></svg>ความเปลี่ยนแปลง</a>\n      <a class=\"btn sm\" href=\"/manual\" aria-current=\"page\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5zM4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5\"/></svg>คู่มือ</a>\n    </nav>\n  </div>\n</header>\n<div class=\"doc\">\n<nav id=\"nav\">\n<div class=\"nav-head\"><a class=\"brand\" href=\"/manual\">")?;
-    out.value(&( manual_name() ))?;
-    out.text("</a><button class=\"nav-close\" type=\"button\" title=\"ปิดเมนู\" aria-label=\"ปิดเมนู\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M15 6l-6 6 6 6M20 6l-6 6 6 6\"/></svg></button><input class=\"nav-search\" type=\"search\" placeholder=\"ค้นหาในเมนู…\" aria-label=\"ค้นหาในเมนู\"></div>\n<div class=\"nav-body\">\n<a href=\"/manual\"")?;
+    out.text("></script>\n</head>\n<body>\n<div id=\"grid-bg\" aria-hidden=\"true\"></div>\n")?;
+    { let part: &crate::phs_site::part_3_top::Part = &( "manual" ); crate::phs_site::part_3_top_part::render(part, req, out)?; }
+    out.text("\n<div class=\"doc\">\n<nav id=\"nav\">\n<div class=\"nav-head\"><a class=\"brand\" href=\"/manual\">")?;
+    out.value(&( manual_name_in(req.lang()) ))?;
+    out.text("</a><button class=\"nav-close\" type=\"button\" title=\"")?;
+    out.value(&(req.tr("ปิดเมนู", "Close the menu")))?;
+    out.text("\" aria-label=\"")?;
+    out.value(&(req.tr("ปิดเมนู", "Close the menu")))?;
+    out.text("\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M15 6l-6 6 6 6M20 6l-6 6 6 6\"/></svg></button><input class=\"nav-search\" type=\"search\" placeholder=\"")?;
+    out.value(&(req.tr("ค้นหาในเมนู…", "Search the menu…")))?;
+    out.text("\" aria-label=\"")?;
+    out.value(&(req.tr("ค้นหาในเมนู", "Search the menu")))?;
+    out.text("\"></div>\n<div class=\"nav-body\">\n<a href=\"/manual\"")?;
      if req.path() == "/manual" { 
     out.text(" class=\"here\" aria-current=\"page\"")?;
      } 
     out.text("><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"")?;
     out.value(&( HOME.icon ))?;
     out.text("\"/></svg><span>")?;
-    out.value(&( HOME.title ))?;
+    out.value(&( title_in(&HOME, req.lang()) ))?;
     out.text("</span></a>\n")?;
      for g in MENU { 
     out.text("<details class=\"grp\" data-key=\"")?;
     out.value(&( g.name ))?;
     out.text("\" open><summary><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M9 6l6 6-6 6\"/></svg><span>")?;
-    out.value(&( g.name ))?;
+    out.value(&( group_in(g.name, req.lang()) ))?;
     out.text("</span></summary><div class=\"grp-body\">\n")?;
      for it in g.items { 
     out.text("<a href=\"")?;
@@ -53,19 +59,128 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     out.text("</span>")?;
      } 
     out.text("<span>")?;
-    out.value(&( it.title ))?;
+    out.value(&( title_in(it, req.lang()) ))?;
     out.text("</span></a>\n")?;
      } 
     out.text("</div></details>\n")?;
      } 
-    out.text("<p class=\"nav-none\" hidden>ไม่พบหน้าที่ตรงกัน</p></div>\n</nav>\n<div class=\"nav-shade\"></div>\n<main>\n<button class=\"nav-open\" type=\"button\" title=\"เปิดเมนู\" aria-label=\"เปิดเมนู\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 6h16M4 12h16M4 18h16\"/></svg></button>\n")?;
-    out.text("<h1>ภาษาไผ่คืออะไร</h1>\n<p class=\"lead\">ภาษาสำหรับทำเว็บฝั่งเซิร์ฟเวอร์ เขียนง่ายแบบหน้าเว็บ แต่ทำงานเป็นโปรแกรม Rust</p>\n\n<h2>หนึ่งไฟล์คือหนึ่งหน้า</h2>\n<p>เขียนแบบที่คนทำเว็บคุ้นเคย: ไฟล์ <code>pages/shop.phs</code> คือหน้า <code>/shop</code> ข้างในเป็น HTML ธรรมดา\nตรงไหนอยากแสดงค่าก็ใส่ <code>&lt;?= ค่า ?&gt;</code> แก้ไฟล์แล้วบันทึก เบราว์เซอร์รีเฟรชให้เอง</p>\n<p>ก่อนขึ้นเว็บ ทุกหน้าถูกแปลงเป็นโค้ด Rust แล้ว <b>compile</b> เป็นโปรแกรมเดียว จึงได้สามอย่าง:</p>\n<table>\n  <tr><th>ได้อะไร</th><th>เพราะอะไร</th></tr>\n  <tr><td><b>ผิดตรงไหน รู้ตั้งแต่ build</b></td><td>พิมพ์ชื่อตัวแปรผิด ลืมกรณีไม่มีข้อมูล ส่งชนิดผิด compiler ไม่ยอมสร้างโปรแกรม และบอกไฟล์กับบรรทัดใน <code>.phs</code> ที่คุณเขียน คนใช้เว็บจึงไม่เจอหน้าขาวกลางคัน</td></tr>\n  <tr><td><b>เร็ว</b></td><td>ไม่มีการแปลภาษาตอนมีคนเปิดหน้า ร้านตัวอย่างอ่านสินค้า 100 แถวจากฐานข้อมูลทุกคำขอ แล้วยังตอบได้ราว 2,000 หน้าต่อวินาที (1.5 ถึง 2.2 เท่าของหน้าเดียวกันบน Apache + PHP 8.4) ใช้หน่วยความจำ 18 MB</td></tr>\n  <tr><td><b>ปลอดภัยโดยไม่ต้องจำ</b></td><td>ทุกค่าถูก escape ตามที่ที่มันอยู่ ทุกฟอร์มมีตัวกัน CSRF และบน Linux แต่ละเว็บอยู่ในกำแพงของตัวเอง</td></tr>\n</table>\n\n<h2>ไฟล์ของเว็บหนึ่งเว็บ</h2>\n<pre><code>ร้านของฉัน/\n├── Cargo.toml            ← ชื่อเว็บ และไลบรารีที่ใช้\n├── pages/                ← ที่อยู่ของไฟล์ คือที่อยู่ของหน้า\n│   ├── index.phs         ← /\n│   ├── index.rs          ← งานคิดของหน้า / (ดึงข้อมูล รับฟอร์ม)\n│   └── product/\n│       ├── [id].phs      ← /product/42  (req.param(\"id\") ได้ \"42\")\n│       └── [id].rs\n├── layouts/main.phs      ← โครงที่ทุกหน้าใช้ร่วมกัน\n├── parts/                ← ชิ้นส่วนที่ใช้ซ้ำ (การ์ดสินค้า ฯลฯ)\n├── public/               ← css รูป ไฟล์ที่ส่งตรง\n└── src/site.rs           ← ฟังก์ชันและข้อมูลที่ทุกหน้าเห็น</code></pre>\n<p>ไฟล์ที่ลงท้าย <code>_page.rs</code> และ <code>src/phs_site.rs</code> phs เขียนให้ตอน build อย่าแก้เอง (เหมือน <code>_ui.rs</code> ของฟอร์มในสตูดิโอไผ่)</p>\n\n<h2>แท็กทั้งหมด</h2>\n<table>\n  <tr><th>แท็ก</th><th>ทำอะไร</th></tr>\n  <tr><td><code>&lt;?= ค่า ?&gt;</code></td><td>แสดงค่า escape ให้เสมอตามที่ที่มันอยู่ (ข้อความ, attribute, URL, ใน <code>&lt;script&gt;</code>)</td></tr>\n  <tr><td><code>&lt;?phs ... ?&gt;</code></td><td><code>if</code>, <code>for</code>, <code>match</code>, <code>let</code> เขียนแบบ Rust มีปีกกาเปิดปิด</td></tr>\n  <tr><td><code>&lt;?part \"card\" p ?&gt;</code></td><td>ใส่ชิ้นส่วน <code>parts/card.phs</code></td></tr>\n  <tr><td><code>&lt;?raw html ?&gt;</code></td><td>HTML ที่เชื่อได้ (ค่าชนิด <code>Html</code> เท่านั้น)</td></tr>\n  <tr><td><code>&lt;?# ... ?&gt;</code></td><td>หมายเหตุ ไม่ส่งไปถึงเบราว์เซอร์</td></tr>\n  <tr><td><code>&lt;?debug ค่า ?&gt;</code></td><td>แสดงค่าเฉพาะตอน <code>phs dev</code></td></tr>\n  <tr><td><code>&lt;?slot ?&gt;</code></td><td>ใน layout เท่านั้น: ที่ที่เนื้อหาของหน้าลง</td></tr>\n</table>\n<div class=\"note\">ในหน้า <code>.phs</code> เขียน <code>fn</code>, <code>mut</code>, <code>loop</code> หรือเรียกฐานข้อมูลไม่ได้ ตั้งใจให้เป็นแบบนี้: หน้าแค่แสดงค่า งานคิดอยู่ใน <code>.rs</code>\nหน้าจึงอ่านง่าย และไม่มีทางเผลอยิง SQL ทีละแถวในลูป</div>\n\n<h2>เครื่องมือ <code>phs</code></h2>\n<table>\n  <tr><th>คำสั่ง</th><th>ทำอะไร</th></tr>\n  <tr><td><code>phs new ชื่อ</code></td><td>สร้างเว็บใหม่</td></tr>\n  <tr><td><code>phs dev</code></td><td>รันที่ http://127.0.0.1:8080 แก้ไฟล์แล้ว build และรีเฟรชให้เอง</td></tr>\n  <tr><td><code>phs check</code></td><td>ตรวจหน้าอย่างเดียว ไม่ build</td></tr>\n  <tr><td><code>phs audit</code></td><td>ตรวจโค้ดของเว็บหาสิ่งที่ไม่ปลอดภัย (เช่น SQL ที่ต่อสตริงเอง)</td></tr>\n  <tr><td><code>phs build --release</code></td><td>build เป็นโปรแกรมสำหรับขึ้นเซิร์ฟเวอร์</td></tr>\n  <tr><td><code>phs pack --sign กุญแจ.key</code></td><td>ห่อทั้งเว็บเป็นไฟล์ <code>.phsa</code> ไฟล์เดียว พร้อมลายเซ็น</td></tr>\n  <tr><td><code>phs serve</code></td><td>บนเซิร์ฟเวอร์: รันทุกเว็บของเครื่อง สลับรุ่นใหม่โดยคนใช้ไม่หลุด</td></tr>\n  <tr><td><code>phs bench URL</code></td><td>วัดความเร็วด้วยตัวเอง</td></tr>\n</table>\n\n<div class=\"try\">อ่านหน้า <a href=\"/manual/install\">ติดตั้ง</a> แล้วพิมพ์ <code>phs new ลองดู</code>, <code>cd ลองดู</code>, <code>phs dev</code> เปิด http://127.0.0.1:8080 แก้ข้อความใน <code>pages/index.phs</code> แล้วดูเบราว์เซอร์เปลี่ยนเอง</div>\n")?;
+    out.text("<p class=\"nav-none\" hidden>")?;
+    out.value(&(req.tr("ไม่พบหน้าที่ตรงกัน", "No page matches")))?;
+    out.text("</p></div>\n</nav>\n<div class=\"nav-shade\"></div>\n<main>\n<button class=\"nav-open\" type=\"button\" title=\"")?;
+    out.value(&(req.tr("เปิดเมนู", "Open the menu")))?;
+    out.text("\" aria-label=\"")?;
+    out.value(&(req.tr("เปิดเมนู", "Open the menu")))?;
+    out.text("\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 6h16M4 12h16M4 18h16\"/></svg></button>\n")?;
+     if req.lang() == "en" && req.path().starts_with("/manual/rust-") { 
+    out.text("<div class=\"note\">These Rust lessons come from Phai Studio and are in Thai for now; the English ones will follow.</div>\n")?;
+     } 
+    out.text("<h1>")?;
+    out.value(&(req.tr("ภาษาไผ่คืออะไร", "What is PHS")))?;
+    out.text("</h1>\n<p class=\"lead\">")?;
+    out.value(&(req.tr("ภาษาสำหรับทำเว็บฝั่งเซิร์ฟเวอร์ เขียนง่ายแบบหน้าเว็บ แต่ทำงานเป็นโปรแกรม Rust", "A language for the server side of the web: you write it as easily as a web page, and it runs as a Rust program.")))?;
+    out.text("</p>\n\n<h2>")?;
+    out.value(&(req.tr("หนึ่งไฟล์คือหนึ่งหน้า", "One file is one page")))?;
+    out.text("</h2>\n")?;
+    if req.lang() == "th" {
+    out.text("<p>เขียนแบบที่คนทำเว็บคุ้นเคย: ไฟล์ <code>pages/shop.phs</code> คือหน้า <code>/shop</code> ข้างในเป็น HTML ธรรมดา\nตรงไหนอยากแสดงค่าก็ใส่ <code>&lt;?= ค่า ?&gt;</code> แก้ไฟล์แล้วบันทึก เบราว์เซอร์รีเฟรชให้เอง</p>\n<p>ก่อนขึ้นเว็บ ทุกหน้าถูกแปลงเป็นโค้ด Rust แล้ว <b>compile</b> เป็นโปรแกรมเดียว จึงได้สามอย่าง:</p>\n")?;
+    } else if req.lang() == "en" {
+    out.text("<p>You write the way web people already know: the file <code>pages/shop.phs</code> is the page <code>/shop</code>, and inside it is plain HTML.\nWherever you want to show a value, put <code>&lt;?= value ?&gt;</code>. Edit the file, save, and the browser refreshes by itself.</p>\n<p>Before the site goes live, every page is turned into Rust code and <b>compiled</b> into one program. That gives you three things:</p>\n")?;
+    }
+    out.text("<table>\n  <tr><th>")?;
+    out.value(&(req.tr("ได้อะไร", "What you get")))?;
+    out.text("</th><th>")?;
+    out.value(&(req.tr("เพราะอะไร", "Why")))?;
+    out.text("</th></tr>\n")?;
+    if req.lang() == "th" {
+    out.text("  <tr><td><b>ผิดตรงไหน รู้ตั้งแต่ build</b></td><td>พิมพ์ชื่อตัวแปรผิด ลืมกรณีไม่มีข้อมูล ส่งชนิดผิด compiler ไม่ยอมสร้างโปรแกรม และบอกไฟล์กับบรรทัดใน <code>.phs</code> ที่คุณเขียน คนใช้เว็บจึงไม่เจอหน้าขาวกลางคัน</td></tr>\n  <tr><td><b>เร็ว</b></td><td>ไม่มีการแปลภาษาตอนมีคนเปิดหน้า ร้านตัวอย่างอ่านสินค้า 100 แถวจากฐานข้อมูลทุกคำขอ แล้วยังตอบได้ราว 2,000 หน้าต่อวินาที (1.5 ถึง 2.2 เท่าของหน้าเดียวกันบน Apache + PHP 8.4) ใช้หน่วยความจำ 18 MB</td></tr>\n  <tr><td><b>ปลอดภัยโดยไม่ต้องจำ</b></td><td>ทุกค่าถูก escape ตามที่ที่มันอยู่ ทุกฟอร์มมีตัวกัน CSRF และบน Linux แต่ละเว็บอยู่ในกำแพงของตัวเอง</td></tr>\n")?;
+    } else if req.lang() == "en" {
+    out.text("  <tr><td><b>Mistakes found at build time</b></td><td>A misspelt variable, a forgotten no-data case, a wrong type: the compiler will not make the program, and it names the file and line in the <code>.phs</code> you wrote. So visitors never meet a blank page halfway.</td></tr>\n  <tr><td><b>Fast</b></td><td>Nothing is interpreted when someone opens a page. The sample shop reads 100 products from the database on every request and still answers about 2,000 pages a second (1.5 to 2.2 times the same page on Apache + PHP 8.4), using 18 MB of memory.</td></tr>\n  <tr><td><b>Safe without remembering to be</b></td><td>Every value is escaped for the place it is in, every form has a CSRF guard, and on Linux each site lives behind its own wall.</td></tr>\n")?;
+    }
+    out.text("</table>\n\n<h2>")?;
+    out.value(&(req.tr("ไฟล์ของเว็บหนึ่งเว็บ", "The files of one site")))?;
+    out.text("</h2>\n<pre><code>")?;
+    out.value(&(req.tr("ร้านของฉัน", "my-shop")))?;
+    out.text("/\n├── Cargo.toml            ← ")?;
+    out.value(&(req.tr("ชื่อเว็บ และไลบรารีที่ใช้", "the site's name and the libraries it uses")))?;
+    out.text("\n├── pages/                ← ")?;
+    out.value(&(req.tr("ที่อยู่ของไฟล์ คือที่อยู่ของหน้า", "a file's path is the page's address")))?;
+    out.text("\n│   ├── index.phs         ← /\n│   ├── index.rs          ← ")?;
+    out.value(&(req.tr("งานคิดของหน้า / (ดึงข้อมูล รับฟอร์ม)", "the logic of / (fetch data, take forms)")))?;
+    out.text("\n│   └── product/\n│       ├── [id].phs      ← /product/42  (")?;
+    out.value(&(req.tr("req.param(\"id\") ได้ \"42\"", "req.param(\"id\") gives \"42\"")))?;
+    out.text(")\n│       └── [id].rs\n├── layouts/main.phs      ← ")?;
+    out.value(&(req.tr("โครงที่ทุกหน้าใช้ร่วมกัน", "the frame every page shares")))?;
+    out.text("\n├── parts/                ← ")?;
+    out.value(&(req.tr("ชิ้นส่วนที่ใช้ซ้ำ (การ์ดสินค้า ฯลฯ)", "pieces used again (a product card, ...)")))?;
+    out.text("\n├── public/               ← ")?;
+    out.value(&(req.tr("css รูป ไฟล์ที่ส่งตรง", "css, images, files sent as they are")))?;
+    out.text("\n└── src/site.rs           ← ")?;
+    out.value(&(req.tr("ฟังก์ชันและข้อมูลที่ทุกหน้าเห็น", "functions and data every page sees")))?;
+    out.text("</code></pre>\n")?;
+    if req.lang() == "th" {
+    out.text("<p>ไฟล์ที่ลงท้าย <code>_page.rs</code> และ <code>src/phs_site.rs</code> phs เขียนให้ตอน build อย่าแก้เอง (เหมือน <code>_ui.rs</code> ของฟอร์มในสตูดิโอไผ่)</p>\n")?;
+    } else if req.lang() == "en" {
+    out.text("<p>Files ending in <code>_page.rs</code>, and <code>src/phs_site.rs</code>, are written by phs at build time: don't edit them (as with a Phai Studio form's <code>_ui.rs</code>).</p>\n")?;
+    }
+    out.text("\n<h2>")?;
+    out.value(&(req.tr("แท็กทั้งหมด", "All the tags")))?;
+    out.text("</h2>\n<table>\n  <tr><th>")?;
+    out.value(&(req.tr("แท็ก", "Tag")))?;
+    out.text("</th><th>")?;
+    out.value(&(req.tr("ทำอะไร", "What it does")))?;
+    out.text("</th></tr>\n")?;
+    if req.lang() == "th" {
+    out.text("  <tr><td><code>&lt;?= ค่า ?&gt;</code></td><td>แสดงค่า escape ให้เสมอตามที่ที่มันอยู่ (ข้อความ, attribute, URL, ใน <code>&lt;script&gt;</code>)</td></tr>\n  <tr><td><code>&lt;?phs ... ?&gt;</code></td><td><code>if</code>, <code>for</code>, <code>match</code>, <code>let</code> เขียนแบบ Rust มีปีกกาเปิดปิด</td></tr>\n  <tr><td><code>&lt;?part \"card\" p ?&gt;</code></td><td>ใส่ชิ้นส่วน <code>parts/card.phs</code></td></tr>\n  <tr><td><code>&lt;?raw html ?&gt;</code></td><td>HTML ที่เชื่อได้ (ค่าชนิด <code>Html</code> เท่านั้น)</td></tr>\n  <tr><td><code>&lt;?# ... ?&gt;</code></td><td>หมายเหตุ ไม่ส่งไปถึงเบราว์เซอร์</td></tr>\n  <tr><td><code>&lt;?debug ค่า ?&gt;</code></td><td>แสดงค่าเฉพาะตอน <code>phs dev</code></td></tr>\n  <tr><td><code>&lt;?slot ?&gt;</code></td><td>ใน layout เท่านั้น: ที่ที่เนื้อหาของหน้าลง</td></tr>\n")?;
+    } else if req.lang() == "en" {
+    out.text("  <tr><td><code>&lt;?= value ?&gt;</code></td><td>Shows a value, always escaped for the place it is in (text, attribute, URL, inside <code>&lt;script&gt;</code>)</td></tr>\n  <tr><td><code>&lt;?phs ... ?&gt;</code></td><td><code>if</code>, <code>for</code>, <code>match</code>, <code>let</code>, written as Rust, with opening and closing braces</td></tr>\n  <tr><td><code>&lt;?part \"card\" p ?&gt;</code></td><td>Puts in the piece <code>parts/card.phs</code></td></tr>\n  <tr><td><code>&lt;?raw html ?&gt;</code></td><td>Trusted HTML (values of type <code>Html</code> only)</td></tr>\n  <tr><td><code>&lt;?# ... ?&gt;</code></td><td>A note, never sent to the browser</td></tr>\n  <tr><td><code>&lt;?debug value ?&gt;</code></td><td>Shows a value only under <code>phs dev</code></td></tr>\n  <tr><td><code>&lt;?slot ?&gt;</code></td><td>In a layout only: where the page's content goes</td></tr>\n")?;
+    }
+    out.text("</table>\n")?;
+    if req.lang() == "th" {
+    out.text("<div class=\"note\">ในหน้า <code>.phs</code> เขียน <code>fn</code>, <code>mut</code>, <code>loop</code> หรือเรียกฐานข้อมูลไม่ได้ ตั้งใจให้เป็นแบบนี้: หน้าแค่แสดงค่า งานคิดอยู่ใน <code>.rs</code>\nหน้าจึงอ่านง่าย และไม่มีทางเผลอยิง SQL ทีละแถวในลูป</div>\n")?;
+    } else if req.lang() == "en" {
+    out.text("<div class=\"note\">A <code>.phs</code> page cannot have <code>fn</code>, <code>mut</code>, <code>loop</code>, or call the database. That is on purpose: a page only shows values, and the logic lives in the <code>.rs</code>.\nSo pages stay easy to read, and there is no way to slip into sending SQL one row at a time inside a loop.</div>\n")?;
+    }
+    out.text("\n<h2>")?;
+    out.value(&(req.tr("เครื่องมือ", "The tool")))?;
+    out.text(" <code>phs</code></h2>\n<table>\n  <tr><th>")?;
+    out.value(&(req.tr("คำสั่ง", "Command")))?;
+    out.text("</th><th>")?;
+    out.value(&(req.tr("ทำอะไร", "What it does")))?;
+    out.text("</th></tr>\n  <tr><td><code>phs new ")?;
+    out.value(&(req.tr("ชื่อ", "name")))?;
+    out.text("</code></td><td>")?;
+    out.value(&(req.tr("สร้างเว็บใหม่", "Makes a new site")))?;
+    out.text("</td></tr>\n  <tr><td><code>phs dev</code></td><td>")?;
+    out.value(&(req.tr("รันที่ http://127.0.0.1:8080 แก้ไฟล์แล้ว build และรีเฟรชให้เอง", "Runs at http://127.0.0.1:8080; edit a file and it builds and refreshes by itself")
+))?;
+    out.text("</td></tr>\n  <tr><td><code>phs check</code></td><td>")?;
+    out.value(&(req.tr("ตรวจหน้าอย่างเดียว ไม่ build", "Checks the pages only, no build")))?;
+    out.text("</td></tr>\n  <tr><td><code>phs audit</code></td><td>")?;
+    out.value(&(req.tr("ตรวจโค้ดของเว็บหาสิ่งที่ไม่ปลอดภัย (เช่น SQL ที่ต่อสตริงเอง)", "Looks through the site's code for unsafe things (such as SQL built by joining strings)")))?;
+    out.text("</td></tr>\n  <tr><td><code>phs build --release</code></td><td>")?;
+    out.value(&(req.tr("build เป็นโปรแกรมสำหรับขึ้นเซิร์ฟเวอร์", "Builds the program for the server")))?;
+    out.text("</td></tr>\n  <tr><td><code>phs pack --sign ")?;
+    out.value(&(req.tr("กุญแจ", "key")))?;
+    out.text(".key</code></td><td>")?;
+    out.value(&(req.tr("ห่อทั้งเว็บเป็นไฟล์", "Packs the whole site into one")))?;
+    out.text(" <code>.phsa</code> ")?;
+    out.value(&(req.tr("ไฟล์เดียว พร้อมลายเซ็น", "file, signed")))?;
+    out.text("</td></tr>\n  <tr><td><code>phs serve</code></td><td>")?;
+    out.value(&(req.tr("บนเซิร์ฟเวอร์: รันทุกเว็บของเครื่อง สลับรุ่นใหม่โดยคนใช้ไม่หลุด", "On the server: runs every site on the machine, and swaps in new versions without dropping visitors")))?;
+    out.text("</td></tr>\n  <tr><td><code>phs bench URL</code></td><td>")?;
+    out.value(&(req.tr("วัดความเร็วด้วยตัวเอง", "Measures speed for you")))?;
+    out.text("</td></tr>\n</table>\n\n")?;
+    if req.lang() == "th" {
+    out.text("<div class=\"try\">อ่านหน้า <a href=\"/manual/install\">ติดตั้ง</a> แล้วพิมพ์ <code>phs new ลองดู</code>, <code>cd ลองดู</code>, <code>phs dev</code> เปิด http://127.0.0.1:8080 แก้ข้อความใน <code>pages/index.phs</code> แล้วดูเบราว์เซอร์เปลี่ยนเอง</div>\n")?;
+    } else if req.lang() == "en" {
+    out.text("<div class=\"try\">Read <a href=\"/manual/install\">Install</a>, then type <code>phs new try</code>, <code>cd try</code>, <code>phs dev</code>. Open http://127.0.0.1:8080, change some text in <code>pages/index.phs</code>, and watch the browser change by itself.</div>\n")?;
+    }
     out.text("<div class=\"pager\">")?;
      if let Some(p) = prev_of(req.path()) { 
     out.text("<a href=\"")?;
     out.url(&( p.href ))?;
     out.text("\">← ")?;
-    out.value(&( p.title ))?;
+    out.value(&( title_in(p, req.lang()) ))?;
     out.text("</a>")?;
      } else { 
     out.text("<span></span>")?;
@@ -74,23 +189,11 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     out.text("<a href=\"")?;
     out.url(&( n.href ))?;
     out.text("\">")?;
-    out.value(&( n.title ))?;
+    out.value(&( title_in(n, req.lang()) ))?;
     out.text(" →</a>")?;
      } 
-    out.text("</div>\n</main>\n</div>\n<footer class=\"foot\">\n  <div class=\"wrap\">\n    <div class=\"foot-head\">\n      <img src=\"/logo-3d.svg\" alt=\"ภาษาไผ่ · PHS\" width=\"180\" height=\"97\">\n      <div>\n        <p class=\"foot-lead\">ภาษาไผ่ · PHS เป็นวิทยาทาน: ใช้ฟรีทุกงาน เรียนได้ ต่อยอดได้ (MIT) พัฒนาโดยครอบครัวไผ่ของ <a href=\"https://www.monrak.net/\">Monrak Net</a>\n        เราได้เรียนรู้มากมายจากซอฟต์แวร์ของคนอื่น จึงให้ซอฟต์แวร์ตระกูลไผ่คืนกลับไป</p>\n        <p class=\"foot-note\">ตอนนี้เป็น<b>รุ่นทดสอบ ")?;
-    out.value(&( version().0 ))?;
-    out.text("</b> ยังไม่ออกรุ่นจริง ทุกการเปลี่ยนแปลงและการแก้บั๊กบันทึกพร้อมวันที่ใน <a href=\"/changes\">ความเปลี่ยนแปลง</a></p>\n      </div>\n    </div>\n    <div class=\"foot-cols\">\n      <div>\n        <h4>ภาษาไผ่</h4>\n        <a href=\"/#install\">ติดตั้ง</a>\n        <a href=\"/#what\">คืออะไร</a>\n        <a href=\"/#safe\">ความปลอดภัย</a>\n        <a href=\"/#db\">ฐานข้อมูล</a>\n        <a href=\"/changes\">ความเปลี่ยนแปลง</a>\n      </div>\n      <div>\n        <h4>เรียน</h4>\n        <a href=\"/manual/start\">ภาษาไผ่คืออะไร</a>\n        <a href=\"/manual/install\">ติดตั้ง</a>\n        <a href=\"/manual/tutorial\">ร้านแรก ทีละขั้น</a>\n        <a href=\"/manual/rust-01\">เรียน Rust 11 บท</a>\n      </div>\n      <div>\n        <h4>ตระกูลไผ่</h4>\n")?;
-     for k in FAMILY { 
-    out.text("        <a href=\"")?;
-    out.url(&( k.href ))?;
-    out.text("\">")?;
-    out.value(&( k.name ))?;
-    out.text("</a>\n")?;
-     } 
-    out.text("      </div>\n      <div>\n        <h4>สิทธิ์</h4>\n        <span>MIT License</span>\n        <span>ชื่อและโลโก้ภาษาไผ่ เป็นของ Monrak Net</span>\n      </div>\n    </div>\n    <p class=\"copy\">Copyright © 2026 Phai Family by Monrak Net (กีรติ กิจติคุณ) · ภาษาไผ่ พัฒนาด้วยภาษา Rust · เว็บนี้เขียนด้วยภาษาไผ่</p>\n    <p class=\"copy build\" title=\"รหัสรุ่นคำนวณจากทุกไฟล์ของเว็บ เปลี่ยนเมื่อเว็บเปลี่ยน / the build id changes whenever the site does\">รุ่นเว็บ <code>")?;
-    out.value(&( BUILD.id ))?;
-    out.text("</code> · build เมื่อ ")?;
-    out.value(&( BUILD.thai() ))?;
-    out.text("</p>\n  </div>\n</footer>\n</body>\n</html>\n")?;
+    out.text("</div>\n</main>\n</div>\n")?;
+    crate::phs_site::part_2_foot_part::render(req, out)?;
+    out.text("\n</body>\n</html>\n")?;
     Ok(())
 }

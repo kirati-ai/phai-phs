@@ -43,7 +43,10 @@ pub struct Item {
     pub pos: Pos,
 }
 
-const TAGS: &str = "<?= <?raw <?phs <?part <?# <?debug <?slot";
+const TAGS: &str = "<?= <?raw <?phs <?part <?# <?debug <?slot <?t <?th <?en <?/lang";
+
+/// The languages a page may be written in, as phs::lang::LANGS: `<?th ?>`, `<?en ?>`.
+pub const LANGS: &[&str] = &["th", "en"];
 
 /// Reads a whole file into pieces, then takes away the lines that hold only statements.
 pub fn read(src: &str) -> Result<Vec<Item>> {
@@ -51,6 +54,8 @@ pub fn read(src: &str) -> Result<Vec<Item>> {
     let mut items = Vec::new();
     let mut pos = Pos::new(1, 1);
     let mut rest = src;
+    // `<?th ?> ... <?en ?> ... <?/lang ?>` open: where, and the languages it has had
+    let mut lang_open: Option<(Pos, Vec<&'static str>)> = None;
     while !rest.is_empty() {
         let Some(at) = rest.find("<?") else {
             push_text(&mut items, rest, pos);
@@ -88,14 +93,97 @@ pub fn read(src: &str) -> Result<Vec<Item>> {
                 Piece::Slot
             }
             "part" => part(code)?,
-            _ => unreachable!(),
+            // `<?t "ไทย" | "English" ?>`: a value, as `<?= req.tr("ไทย", "English") ?>`
+            "t" => Piece::Echo(words(code)?),
+            "/lang" => {
+                empty_tag(body, body_pos, name)?;
+                if lang_open.take().is_none() {
+                    return Err(Error::new(tag_pos, "<?/lang ?> ไม่มี <?th ?> หรือ <?en ?> เปิดก่อน", "<?/lang ?> has no <?th ?> or <?en ?> open before it"));
+                }
+                Piece::Stmt(Code { text: "}".into(), pos: body_pos })
+            }
+            lang => {
+                // `<?th ?>`, `<?en ?>`: the part after it is in that language, up to the next one
+                // or `<?/lang ?>`
+                empty_tag(body, body_pos, name)?;
+                let lang = LANGS.iter().copied().find(|l| *l == lang).unwrap();
+                let text = match &mut lang_open {
+                    None => {
+                        lang_open = Some((tag_pos, vec![lang]));
+                        format!("if req.lang() == \"{lang}\" {{")
+                    }
+                    Some((_, seen)) => {
+                        if seen.contains(&lang) {
+                            return Err(Error::new(tag_pos, format!("<?{lang} ?> ซ้ำในชุดเดียวกัน: ปิดชุดด้วย <?/lang ?> ก่อน"), format!("<?{lang} ?> twice in one set: close the set with <?/lang ?> first")));
+                        }
+                        seen.push(lang);
+                        format!("}} else if req.lang() == \"{lang}\" {{")
+                    }
+                };
+                Piece::Stmt(Code { text, pos: body_pos })
+            }
         };
         items.push(Item { piece, pos: tag_pos });
         let whole = after_name + end + 2;
         pos = tag_pos.after(&rest[..whole]);
         rest = &rest[whole..];
     }
+    if let Some((at, _)) = lang_open {
+        return Err(Error::new(at, "ชุดภาษานี้ไม่มี <?/lang ?> ปิด", "this set of languages is never closed by <?/lang ?>"));
+    }
     Ok(trim_statement_lines(items))
+}
+
+fn empty_tag(body: &str, pos: Pos, name: &str) -> Result<()> {
+    if !body.trim().is_empty() {
+        return Err(Error::new(pos, format!("<?{name} ?> ไม่รับอะไรข้างใน"), format!("<?{name} ?> takes nothing inside")));
+    }
+    Ok(())
+}
+
+/// `<?t "ไทย" | "English" ?>`: one value for each language, in the order of [`LANGS`], a `|`
+/// between (not inside a string, brackets or `||`), as `req.tr(th, en)`.
+fn words(code: Code) -> Result<Code> {
+    let b = code.text.as_bytes();
+    let (mut depth, mut i, mut cut) = (0i32, 0usize, Vec::new());
+    while i < b.len() {
+        match b[i] {
+            b'"' => {
+                i += 1;
+                while i < b.len() && b[i] != b'"' {
+                    if b[i] == b'\\' {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+            }
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth -= 1,
+            b'|' if depth == 0 => {
+                if b.get(i + 1) == Some(&b'|') {
+                    i += 1;
+                } else {
+                    cut.push(i);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    let mut parts = Vec::new();
+    let mut from = 0;
+    for c in cut.iter().copied().chain(std::iter::once(b.len())) {
+        parts.push(code.text[from..c].trim().to_string());
+        from = c + 1;
+    }
+    if parts.len() != LANGS.len() || parts.iter().any(|p| p.is_empty()) {
+        return Err(Error::new(
+            code.pos,
+            "<?t ?> ต้องมีทั้งไทยและอังกฤษ คั่นด้วย | เช่น <?t \"ติดตั้ง\" | \"Install\" ?>",
+            "<?t ?> needs Thai and English with | between, as <?t \"ติดตั้ง\" | \"Install\" ?>",
+        ));
+    }
+    Ok(Code { text: format!("req.tr({})", parts.join(", ")), pos: code.pos })
 }
 
 fn push_text(items: &mut Vec<Item>, text: &str, pos: Pos) {
@@ -111,7 +199,12 @@ fn tag_name(s: &str) -> Option<(&'static str, usize)> {
     if s.starts_with("<?#") {
         return Some(("#", 3));
     }
-    for name in ["raw", "phs", "part", "debug", "slot"] {
+    if let Some(after) = s[2..].strip_prefix("/lang") {
+        if after.is_empty() || after.starts_with(|c: char| c.is_whitespace()) || after.starts_with("?>") {
+            return Some(("/lang", 7));
+        }
+    }
+    for name in ["raw", "phs", "part", "debug", "slot", "th", "en", "t"] {
         if let Some(after) = s[2..].strip_prefix(name) {
             if after.is_empty() || after.starts_with(|c: char| c.is_whitespace()) || after.starts_with("?>") {
                 return Some((name, 2 + name.len()));
@@ -373,6 +466,34 @@ mod tests {
             kinds(&items),
             vec!["T\"<h1>\"", "Euser.name", "T\"</h1>\"", "Rintro", "Slet a = 1;", "Pcard:p", "Pfooter:", "C", "Da", "slot"]
         );
+    }
+
+    #[test]
+    fn a_page_in_two_languages() {
+        let src = "<h1><?t \"ติดตั้ง\" | \"Install\" ?></h1>\n<?th ?>\n<p>ไทย</p>\n<?en ?>\n<p>English</p>\n<?/lang ?>\n";
+        let items = read(src).unwrap();
+        assert_eq!(
+            kinds(&items),
+            vec!["T\"<h1>\"", "Ereq.tr(\"ติดตั้ง\", \"Install\")", "T\"</h1>\\n\"", "Sif req.lang() == \"th\" {", "T\"<p>ไทย</p>\\n\"", "S} else if req.lang() == \"en\" {", "T\"<p>English</p>\\n\"", "S}"]
+        );
+        // a | inside a string, brackets or || is not between languages
+        let items = read("<?t \"a|b\" | f(x | y) ?><?t a || b | c ?>").unwrap();
+        assert_eq!(kinds(&items), vec!["Ereq.tr(\"a|b\", f(x | y))", "Ereq.tr(a || b, c)"]);
+        // English first is as good; one language alone in a set is too
+        assert!(read("<?en ?>a<?th ?>b<?/lang ?>").is_ok() && read("<?en ?>a<?/lang ?>").is_ok());
+        for (bad, says) in [
+            ("<?t \"ไทย\" ?>", "needs Thai and English"),
+            ("<?t \"a\" | \"b\" | \"c\" ?>", "needs Thai and English"),
+            ("<?t \"a\" | ?>", "needs Thai and English"),
+            ("<?th ?>a", "never closed by <?/lang ?>"),
+            ("a<?/lang ?>", "has no <?th ?> or <?en ?> open"),
+            ("<?th ?>a<?th ?>b<?/lang ?>", "twice in one set"),
+            ("<?th x ?>a<?/lang ?>", "takes nothing inside"),
+            ("<?thai ?>", "unknown tag"),
+        ] {
+            let e = read(bad).unwrap_err().to_string();
+            assert!(e.contains(says), "{bad}: {e}");
+        }
     }
 
     #[test]

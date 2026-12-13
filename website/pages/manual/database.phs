@@ -1,63 +1,123 @@
 <?phs layout "manual" ?>
-<?phs let title = "ฐานข้อมูลไผ่ในตัวเว็บ"; ?>
+<?phs let title = req.tr("ฐานข้อมูลไผ่ในตัวเว็บ", "Phai SQL inside the site"); ?>
 <?part "dbpick" req.path() ?>
-<h1>ฐานข้อมูลไผ่ในตัวเว็บ</h1>
+<h1><?t "ฐานข้อมูลไผ่ในตัวเว็บ" | "Phai SQL inside the site" ?></h1>
+<?th ?>
 <p class="lead">เริ่มที่ฐานข้อมูลไผ่ · Phai SQL: อยู่ในโปรแกรมเดียวกับเว็บ ไม่ต้องตั้งเซิร์ฟเวอร์ฐานข้อมูล ไม่ต้องมีรหัสผ่านให้หลุด</p>
+<?en ?>
+<p class="lead">Start with Phai SQL: it lives in the same program as the site. No database server to set up, no password to leak.</p>
+<?/lang ?>
 
-<h2>ทำไมเริ่มที่ฐานข้อมูลไผ่</h2>
+<h2><?t "ทำไมเริ่มที่ฐานข้อมูลไผ่" | "Why start with Phai SQL" ?></h2>
 <table>
-  <tr><th></th><th>ฐานข้อมูลไผ่ · Phai SQL</th></tr>
-  <tr><td>ติดตั้ง</td><td>ไม่ต้อง: เป็นไลบรารีที่ build รวมเข้าไปในโปรแกรมของเว็บ</td></tr>
+  <tr><th></th><th><?t "ฐานข้อมูลไผ่ · Phai SQL" | "Phai SQL" ?></th></tr>
+  <tr><td><?t "ติดตั้ง" | "Install" ?></td><td><?t "ไม่ต้อง: เป็นไลบรารีที่ build รวมเข้าไปในโปรแกรมของเว็บ" | "Nothing to install: it is a library built into the site's program" ?></td></tr>
+<?th ?>
   <tr><td>ข้อมูลอยู่ที่ไหน</td><td>ไฟล์เดียว เช่น <code>shop.phdb</code> ในโฟลเดอร์ข้อมูลของเว็บ สำรองก็คัดลอกไฟล์ (หรือ <code>backup_to</code> ขณะเว็บรันอยู่)</td></tr>
-  <tr><td>เร็ว</td><td>ไม่มี socket คั่น ไม่ต้อง login ทุกคำขอ ร้านตัวอย่างอ่าน 100 แถวทุกคำขอ ตอบได้ราว 2,000 หน้าต่อวินาที</td></tr>
-  <tr><td>เปิดดูด้วยอะไร</td><td>รูปแบบไฟล์เดียวกับ SQLite: ออกแบบตาราง ดูข้อมูล รัน SQL ได้ใน สตูดิโอฐานข้อมูลไผ่ · Phai DB Studio</td></tr>
-  <tr><td>ปลอดภัย</td><td>เข้ารหัสทั้งไฟล์ได้ (รูปแบบเดียวกับ SQLCipher 4) และบน Linux กำแพงของเว็บให้เว็บเขียนได้แค่โฟลเดอร์ข้อมูลของตัวเอง</td></tr>
+<?en ?>
+  <tr><td>Where the data is</td><td>One file, such as <code>shop.phdb</code> in the site's data folder. To back up, copy the file (or <code>backup_to</code> while the site runs)</td></tr>
+<?/lang ?>
+  <tr><td><?t "เร็ว" | "Fast" ?></td><td><?t "ไม่มี socket คั่น ไม่ต้อง login ทุกคำขอ ร้านตัวอย่างอ่าน 100 แถวทุกคำขอ ตอบได้ราว 2,000 หน้าต่อวินาที" | "No socket in between, no login on each request. The sample shop reads 100 rows on every request and answers about 2,000 pages a second" ?></td></tr>
+  <tr><td><?t "เปิดดูด้วยอะไร" | "What opens it" ?></td><td><?t "รูปแบบไฟล์เดียวกับ SQLite: ออกแบบตาราง ดูข้อมูล รัน SQL ได้ใน สตูดิโอฐานข้อมูลไผ่ · Phai DB Studio" | "The same file format as SQLite: design tables, look at the data and run SQL in Phai DB Studio" ?></td></tr>
+  <tr><td><?t "ปลอดภัย" | "Safe" ?></td><td><?t "เข้ารหัสทั้งไฟล์ได้ (รูปแบบเดียวกับ SQLCipher 4) และบน Linux กำแพงของเว็บให้เว็บเขียนได้แค่โฟลเดอร์ข้อมูลของตัวเอง" | "The whole file can be encrypted (the same format as SQLCipher 4), and on Linux the site's wall lets the site write only to its own data folder" ?></td></tr>
 </table>
+<?th ?>
 <p>เว็บส่วนใหญ่ (ร้านค้า ระบบในสำนักงาน ระบบจองคิว) ใช้ฐานข้อมูลไผ่ได้ตั้งแต่วันแรกจนโตมาก ถ้าต้องต่อฐานข้อมูลที่มีอยู่แล้ว (MySQL, PostgreSQL, SQL Server, Firebird) <a href="/manual/db">เลือกฐานข้อมูล</a> ได้</p>
+<?en ?>
+<p>Most sites (shops, office systems, booking queues) can use Phai SQL from the first day until they grow very large. To connect to a database you already have (MySQL, PostgreSQL, SQL Server, Firebird), <a href="/manual/db">choose a database</a>.</p>
+<?/lang ?>
 
-<h2>1. เพิ่ม phai-sql ใน <code>Cargo.toml</code></h2>
+<h2><?t "1. เพิ่ม phai-sql ใน" | "1. Add phai-sql to" ?> <code>Cargo.toml</code></h2>
 <pre><code><?= CARGO ?></code></pre>
+<?th ?>
 <p>(ที่อยู่ <code>path</code> คือที่ที่คุณวางต้นฉบับ phai-sql ไว้ ตามหน้า <a href="/manual/install">ติดตั้ง</a> ข้อ 2)</p>
+<?en ?>
+<p>(<code>path</code> is where you put phai-sql's source, as in step 2 of <a href="/manual/install">Install</a>)</p>
+<?/lang ?>
 
-<h2>2. <code>Db</code> และ <code>open_db</code> ใน <code>src/site.rs</code></h2>
+<h2>2. <code>Db</code> <?t "และ" | "and" ?> <code>open_db</code> <?t "ใน" | "in" ?> <code>src/site.rs</code></h2>
+<?th ?>
 <p>ถ้า <code>src/site.rs</code> มี <code>pub struct Db</code> และ <code>pub fn open_db()</code> ภาษาไผ่จะเปิดฐานข้อมูลให้หนึ่งตัวต่อ thread ตอนเริ่ม แล้วส่ง <code>db</code> ให้ <code>load</code> และ <code>post_...</code> ของทุกหน้า</p>
 <p>นี่คือ <code>src/site.rs</code> ของร้านจาก <a href="/manual/tutorial">ร้านแรก ทีละขั้น</a> ที่ย้ายสินค้ามาไว้ในฐานข้อมูลแล้ว:</p>
+<?en ?>
+<p>If <code>src/site.rs</code> has <code>pub struct Db</code> and <code>pub fn open_db()</code>, PHS opens one database per thread at start, then hands <code>db</code> to every page's <code>load</code> and <code>post_...</code>.</p>
+<p>This is the shop's <code>src/site.rs</code> from <a href="/manual/tutorial">A first shop, step by step</a>, with its products moved into the database:</p>
+<?/lang ?>
 <pre><code><?= SITE ?></code></pre>
+<?th ?>
 <ul>
   <li><b><code>data_dir()</code></b> ตอนเขียนใช้ <code>data/</code> บนเซิร์ฟเวอร์ <code>phs serve</code> บอกโฟลเดอร์ของเว็บผ่าน <code>PHS_DATA</code> (อยู่นอก <code>public/</code> เสมอ ไม่มีทางถูกดาวน์โหลด)</li>
   <li><b><code>MAKING</code></b> ทุก thread เรียก <code>open_db</code> พร้อมกันตอนเริ่ม ตัวล็อกนี้ให้ thread แรกสร้างไฟล์คนเดียว ที่เหลือรอแล้วเปิดไฟล์ที่สร้างเสร็จแล้ว</li>
   <li><b><code>product_of</code></b> แปลงแถวของ SQL (<code>Value</code>) เป็น <code>Product</code> ของร้าน หน้า <code>.phs</code> จึงเห็นแต่ชนิดของร้าน ไม่เห็น SQL</li>
   <li>เมธอดของร้าน (<code>products</code>, <code>product</code>, <code>order</code>) อยู่บน <code>Db</code> หน้าเรียก <code>db.products()?</code> ได้เลย</li>
 </ul>
+<?en ?>
+<ul>
+  <li><b><code>data_dir()</code></b> uses <code>data/</code> while you write; on the server, <code>phs serve</code> gives the site's folder in <code>PHS_DATA</code> (always outside <code>public/</code>, so it can never be downloaded)</li>
+  <li><b><code>MAKING</code></b> every thread calls <code>open_db</code> at once at start; this lock lets the first thread alone make the file, and the rest wait, then open the finished file</li>
+  <li><b><code>product_of</code></b> turns an SQL row (<code>Value</code>) into the shop's <code>Product</code>, so the <code>.phs</code> page sees only the shop's types, never SQL</li>
+  <li>The shop's methods (<code>products</code>, <code>product</code>, <code>order</code>) are on <code>Db</code>; a page just calls <code>db.products()?</code></li>
+</ul>
+<?/lang ?>
 
-<h2>3. ใช้ในหน้า</h2>
+<h2><?t "3. ใช้ในหน้า" | "3. Use it in a page" ?></h2>
 <pre><code><?= PRODUCT_RS ?></code></pre>
+<?th ?>
 <p><code>db.order(...)</code> คืนเลขใบสั่งที่ฐานข้อมูลเพิ่งสร้าง (<code>last_insert_rowid</code>) หน้า <code>.phs</code> ไม่ต้องเปลี่ยนเลย</p>
 <div class="note">หน้า <code>.phs</code> มองไม่เห็น <code>db</code> ตั้งใจให้เป็นแบบนี้: ทุกการอ่านเขียนฐานข้อมูลอยู่ใน <code>.rs</code> จึงไม่มีทางเผลอยิง SQL ทีละแถวในลูปของหน้า</div>
+<?en ?>
+<p><code>db.order(...)</code> returns the order number the database just made (<code>last_insert_rowid</code>). The <code>.phs</code> page does not change at all.</p>
+<div class="note">A <code>.phs</code> page cannot see <code>db</code>, on purpose: every database read and write is in the <code>.rs</code>, so a page can never slip into running SQL row by row in its loop.</div>
+<?/lang ?>
 
-<h2>4. คำสั่งที่ใช้บ่อย</h2>
+<h2><?t "4. คำสั่งที่ใช้บ่อย" | "4. Common calls" ?></h2>
 <table>
-  <tr><th>เมธอด</th><th>ทำอะไร</th></tr>
+  <tr><th><?t "เมธอด" | "Method" ?></th><th><?t "ทำอะไร" | "What it does" ?></th></tr>
+<?th ?>
   <tr><td><code>query(sql, &amp;[ค่า])</code></td><td>SELECT ได้ <code>.columns</code> และ <code>.rows</code> (แถวละ <code>Vec&lt;Value&gt;</code>)</td></tr>
   <tr><td><code>query_each(sql, &amp;[ค่า], &amp;mut |แถว| ...)</code></td><td>SELECT ทีละแถวโดยไม่เก็บทั้งหมดไว้ในหน่วยความจำ (ตารางใหญ่ ส่งออก CSV) closure คืน <code>false</code> เมื่อพอแล้ว</td></tr>
   <tr><td><code>execute(sql, &amp;[ค่า])</code></td><td>CREATE, INSERT, UPDATE, DELETE, BEGIN, COMMIT คั่นหลายคำสั่งด้วย <code>;</code> ได้ คืนจำนวนแถวที่เปลี่ยน</td></tr>
   <tr><td><code>last_insert_rowid()</code></td><td>id ของแถวที่ INSERT ล่าสุดของการเชื่อมต่อนี้</td></tr>
   <tr><td><code>backup_to(ไฟล์ใหม่)</code></td><td>สำรองทั้งฐานข้อมูลขณะเว็บรันอยู่</td></tr>
+<?en ?>
+  <tr><td><code>query(sql, &amp;[values])</code></td><td>SELECT; gives <code>.columns</code> and <code>.rows</code> (each row a <code>Vec&lt;Value&gt;</code>)</td></tr>
+  <tr><td><code>query_each(sql, &amp;[values], &amp;mut |row| ...)</code></td><td>SELECT one row at a time without keeping them all in memory (big tables, CSV export); the closure returns <code>false</code> when it has enough</td></tr>
+  <tr><td><code>execute(sql, &amp;[values])</code></td><td>CREATE, INSERT, UPDATE, DELETE, BEGIN, COMMIT; several statements may be split by <code>;</code>. Returns the number of rows changed</td></tr>
+  <tr><td><code>last_insert_rowid()</code></td><td>The id of the row this connection last INSERTed</td></tr>
+  <tr><td><code>backup_to(new_file)</code></td><td>Backs up the whole database while the site runs</td></tr>
+<?/lang ?>
 </table>
+<?th ?>
 <p><code>Value</code> มี <code>Null</code>, <code>Integer</code>, <code>Real</code>, <code>Text</code>, <code>Blob</code> และแปลงจากค่าของ Rust ได้ด้วย <code>.into()</code> (<code>i64</code>, <code>i32</code>, <code>f64</code>, <code>&amp;str</code>, <code>String</code>, <code>Vec&lt;u8&gt;</code>)</p>
+<?en ?>
+<p><code>Value</code> has <code>Null</code>, <code>Integer</code>, <code>Real</code>, <code>Text</code>, <code>Blob</code>, and Rust values turn into it with <code>.into()</code> (<code>i64</code>, <code>i32</code>, <code>f64</code>, <code>&amp;str</code>, <code>String</code>, <code>Vec&lt;u8&gt;</code>)</p>
+<?/lang ?>
 
-<h3>ส่งค่าเป็น parameter เสมอ</h3>
+<h3><?t "ส่งค่าเป็น parameter เสมอ" | "Always pass values as parameters" ?></h3>
 <pre><code><?= PARAMS ?></code></pre>
+<?th ?>
 <div class="warn"><code>phs audit</code> เตือนทุกที่ที่สร้าง SQL ด้วย <code>format!</code> ถ้าจำเป็นจริง (เช่นชื่อคอลัมน์ที่ให้คนเลือกเรียง) ให้ตรวจค่ากับรายการที่ยอมรับก่อนเสมอ</div>
+<?en ?>
+<div class="warn"><code>phs audit</code> warns at every place SQL is built with <code>format!</code>. If you truly need it (such as a column people pick to sort by), always check the value against a list of allowed ones first.</div>
+<?/lang ?>
 
-<h3>หลายคำสั่งที่ต้องสำเร็จพร้อมกัน</h3>
+<h3><?t "หลายคำสั่งที่ต้องสำเร็จพร้อมกัน" | "Several statements that must all succeed" ?></h3>
 <pre><code><?= TX ?></code></pre>
+<?th ?>
 <p>ถ้าคำสั่งไหนผิด <code>?</code> พาออกจากฟังก์ชันก่อนถึง <code>COMMIT</code> และไม่มีอะไรลงฐานข้อมูล</p>
+<?en ?>
+<p>If any statement fails, <code>?</code> leaves the function before <code>COMMIT</code>, and nothing reaches the database.</p>
+<?/lang ?>
 
-<h2>5. ดูข้อมูลด้วยสตูดิโอฐานข้อมูลไผ่</h2>
+<h2><?t "5. ดูข้อมูลด้วยสตูดิโอฐานข้อมูลไผ่" | "5. Look at the data in Phai DB Studio" ?></h2>
+<?th ?>
 <p>เปิดไฟล์ <code>data/shop.phdb</code> ใน สตูดิโอฐานข้อมูลไผ่ · Phai DB Studio ได้เลย: ดูตาราง แก้ข้อมูล รัน SQL ออกแบบตารางใหม่ แล้วให้เว็บใช้</p>
+<?en ?>
+<p>Open <code>data/shop.phdb</code> in Phai DB Studio as it is: look at tables, edit data, run SQL, design new tables, then let the site use them.</p>
+<?/lang ?>
 
-<h2>ทดสอบแล้ว</h2>
+<h2><?t "ทดสอบแล้ว" | "Tested" ?></h2>
+<?th ?>
 <p>ร้านตัวอย่าง <code>manual/examples/shop-db</code> มีเทสต์ 12 ข้อ ของการใช้ฐานข้อมูลไผ่แบบที่เว็บใช้จริง ผ่านทั้งหมด:</p>
 <ul>
   <li>8 thread สั่งพร้อมกัน 400 ใบ ไม่หาย ไม่ซ้ำ</li>
@@ -72,5 +132,25 @@
   <li>ค่าที่พยายามเป็น SQL ถูกเก็บเป็นข้อความ</li>
   <li>สองหน้าเขียนพร้อมกัน: หน้าที่สองรอ แล้วได้ <code>Busy</code> เมื่อรอนานเกิน ไม่ค้าง</li>
 </ul>
+<?en ?>
+<p>The sample shop <code>manual/examples/shop-db</code> has 12 tests of Phai SQL used the way a real site uses it. All pass:</p>
+<ul>
+  <li>8 threads place 400 orders at once: none lost, none doubled</li>
+  <li>A transaction that fails halfway leaves nothing in the database</li>
+  <li>An encrypted file does not open with the wrong key, and holds no plain text</li>
+  <li>Backup (<code>backup_to</code>) while people are ordering: every backup file opens and is complete</li>
+  <li>A 200,000-row table read one row at a time with <code>query_each</code>, never all loaded into memory</li>
+  <li>Thai, NULL and a 1 MB BLOB come back as they went in</li>
+  <li>5 kinds of damaged file give an error and do not bring the site down</li>
+  <li>Disk full: the write is refused, the old data is whole, and writing goes on when there is room (found and fixed in phai-sql)</li>
+  <li>A write that fails in the middle of a commit: the same connection sees the file as before the write, and can write again</li>
+  <li>A value that tries to be SQL is stored as text</li>
+  <li>Two pages write at once: the second waits, then gets <code>Busy</code> if it waits too long; nothing hangs</li>
+</ul>
+<?/lang ?>
 
+<?th ?>
 <div class="try">เพิ่มคอลัมน์ <code>stock</code> ให้ตาราง <code>product</code> แสดงในหน้าสินค้า และใช้ BEGIN ... COMMIT ตามข้อ 4 ลดจำนวนตอนสั่งซื้อ (ลบ <code>data/shop.phdb</code> ก่อน เพื่อให้ <code>open_db</code> สร้างตารางใหม่)</div>
+<?en ?>
+<div class="try">Add a <code>stock</code> column to the <code>product</code> table, show it on the product page, and use BEGIN ... COMMIT as in step 4 to lower it when someone orders (delete <code>data/shop.phdb</code> first, so <code>open_db</code> makes the tables again)</div>
+<?/lang ?>

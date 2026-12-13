@@ -4,36 +4,42 @@ use crate::phs_site::prelude::*;
 
 pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
      let title = "SQL Server"; 
-    out.text("<!doctype html>\n<html lang=\"th\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>")?;
+    out.text("<!doctype html>\n<html lang=\"")?;
+    out.value(&( req.lang() ))?;
+    out.text("\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>")?;
     out.value(&( title ))?;
     out.text(" - ")?;
-    out.value(&( manual_name() ))?;
+    out.value(&( manual_name_in(req.lang()) ))?;
     out.text("</title>\n<link rel=\"stylesheet\" href=\"/site.css\">\n<link rel=\"stylesheet\" href=\"/help.css\">\n<link rel=\"icon\" href=\"/logo.svg\">\n<script")?;
     out.text(&req.nonce_attr())?;
     out.text(">try{if(JSON.parse(localStorage.getItem('phai-help-hidden'))&&innerWidth>860)document.documentElement.classList.add('nav-hidden')}catch(e){}</script>\n<script src=\"/help.js\" defer")?;
     out.text(&req.nonce_attr())?;
-    out.text("></script>\n</head>\n<body>\n<div id=\"grid-bg\" aria-hidden=\"true\"></div>\n<header class=\"top\">\n  <div class=\"wrap top-row\">\n    <a class=\"brand\" href=\"/\"><img src=\"/logo-3d.svg\" alt=\"\" width=\"86\" height=\"46\"><span><small>PHAI HYPERTEXT SERVER</small><b>ภาษาไผ่ · PHS</b></span></a>\n    <span class=\"badge\" title=\"ยังไม่ออกรุ่นจริง ลองใช้และแจ้งปัญหาได้\">รุ่นทดสอบ ")?;
-    out.value(&( version().0 ))?;
-    out.text("</span>\n    <nav class=\"nav\" aria-label=\"เมนูหลัก\">\n      <a href=\"/#install\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 3v12M7 10l5 5 5-5M4 20h16\"/></svg>ติดตั้ง</a>\n      <a href=\"/#what\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 7.5v.5\"/></svg>คืออะไร</a>\n      <a href=\"/#db\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3\"/></svg>ฐานข้อมูล</a>\n      <a href=\"/changes\"")?;
-     if req.path() == "/changes" { 
-    out.text(" aria-current=\"page\"")?;
-     } 
-    out.text("><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 12a9 9 0 1 0 3-6.7M3 4v4.5h4.5M12 7.5V12l3 2\"/></svg>ความเปลี่ยนแปลง</a>\n      <a class=\"btn sm\" href=\"/manual\" aria-current=\"page\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5zM4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5\"/></svg>คู่มือ</a>\n    </nav>\n  </div>\n</header>\n<div class=\"doc\">\n<nav id=\"nav\">\n<div class=\"nav-head\"><a class=\"brand\" href=\"/manual\">")?;
-    out.value(&( manual_name() ))?;
-    out.text("</a><button class=\"nav-close\" type=\"button\" title=\"ปิดเมนู\" aria-label=\"ปิดเมนู\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M15 6l-6 6 6 6M20 6l-6 6 6 6\"/></svg></button><input class=\"nav-search\" type=\"search\" placeholder=\"ค้นหาในเมนู…\" aria-label=\"ค้นหาในเมนู\"></div>\n<div class=\"nav-body\">\n<a href=\"/manual\"")?;
+    out.text("></script>\n</head>\n<body>\n<div id=\"grid-bg\" aria-hidden=\"true\"></div>\n")?;
+    { let part: &crate::phs_site::part_3_top::Part = &( "manual" ); crate::phs_site::part_3_top_part::render(part, req, out)?; }
+    out.text("\n<div class=\"doc\">\n<nav id=\"nav\">\n<div class=\"nav-head\"><a class=\"brand\" href=\"/manual\">")?;
+    out.value(&( manual_name_in(req.lang()) ))?;
+    out.text("</a><button class=\"nav-close\" type=\"button\" title=\"")?;
+    out.value(&(req.tr("ปิดเมนู", "Close the menu")))?;
+    out.text("\" aria-label=\"")?;
+    out.value(&(req.tr("ปิดเมนู", "Close the menu")))?;
+    out.text("\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M15 6l-6 6 6 6M20 6l-6 6 6 6\"/></svg></button><input class=\"nav-search\" type=\"search\" placeholder=\"")?;
+    out.value(&(req.tr("ค้นหาในเมนู…", "Search the menu…")))?;
+    out.text("\" aria-label=\"")?;
+    out.value(&(req.tr("ค้นหาในเมนู", "Search the menu")))?;
+    out.text("\"></div>\n<div class=\"nav-body\">\n<a href=\"/manual\"")?;
      if req.path() == "/manual" { 
     out.text(" class=\"here\" aria-current=\"page\"")?;
      } 
     out.text("><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"")?;
     out.value(&( HOME.icon ))?;
     out.text("\"/></svg><span>")?;
-    out.value(&( HOME.title ))?;
+    out.value(&( title_in(&HOME, req.lang()) ))?;
     out.text("</span></a>\n")?;
      for g in MENU { 
     out.text("<details class=\"grp\" data-key=\"")?;
     out.value(&( g.name ))?;
     out.text("\" open><summary><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M9 6l6 6-6 6\"/></svg><span>")?;
-    out.value(&( g.name ))?;
+    out.value(&( group_in(g.name, req.lang()) ))?;
     out.text("</span></summary><div class=\"grp-body\">\n")?;
      for it in g.items { 
     out.text("<a href=\"")?;
@@ -53,20 +59,98 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     out.text("</span>")?;
      } 
     out.text("<span>")?;
-    out.value(&( it.title ))?;
+    out.value(&( title_in(it, req.lang()) ))?;
     out.text("</span></a>\n")?;
      } 
     out.text("</div></details>\n")?;
      } 
-    out.text("<p class=\"nav-none\" hidden>ไม่พบหน้าที่ตรงกัน</p></div>\n</nav>\n<div class=\"nav-shade\"></div>\n<main>\n<button class=\"nav-open\" type=\"button\" title=\"เปิดเมนู\" aria-label=\"เปิดเมนู\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 6h16M4 12h16M4 18h16\"/></svg></button>\n")?;
+    out.text("<p class=\"nav-none\" hidden>")?;
+    out.value(&(req.tr("ไม่พบหน้าที่ตรงกัน", "No page matches")))?;
+    out.text("</p></div>\n</nav>\n<div class=\"nav-shade\"></div>\n<main>\n<button class=\"nav-open\" type=\"button\" title=\"")?;
+    out.value(&(req.tr("เปิดเมนู", "Open the menu")))?;
+    out.text("\" aria-label=\"")?;
+    out.value(&(req.tr("เปิดเมนู", "Open the menu")))?;
+    out.text("\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 6h16M4 12h16M4 18h16\"/></svg></button>\n")?;
+     if req.lang() == "en" && req.path().starts_with("/manual/rust-") { 
+    out.text("<div class=\"note\">These Rust lessons come from Phai Studio and are in Thai for now; the English ones will follow.</div>\n")?;
+     } 
     { let part: &crate::phs_site::part_1_dbpick::Part = &( req.path() ); crate::phs_site::part_1_dbpick_part::render(part, req, out)?; }
-    out.text("\n<h1>SQL Server</h1>\n<p class=\"lead\">ระบบเดิมของสำนักงานที่อยู่บน SQL Server ต่อจากเว็บภาษาไผ่บน Linux ได้ตรง ๆ ไม่ต้องมีไดรเวอร์ของ Windows</p>\n\n<h2>ที่อยู่</h2>\n<pre><code>PHS_DB=sqlserver://shop:รหัสผ่าน@127.0.0.1:1433/shop?trust_cert=1</code></pre>\n<ul>\n  <li>เขียน <code>mssql://</code> ก็ได้ พอร์ตไม่ได้เขียน = 1433</li>\n  <li><b><code>trust_cert=1</code></b> SQL Server เข้ารหัสการเชื่อมต่อด้วยใบรับรองที่มันทำเอง (ไม่มีใครรับรอง) แบบเดียวกับ \"Trust server certificate\" ของ SSMS\n      ถ้าเซิร์ฟเวอร์มีใบรับรองจริง ไม่ต้องใส่</li>\n  <li><b>ต้องเป็นพอร์ต</b> ไม่ใช่ชื่อ instance (<code>.\\SQLEXPRESS</code>) SQL Server Express ตั้งมาให้ใช้พอร์ตที่สุ่มทุกครั้งที่เริ่ม\n      ให้ตั้งพอร์ตตายตัวใน SQL Server Configuration Manager: Protocols for SQLEXPRESS &gt; TCP/IP &gt; IP Addresses &gt; IPAll: ลบ TCP Dynamic Ports ใส่ TCP Port 1433 แล้วรีสตาร์ตบริการ</li>\n</ul>\n\n<h2>เตรียมฐานข้อมูลให้เว็บ</h2>\n<p>เว็บล็อกอินด้วยผู้ใช้ของ SQL Server (SQL login) เซิร์ฟเวอร์ต้องเปิด \"SQL Server and Windows Authentication mode\" ไว้ แล้วรันด้วยผู้ดูแล (<code>sqlcmd -S .\\SQLEXPRESS -E -C</code>):</p>\n<pre><code>CREATE DATABASE shop COLLATE Thai_100_CI_AS;\nCREATE LOGIN shop WITH PASSWORD = N'รหัสผ่านยาวๆ', DEFAULT_DATABASE = shop;\nGO\nUSE shop;\nCREATE USER shop FOR LOGIN shop;\nALTER ROLE db_owner ADD MEMBER shop;\nGO</code></pre>\n<p>เมื่อสร้างตารางแล้ว ลดสิทธิ์เหลือ <code>db_datareader</code> และ <code>db_datawriter</code> แทน <code>db_owner</code></p>\n\n<h2>ต่างจากฐานอื่นตรงไหน</h2>\n<table>\n  <tr><th>เรื่อง</th><th>SQL Server</th></tr>\n  <tr><td>id ที่เพิ่มเอง</td><td><code>id BIGINT IDENTITY(1,1) PRIMARY KEY</code></td></tr>\n  <tr><td>เลขของแถวที่เพิ่งเพิ่ม</td><td><code>INSERT INTO orders (product, qty) OUTPUT INSERTED.id VALUES (?, ?)</code> แล้วอ่านด้วย <code>db.0.value(...)</code>\n      (<code>last_insert_id()</code> ก็ได้ แต่มันอ่าน <code>@@IDENTITY</code> ซึ่งผิดเมื่อมี trigger ไปเพิ่มแถวในตารางอื่น <code>OUTPUT</code> ถูกเสมอ)</td></tr>\n  <tr><td>ข้อความภาษาไทย</td><td><code>NVARCHAR(200)</code> (ตัว N คือ Unicode) หรือฐานที่ใช้ collation <code>Thai_100_CI_AS</code></td></tr>\n  <tr><td>ที่ของค่า</td><td>เขียน <code>?</code> phs-db แปลงเป็น <code>@P1</code>, <code>@P2</code> ให้เอง</td></tr>\n  <tr><td>จำกัดจำนวนแถว</td><td><code>SELECT TOP 50 ...</code> หรือ <code>ORDER BY ... OFFSET 0 ROWS FETCH NEXT 50 ROWS ONLY</code> (ไม่มี <code>LIMIT</code>)</td></tr>\n</table>\n\n<h2>ทดสอบแล้ว</h2>\n<p>SQL Server 2025 Express (17.0) บนเครื่องเดียวกับเว็บ ร้านตัวอย่าง <code>shop-any</code> ผ่านทุกข้อ: ตารางและสินค้าภาษาไทย, เลขใบสั่งด้วย <code>OUTPUT</code>,\nสั่งพร้อมกันสามชิ้น, ล้มกลางทางแล้วย้อนทั้งหมด, ค่าที่พยายามเป็น SQL และ 4 thread สั่งพร้อมกัน 100 ใบ อ่านหน้าแรกบนการเชื่อมต่อที่ถือไว้ 1.3 ms</p>\n")?;
+    out.text("\n<h1>SQL Server</h1>\n")?;
+    if req.lang() == "th" {
+    out.text("<p class=\"lead\">ระบบเดิมของสำนักงานที่อยู่บน SQL Server ต่อจากเว็บภาษาไผ่บน Linux ได้ตรง ๆ ไม่ต้องมีไดรเวอร์ของ Windows</p>\n")?;
+    } else if req.lang() == "en" {
+    out.text("<p class=\"lead\">An office's existing system on SQL Server connects straight from a PHS site on Linux, with no Windows driver needed.</p>\n")?;
+    }
+    out.text("\n<h2>")?;
+    out.value(&(req.tr("ที่อยู่", "The address")))?;
+    out.text("</h2>\n<pre><code>PHS_DB=sqlserver://shop:")?;
+    out.value(&(req.tr("รหัสผ่าน", "password")))?;
+    out.text("@127.0.0.1:1433/shop?trust_cert=1</code></pre>\n")?;
+    if req.lang() == "th" {
+    out.text("<ul>\n  <li>เขียน <code>mssql://</code> ก็ได้ พอร์ตไม่ได้เขียน = 1433</li>\n  <li><b><code>trust_cert=1</code></b> SQL Server เข้ารหัสการเชื่อมต่อด้วยใบรับรองที่มันทำเอง (ไม่มีใครรับรอง) แบบเดียวกับ \"Trust server certificate\" ของ SSMS\n      ถ้าเซิร์ฟเวอร์มีใบรับรองจริง ไม่ต้องใส่</li>\n  <li><b>ต้องเป็นพอร์ต</b> ไม่ใช่ชื่อ instance (<code>.\\SQLEXPRESS</code>) SQL Server Express ตั้งมาให้ใช้พอร์ตที่สุ่มทุกครั้งที่เริ่ม\n      ให้ตั้งพอร์ตตายตัวใน SQL Server Configuration Manager: Protocols for SQLEXPRESS &gt; TCP/IP &gt; IP Addresses &gt; IPAll: ลบ TCP Dynamic Ports ใส่ TCP Port 1433 แล้วรีสตาร์ตบริการ</li>\n</ul>\n")?;
+    } else if req.lang() == "en" {
+    out.text("<ul>\n  <li><code>mssql://</code> works too. No port written = 1433</li>\n  <li><b><code>trust_cert=1</code></b> SQL Server encrypts the connection with a certificate it made itself (nobody vouches for it), the same as SSMS's \"Trust server certificate\".\n      If the server has a real certificate, leave it out</li>\n  <li><b>It must be a port</b>, not an instance name (<code>.\\SQLEXPRESS</code>). SQL Server Express comes set to a random port each time it starts.\n      Give it a fixed port in SQL Server Configuration Manager: Protocols for SQLEXPRESS &gt; TCP/IP &gt; IP Addresses &gt; IPAll: clear TCP Dynamic Ports, put 1433 in TCP Port, then restart the service</li>\n</ul>\n")?;
+    }
+    out.text("\n<h2>")?;
+    out.value(&(req.tr("เตรียมฐานข้อมูลให้เว็บ", "Prepare a database for the site")))?;
+    out.text("</h2>\n")?;
+    if req.lang() == "th" {
+    out.text("<p>เว็บล็อกอินด้วยผู้ใช้ของ SQL Server (SQL login) เซิร์ฟเวอร์ต้องเปิด \"SQL Server and Windows Authentication mode\" ไว้ แล้วรันด้วยผู้ดูแล (<code>sqlcmd -S .\\SQLEXPRESS -E -C</code>):</p>\n")?;
+    } else if req.lang() == "en" {
+    out.text("<p>The site logs in as an SQL Server user (an SQL login), so the server must have \"SQL Server and Windows Authentication mode\" on. Then run as the administrator (<code>sqlcmd -S .\\SQLEXPRESS -E -C</code>):</p>\n")?;
+    }
+    out.text("<pre><code>CREATE DATABASE shop COLLATE Thai_100_CI_AS;\nCREATE LOGIN shop WITH PASSWORD = N'")?;
+    out.value(&(req.tr("รหัสผ่านยาวๆ", "a-long-password")))?;
+    out.text("', DEFAULT_DATABASE = shop;\nGO\nUSE shop;\nCREATE USER shop FOR LOGIN shop;\nALTER ROLE db_owner ADD MEMBER shop;\nGO</code></pre>\n<p>")?;
+    out.value(&(req.tr("เมื่อสร้างตารางแล้ว ลดสิทธิ์เหลือ", "Once the tables are made, cut the rights down to")))?;
+    out.text(" <code>db_datareader</code> ")?;
+    out.value(&(req.tr("และ", "and")))?;
+    out.text(" <code>db_datawriter</code> ")?;
+    out.value(&(req.tr("แทน", "in place of")))?;
+    out.text(" <code>db_owner</code></p>\n\n<h2>")?;
+    out.value(&(req.tr("ต่างจากฐานอื่นตรงไหน", "How it differs from the others")))?;
+    out.text("</h2>\n<table>\n  <tr><th>")?;
+    out.value(&(req.tr("เรื่อง", "What")))?;
+    out.text("</th><th>SQL Server</th></tr>\n  <tr><td>")?;
+    out.value(&(req.tr("id ที่เพิ่มเอง", "An id that counts itself")))?;
+    out.text("</td><td><code>id BIGINT IDENTITY(1,1) PRIMARY KEY</code></td></tr>\n")?;
+    if req.lang() == "th" {
+    out.text("  <tr><td>เลขของแถวที่เพิ่งเพิ่ม</td><td><code>INSERT INTO orders (product, qty) OUTPUT INSERTED.id VALUES (?, ?)</code> แล้วอ่านด้วย <code>db.0.value(...)</code>\n      (<code>last_insert_id()</code> ก็ได้ แต่มันอ่าน <code>@@IDENTITY</code> ซึ่งผิดเมื่อมี trigger ไปเพิ่มแถวในตารางอื่น <code>OUTPUT</code> ถูกเสมอ)</td></tr>\n")?;
+    } else if req.lang() == "en" {
+    out.text("  <tr><td>The id of the row just added</td><td><code>INSERT INTO orders (product, qty) OUTPUT INSERTED.id VALUES (?, ?)</code>, then read it with <code>db.0.value(...)</code>\n      (<code>last_insert_id()</code> works too, but it reads <code>@@IDENTITY</code>, which is wrong when a trigger adds a row to another table; <code>OUTPUT</code> is always right)</td></tr>\n")?;
+    }
+    out.text("  <tr><td>")?;
+    out.value(&(req.tr("ข้อความภาษาไทย", "Thai text")))?;
+    out.text("</td><td><code>NVARCHAR(200)</code> ")?;
+    out.value(&(req.tr("(ตัว N คือ Unicode) หรือฐานที่ใช้ collation", "(the N is for Unicode), or a database with the collation")))?;
+    out.text(" <code>Thai_100_CI_AS</code></td></tr>\n  <tr><td>")?;
+    out.value(&(req.tr("ที่ของค่า", "Placeholders")))?;
+    out.text("</td><td>")?;
+    out.value(&(req.tr("เขียน", "Write")))?;
+    out.text(" <code>?</code> ")?;
+    out.value(&(req.tr("phs-db แปลงเป็น", "and phs-db turns it into")))?;
+    out.text(" <code>@P1</code>, <code>@P2</code> ")?;
+    out.value(&(req.tr("ให้เอง", "for you")))?;
+    out.text("</td></tr>\n  <tr><td>")?;
+    out.value(&(req.tr("จำกัดจำนวนแถว", "At most so many rows")))?;
+    out.text("</td><td><code>SELECT TOP 50 ...</code> ")?;
+    out.value(&(req.tr("หรือ", "or")))?;
+    out.text(" <code>ORDER BY ... OFFSET 0 ROWS FETCH NEXT 50 ROWS ONLY</code> (")?;
+    out.value(&(req.tr("ไม่มี", "there is no")))?;
+    out.text(" <code>LIMIT</code>)</td></tr>\n</table>\n\n<h2>")?;
+    out.value(&(req.tr("ทดสอบแล้ว", "Tested")))?;
+    out.text("</h2>\n")?;
+    if req.lang() == "th" {
+    out.text("<p>SQL Server 2025 Express (17.0) บนเครื่องเดียวกับเว็บ ร้านตัวอย่าง <code>shop-any</code> ผ่านทุกข้อ: ตารางและสินค้าภาษาไทย, เลขใบสั่งด้วย <code>OUTPUT</code>,\nสั่งพร้อมกันสามชิ้น, ล้มกลางทางแล้วย้อนทั้งหมด, ค่าที่พยายามเป็น SQL และ 4 thread สั่งพร้อมกัน 100 ใบ อ่านหน้าแรกบนการเชื่อมต่อที่ถือไว้ 1.3 ms</p>\n")?;
+    } else if req.lang() == "en" {
+    out.text("<p>SQL Server 2025 Express (17.0) on the same machine as the site. The sample shop <code>shop-any</code> passes every test: tables and products in Thai, order numbers with <code>OUTPUT</code>,\nthree items ordered at once, a failure halfway that rolls everything back, a value that tries to be SQL, and 4 threads placing 100 orders at once. Reading the front page on a held connection: 1.3 ms.</p>\n")?;
+    }
     out.text("<div class=\"pager\">")?;
      if let Some(p) = prev_of(req.path()) { 
     out.text("<a href=\"")?;
     out.url(&( p.href ))?;
     out.text("\">← ")?;
-    out.value(&( p.title ))?;
+    out.value(&( title_in(p, req.lang()) ))?;
     out.text("</a>")?;
      } else { 
     out.text("<span></span>")?;
@@ -75,23 +159,11 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     out.text("<a href=\"")?;
     out.url(&( n.href ))?;
     out.text("\">")?;
-    out.value(&( n.title ))?;
+    out.value(&( title_in(n, req.lang()) ))?;
     out.text(" →</a>")?;
      } 
-    out.text("</div>\n</main>\n</div>\n<footer class=\"foot\">\n  <div class=\"wrap\">\n    <div class=\"foot-head\">\n      <img src=\"/logo-3d.svg\" alt=\"ภาษาไผ่ · PHS\" width=\"180\" height=\"97\">\n      <div>\n        <p class=\"foot-lead\">ภาษาไผ่ · PHS เป็นวิทยาทาน: ใช้ฟรีทุกงาน เรียนได้ ต่อยอดได้ (MIT) พัฒนาโดยครอบครัวไผ่ของ <a href=\"https://www.monrak.net/\">Monrak Net</a>\n        เราได้เรียนรู้มากมายจากซอฟต์แวร์ของคนอื่น จึงให้ซอฟต์แวร์ตระกูลไผ่คืนกลับไป</p>\n        <p class=\"foot-note\">ตอนนี้เป็น<b>รุ่นทดสอบ ")?;
-    out.value(&( version().0 ))?;
-    out.text("</b> ยังไม่ออกรุ่นจริง ทุกการเปลี่ยนแปลงและการแก้บั๊กบันทึกพร้อมวันที่ใน <a href=\"/changes\">ความเปลี่ยนแปลง</a></p>\n      </div>\n    </div>\n    <div class=\"foot-cols\">\n      <div>\n        <h4>ภาษาไผ่</h4>\n        <a href=\"/#install\">ติดตั้ง</a>\n        <a href=\"/#what\">คืออะไร</a>\n        <a href=\"/#safe\">ความปลอดภัย</a>\n        <a href=\"/#db\">ฐานข้อมูล</a>\n        <a href=\"/changes\">ความเปลี่ยนแปลง</a>\n      </div>\n      <div>\n        <h4>เรียน</h4>\n        <a href=\"/manual/start\">ภาษาไผ่คืออะไร</a>\n        <a href=\"/manual/install\">ติดตั้ง</a>\n        <a href=\"/manual/tutorial\">ร้านแรก ทีละขั้น</a>\n        <a href=\"/manual/rust-01\">เรียน Rust 11 บท</a>\n      </div>\n      <div>\n        <h4>ตระกูลไผ่</h4>\n")?;
-     for k in FAMILY { 
-    out.text("        <a href=\"")?;
-    out.url(&( k.href ))?;
-    out.text("\">")?;
-    out.value(&( k.name ))?;
-    out.text("</a>\n")?;
-     } 
-    out.text("      </div>\n      <div>\n        <h4>สิทธิ์</h4>\n        <span>MIT License</span>\n        <span>ชื่อและโลโก้ภาษาไผ่ เป็นของ Monrak Net</span>\n      </div>\n    </div>\n    <p class=\"copy\">Copyright © 2026 Phai Family by Monrak Net (กีรติ กิจติคุณ) · ภาษาไผ่ พัฒนาด้วยภาษา Rust · เว็บนี้เขียนด้วยภาษาไผ่</p>\n    <p class=\"copy build\" title=\"รหัสรุ่นคำนวณจากทุกไฟล์ของเว็บ เปลี่ยนเมื่อเว็บเปลี่ยน / the build id changes whenever the site does\">รุ่นเว็บ <code>")?;
-    out.value(&( BUILD.id ))?;
-    out.text("</code> · build เมื่อ ")?;
-    out.value(&( BUILD.thai() ))?;
-    out.text("</p>\n  </div>\n</footer>\n</body>\n</html>\n")?;
+    out.text("</div>\n</main>\n</div>\n")?;
+    crate::phs_site::part_2_foot_part::render(req, out)?;
+    out.text("\n</body>\n</html>\n")?;
     Ok(())
 }

@@ -1940,6 +1940,7 @@ fn answer<D: 'static>(shared: &Shared<D>, http: phai_http::Request, form: Option
             return send_reply(wire, refusal(why, req.set.borrow().clone()), &cfg.root).is_ok();
         }
     }
+    crate::lang::remember(&req);
     let result = catch_unwind(AssertUnwindSafe(|| {
         let mut ans = Answer::for_request(&mut *wire, cfg.dev, &cfg.root, &req);
         (shared.site.call)(i, &mut req, db, &mut ans)

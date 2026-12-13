@@ -4,36 +4,42 @@ use crate::phs_site::prelude::*;
 
 pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
      let title = "Firebird"; 
-    out.text("<!doctype html>\n<html lang=\"th\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>")?;
+    out.text("<!doctype html>\n<html lang=\"")?;
+    out.value(&( req.lang() ))?;
+    out.text("\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>")?;
     out.value(&( title ))?;
     out.text(" - ")?;
-    out.value(&( manual_name() ))?;
+    out.value(&( manual_name_in(req.lang()) ))?;
     out.text("</title>\n<link rel=\"stylesheet\" href=\"/site.css\">\n<link rel=\"stylesheet\" href=\"/help.css\">\n<link rel=\"icon\" href=\"/logo.svg\">\n<script")?;
     out.text(&req.nonce_attr())?;
     out.text(">try{if(JSON.parse(localStorage.getItem('phai-help-hidden'))&&innerWidth>860)document.documentElement.classList.add('nav-hidden')}catch(e){}</script>\n<script src=\"/help.js\" defer")?;
     out.text(&req.nonce_attr())?;
-    out.text("></script>\n</head>\n<body>\n<div id=\"grid-bg\" aria-hidden=\"true\"></div>\n<header class=\"top\">\n  <div class=\"wrap top-row\">\n    <a class=\"brand\" href=\"/\"><img src=\"/logo-3d.svg\" alt=\"\" width=\"86\" height=\"46\"><span><small>PHAI HYPERTEXT SERVER</small><b>ภาษาไผ่ · PHS</b></span></a>\n    <span class=\"badge\" title=\"ยังไม่ออกรุ่นจริง ลองใช้และแจ้งปัญหาได้\">รุ่นทดสอบ ")?;
-    out.value(&( version().0 ))?;
-    out.text("</span>\n    <nav class=\"nav\" aria-label=\"เมนูหลัก\">\n      <a href=\"/#install\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 3v12M7 10l5 5 5-5M4 20h16\"/></svg>ติดตั้ง</a>\n      <a href=\"/#what\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 7.5v.5\"/></svg>คืออะไร</a>\n      <a href=\"/#db\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3\"/></svg>ฐานข้อมูล</a>\n      <a href=\"/changes\"")?;
-     if req.path() == "/changes" { 
-    out.text(" aria-current=\"page\"")?;
-     } 
-    out.text("><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 12a9 9 0 1 0 3-6.7M3 4v4.5h4.5M12 7.5V12l3 2\"/></svg>ความเปลี่ยนแปลง</a>\n      <a class=\"btn sm\" href=\"/manual\" aria-current=\"page\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5zM4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5\"/></svg>คู่มือ</a>\n    </nav>\n  </div>\n</header>\n<div class=\"doc\">\n<nav id=\"nav\">\n<div class=\"nav-head\"><a class=\"brand\" href=\"/manual\">")?;
-    out.value(&( manual_name() ))?;
-    out.text("</a><button class=\"nav-close\" type=\"button\" title=\"ปิดเมนู\" aria-label=\"ปิดเมนู\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M15 6l-6 6 6 6M20 6l-6 6 6 6\"/></svg></button><input class=\"nav-search\" type=\"search\" placeholder=\"ค้นหาในเมนู…\" aria-label=\"ค้นหาในเมนู\"></div>\n<div class=\"nav-body\">\n<a href=\"/manual\"")?;
+    out.text("></script>\n</head>\n<body>\n<div id=\"grid-bg\" aria-hidden=\"true\"></div>\n")?;
+    { let part: &crate::phs_site::part_3_top::Part = &( "manual" ); crate::phs_site::part_3_top_part::render(part, req, out)?; }
+    out.text("\n<div class=\"doc\">\n<nav id=\"nav\">\n<div class=\"nav-head\"><a class=\"brand\" href=\"/manual\">")?;
+    out.value(&( manual_name_in(req.lang()) ))?;
+    out.text("</a><button class=\"nav-close\" type=\"button\" title=\"")?;
+    out.value(&(req.tr("ปิดเมนู", "Close the menu")))?;
+    out.text("\" aria-label=\"")?;
+    out.value(&(req.tr("ปิดเมนู", "Close the menu")))?;
+    out.text("\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M15 6l-6 6 6 6M20 6l-6 6 6 6\"/></svg></button><input class=\"nav-search\" type=\"search\" placeholder=\"")?;
+    out.value(&(req.tr("ค้นหาในเมนู…", "Search the menu…")))?;
+    out.text("\" aria-label=\"")?;
+    out.value(&(req.tr("ค้นหาในเมนู", "Search the menu")))?;
+    out.text("\"></div>\n<div class=\"nav-body\">\n<a href=\"/manual\"")?;
      if req.path() == "/manual" { 
     out.text(" class=\"here\" aria-current=\"page\"")?;
      } 
     out.text("><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"")?;
     out.value(&( HOME.icon ))?;
     out.text("\"/></svg><span>")?;
-    out.value(&( HOME.title ))?;
+    out.value(&( title_in(&HOME, req.lang()) ))?;
     out.text("</span></a>\n")?;
      for g in MENU { 
     out.text("<details class=\"grp\" data-key=\"")?;
     out.value(&( g.name ))?;
     out.text("\" open><summary><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M9 6l6 6-6 6\"/></svg><span>")?;
-    out.value(&( g.name ))?;
+    out.value(&( group_in(g.name, req.lang()) ))?;
     out.text("</span></summary><div class=\"grp-body\">\n")?;
      for it in g.items { 
     out.text("<a href=\"")?;
@@ -53,20 +59,75 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     out.text("</span>")?;
      } 
     out.text("<span>")?;
-    out.value(&( it.title ))?;
+    out.value(&( title_in(it, req.lang()) ))?;
     out.text("</span></a>\n")?;
      } 
     out.text("</div></details>\n")?;
      } 
-    out.text("<p class=\"nav-none\" hidden>ไม่พบหน้าที่ตรงกัน</p></div>\n</nav>\n<div class=\"nav-shade\"></div>\n<main>\n<button class=\"nav-open\" type=\"button\" title=\"เปิดเมนู\" aria-label=\"เปิดเมนู\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 6h16M4 12h16M4 18h16\"/></svg></button>\n")?;
+    out.text("<p class=\"nav-none\" hidden>")?;
+    out.value(&(req.tr("ไม่พบหน้าที่ตรงกัน", "No page matches")))?;
+    out.text("</p></div>\n</nav>\n<div class=\"nav-shade\"></div>\n<main>\n<button class=\"nav-open\" type=\"button\" title=\"")?;
+    out.value(&(req.tr("เปิดเมนู", "Open the menu")))?;
+    out.text("\" aria-label=\"")?;
+    out.value(&(req.tr("เปิดเมนู", "Open the menu")))?;
+    out.text("\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 6h16M4 12h16M4 18h16\"/></svg></button>\n")?;
+     if req.lang() == "en" && req.path().starts_with("/manual/rust-") { 
+    out.text("<div class=\"note\">These Rust lessons come from Phai Studio and are in Thai for now; the English ones will follow.</div>\n")?;
+     } 
     { let part: &crate::phs_site::part_1_dbpick::Part = &( req.path() ); crate::phs_site::part_1_dbpick_part::render(part, req, out)?; }
-    out.text("\n<h1>Firebird</h1>\n<p class=\"lead\">โปรแกรมบัญชีและระบบเก่าหลายตัวเก็บข้อมูลใน Firebird เว็บภาษาไผ่อ่านเขียนข้อมูลชุดเดิมได้ โดยไม่ต้องย้ายฐาน</p>\n\n<h2>ที่อยู่</h2>\n<pre><code>PHS_DB=firebird://shop:รหัสผ่าน@127.0.0.1:3050/shop</code></pre>\n<p>ส่วนท้ายคือชื่อฐานบนเซิร์ฟเวอร์: alias ที่ตั้งไว้ใน <code>databases.conf</code> หรือที่อยู่ไฟล์บนเครื่องเซิร์ฟเวอร์ ใช้ alias ดีกว่า เพราะไม่บอกโครงสร้างโฟลเดอร์ของเซิร์ฟเวอร์</p>\n\n<h2>ต่างจากฐานอื่นตรงไหน</h2>\n<table>\n  <tr><th>เรื่อง</th><th>Firebird</th></tr>\n  <tr><td>id ที่เพิ่มเอง</td><td><code>id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY</code> (Firebird 3 ขึ้นไป รุ่นเก่าใช้ generator กับ trigger)</td></tr>\n  <tr><td>เลขของแถวที่เพิ่งเพิ่ม</td><td><code>INSERT ... RETURNING id</code></td></tr>\n  <tr><td>ข้อความภาษาไทย</td><td><code>VARCHAR(200) CHARACTER SET UTF8</code> ฐานเก่าที่ใช้ชุดอักษร TIS620 หรือ WIN874 ต้องแปลงก่อน</td></tr>\n  <tr><td>จำกัดจำนวนแถว</td><td><code>FETCH FIRST 50 ROWS ONLY</code> หรือ <code>SELECT FIRST 50 ...</code></td></tr>\n</table>\n\n<h2>ทดสอบแล้ว</h2>\n<div class=\"warn\">ยังไม่ได้รันกับเว็บ: เครื่องทดสอบไม่มี Firebird ร้านตัวอย่างมีเทสต์รออยู่แล้ว</div>\n<p>รันเอง: <code>PHS_TEST_FIREBIRD=firebird://ผู้ใช้:รหัส@127.0.0.1:3050/ฐาน cargo test -- --nocapture</code> ใน <code>manual/examples/shop-any</code></p>\n")?;
+    out.text("\n<h1>Firebird</h1>\n")?;
+    if req.lang() == "th" {
+    out.text("<p class=\"lead\">โปรแกรมบัญชีและระบบเก่าหลายตัวเก็บข้อมูลใน Firebird เว็บภาษาไผ่อ่านเขียนข้อมูลชุดเดิมได้ โดยไม่ต้องย้ายฐาน</p>\n")?;
+    } else if req.lang() == "en" {
+    out.text("<p class=\"lead\">Many accounting programs and older systems keep their data in Firebird. A PHS site reads and writes that same data, with no move to another database.</p>\n")?;
+    }
+    out.text("\n<h2>")?;
+    out.value(&(req.tr("ที่อยู่", "The address")))?;
+    out.text("</h2>\n<pre><code>PHS_DB=firebird://shop:")?;
+    out.value(&(req.tr("รหัสผ่าน", "password")))?;
+    out.text("@127.0.0.1:3050/shop</code></pre>\n")?;
+    if req.lang() == "th" {
+    out.text("<p>ส่วนท้ายคือชื่อฐานบนเซิร์ฟเวอร์: alias ที่ตั้งไว้ใน <code>databases.conf</code> หรือที่อยู่ไฟล์บนเครื่องเซิร์ฟเวอร์ ใช้ alias ดีกว่า เพราะไม่บอกโครงสร้างโฟลเดอร์ของเซิร์ฟเวอร์</p>\n")?;
+    } else if req.lang() == "en" {
+    out.text("<p>The last part is the database's name on the server: an alias set in <code>databases.conf</code>, or the file's path on the server. An alias is better: it does not tell anyone how the server's folders are laid out.</p>\n")?;
+    }
+    out.text("\n<h2>")?;
+    out.value(&(req.tr("ต่างจากฐานอื่นตรงไหน", "How it differs from the others")))?;
+    out.text("</h2>\n<table>\n  <tr><th>")?;
+    out.value(&(req.tr("เรื่อง", "What")))?;
+    out.text("</th><th>Firebird</th></tr>\n  <tr><td>")?;
+    out.value(&(req.tr("id ที่เพิ่มเอง", "An id that counts itself")))?;
+    out.text("</td><td><code>id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY</code> ")?;
+    out.value(&(req.tr("(Firebird 3 ขึ้นไป รุ่นเก่าใช้ generator กับ trigger)", "(Firebird 3 and later; older ones use a generator and a trigger)")))?;
+    out.text("</td></tr>\n  <tr><td>")?;
+    out.value(&(req.tr("เลขของแถวที่เพิ่งเพิ่ม", "The id of the row just added")))?;
+    out.text("</td><td><code>INSERT ... RETURNING id</code></td></tr>\n  <tr><td>")?;
+    out.value(&(req.tr("ข้อความภาษาไทย", "Thai text")))?;
+    out.text("</td><td><code>VARCHAR(200) CHARACTER SET UTF8</code> ")?;
+    out.value(&(req.tr("ฐานเก่าที่ใช้ชุดอักษร TIS620 หรือ WIN874 ต้องแปลงก่อน", "an older database in TIS620 or WIN874 must be converted first")))?;
+    out.text("</td></tr>\n  <tr><td>")?;
+    out.value(&(req.tr("จำกัดจำนวนแถว", "At most so many rows")))?;
+    out.text("</td><td><code>FETCH FIRST 50 ROWS ONLY</code> ")?;
+    out.value(&(req.tr("หรือ", "or")))?;
+    out.text(" <code>SELECT FIRST 50 ...</code></td></tr>\n</table>\n\n<h2>")?;
+    out.value(&(req.tr("ทดสอบแล้ว", "Tested")))?;
+    out.text("</h2>\n<div class=\"warn\">")?;
+    out.value(&(req.tr("ยังไม่ได้รันกับเว็บ: เครื่องทดสอบไม่มี Firebird ร้านตัวอย่างมีเทสต์รออยู่แล้ว", "Not yet run with a site: the test machine has no Firebird. The sample shop's test is ready for it.")))?;
+    out.text("</div>\n<p>")?;
+    out.value(&(req.tr("รันเอง:", "Run it yourself:")))?;
+    out.text(" <code>PHS_TEST_FIREBIRD=firebird://")?;
+    out.value(&(req.tr("ผู้ใช้:รหัส", "user:password")))?;
+    out.text("@127.0.0.1:3050/")?;
+    out.value(&(req.tr("ฐาน", "db")))?;
+    out.text(" cargo test -- --nocapture</code> ")?;
+    out.value(&(req.tr("ใน", "in")))?;
+    out.text(" <code>manual/examples/shop-any</code></p>\n")?;
     out.text("<div class=\"pager\">")?;
      if let Some(p) = prev_of(req.path()) { 
     out.text("<a href=\"")?;
     out.url(&( p.href ))?;
     out.text("\">← ")?;
-    out.value(&( p.title ))?;
+    out.value(&( title_in(p, req.lang()) ))?;
     out.text("</a>")?;
      } else { 
     out.text("<span></span>")?;
@@ -75,23 +136,11 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     out.text("<a href=\"")?;
     out.url(&( n.href ))?;
     out.text("\">")?;
-    out.value(&( n.title ))?;
+    out.value(&( title_in(n, req.lang()) ))?;
     out.text(" →</a>")?;
      } 
-    out.text("</div>\n</main>\n</div>\n<footer class=\"foot\">\n  <div class=\"wrap\">\n    <div class=\"foot-head\">\n      <img src=\"/logo-3d.svg\" alt=\"ภาษาไผ่ · PHS\" width=\"180\" height=\"97\">\n      <div>\n        <p class=\"foot-lead\">ภาษาไผ่ · PHS เป็นวิทยาทาน: ใช้ฟรีทุกงาน เรียนได้ ต่อยอดได้ (MIT) พัฒนาโดยครอบครัวไผ่ของ <a href=\"https://www.monrak.net/\">Monrak Net</a>\n        เราได้เรียนรู้มากมายจากซอฟต์แวร์ของคนอื่น จึงให้ซอฟต์แวร์ตระกูลไผ่คืนกลับไป</p>\n        <p class=\"foot-note\">ตอนนี้เป็น<b>รุ่นทดสอบ ")?;
-    out.value(&( version().0 ))?;
-    out.text("</b> ยังไม่ออกรุ่นจริง ทุกการเปลี่ยนแปลงและการแก้บั๊กบันทึกพร้อมวันที่ใน <a href=\"/changes\">ความเปลี่ยนแปลง</a></p>\n      </div>\n    </div>\n    <div class=\"foot-cols\">\n      <div>\n        <h4>ภาษาไผ่</h4>\n        <a href=\"/#install\">ติดตั้ง</a>\n        <a href=\"/#what\">คืออะไร</a>\n        <a href=\"/#safe\">ความปลอดภัย</a>\n        <a href=\"/#db\">ฐานข้อมูล</a>\n        <a href=\"/changes\">ความเปลี่ยนแปลง</a>\n      </div>\n      <div>\n        <h4>เรียน</h4>\n        <a href=\"/manual/start\">ภาษาไผ่คืออะไร</a>\n        <a href=\"/manual/install\">ติดตั้ง</a>\n        <a href=\"/manual/tutorial\">ร้านแรก ทีละขั้น</a>\n        <a href=\"/manual/rust-01\">เรียน Rust 11 บท</a>\n      </div>\n      <div>\n        <h4>ตระกูลไผ่</h4>\n")?;
-     for k in FAMILY { 
-    out.text("        <a href=\"")?;
-    out.url(&( k.href ))?;
-    out.text("\">")?;
-    out.value(&( k.name ))?;
-    out.text("</a>\n")?;
-     } 
-    out.text("      </div>\n      <div>\n        <h4>สิทธิ์</h4>\n        <span>MIT License</span>\n        <span>ชื่อและโลโก้ภาษาไผ่ เป็นของ Monrak Net</span>\n      </div>\n    </div>\n    <p class=\"copy\">Copyright © 2026 Phai Family by Monrak Net (กีรติ กิจติคุณ) · ภาษาไผ่ พัฒนาด้วยภาษา Rust · เว็บนี้เขียนด้วยภาษาไผ่</p>\n    <p class=\"copy build\" title=\"รหัสรุ่นคำนวณจากทุกไฟล์ของเว็บ เปลี่ยนเมื่อเว็บเปลี่ยน / the build id changes whenever the site does\">รุ่นเว็บ <code>")?;
-    out.value(&( BUILD.id ))?;
-    out.text("</code> · build เมื่อ ")?;
-    out.value(&( BUILD.thai() ))?;
-    out.text("</p>\n  </div>\n</footer>\n</body>\n</html>\n")?;
+    out.text("</div>\n</main>\n</div>\n")?;
+    crate::phs_site::part_2_foot_part::render(req, out)?;
+    out.text("\n</body>\n</html>\n")?;
     Ok(())
 }

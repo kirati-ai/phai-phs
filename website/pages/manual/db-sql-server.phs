@@ -2,10 +2,15 @@
 <?phs let title = "SQL Server"; ?>
 <?part "dbpick" req.path() ?>
 <h1>SQL Server</h1>
+<?th ?>
 <p class="lead">ระบบเดิมของสำนักงานที่อยู่บน SQL Server ต่อจากเว็บภาษาไผ่บน Linux ได้ตรง ๆ ไม่ต้องมีไดรเวอร์ของ Windows</p>
+<?en ?>
+<p class="lead">An office's existing system on SQL Server connects straight from a PHS site on Linux, with no Windows driver needed.</p>
+<?/lang ?>
 
-<h2>ที่อยู่</h2>
-<pre><code>PHS_DB=sqlserver://shop:รหัสผ่าน@127.0.0.1:1433/shop?trust_cert=1</code></pre>
+<h2><?t "ที่อยู่" | "The address" ?></h2>
+<pre><code>PHS_DB=sqlserver://shop:<?t "รหัสผ่าน" | "password" ?>@127.0.0.1:1433/shop?trust_cert=1</code></pre>
+<?th ?>
 <ul>
   <li>เขียน <code>mssql://</code> ก็ได้ พอร์ตไม่ได้เขียน = 1433</li>
   <li><b><code>trust_cert=1</code></b> SQL Server เข้ารหัสการเชื่อมต่อด้วยใบรับรองที่มันทำเอง (ไม่มีใครรับรอง) แบบเดียวกับ "Trust server certificate" ของ SSMS
@@ -13,29 +18,52 @@
   <li><b>ต้องเป็นพอร์ต</b> ไม่ใช่ชื่อ instance (<code>.\SQLEXPRESS</code>) SQL Server Express ตั้งมาให้ใช้พอร์ตที่สุ่มทุกครั้งที่เริ่ม
       ให้ตั้งพอร์ตตายตัวใน SQL Server Configuration Manager: Protocols for SQLEXPRESS &gt; TCP/IP &gt; IP Addresses &gt; IPAll: ลบ TCP Dynamic Ports ใส่ TCP Port 1433 แล้วรีสตาร์ตบริการ</li>
 </ul>
+<?en ?>
+<ul>
+  <li><code>mssql://</code> works too. No port written = 1433</li>
+  <li><b><code>trust_cert=1</code></b> SQL Server encrypts the connection with a certificate it made itself (nobody vouches for it), the same as SSMS's "Trust server certificate".
+      If the server has a real certificate, leave it out</li>
+  <li><b>It must be a port</b>, not an instance name (<code>.\SQLEXPRESS</code>). SQL Server Express comes set to a random port each time it starts.
+      Give it a fixed port in SQL Server Configuration Manager: Protocols for SQLEXPRESS &gt; TCP/IP &gt; IP Addresses &gt; IPAll: clear TCP Dynamic Ports, put 1433 in TCP Port, then restart the service</li>
+</ul>
+<?/lang ?>
 
-<h2>เตรียมฐานข้อมูลให้เว็บ</h2>
+<h2><?t "เตรียมฐานข้อมูลให้เว็บ" | "Prepare a database for the site" ?></h2>
+<?th ?>
 <p>เว็บล็อกอินด้วยผู้ใช้ของ SQL Server (SQL login) เซิร์ฟเวอร์ต้องเปิด "SQL Server and Windows Authentication mode" ไว้ แล้วรันด้วยผู้ดูแล (<code>sqlcmd -S .\SQLEXPRESS -E -C</code>):</p>
+<?en ?>
+<p>The site logs in as an SQL Server user (an SQL login), so the server must have "SQL Server and Windows Authentication mode" on. Then run as the administrator (<code>sqlcmd -S .\SQLEXPRESS -E -C</code>):</p>
+<?/lang ?>
 <pre><code>CREATE DATABASE shop COLLATE Thai_100_CI_AS;
-CREATE LOGIN shop WITH PASSWORD = N'รหัสผ่านยาวๆ', DEFAULT_DATABASE = shop;
+CREATE LOGIN shop WITH PASSWORD = N'<?t "รหัสผ่านยาวๆ" | "a-long-password" ?>', DEFAULT_DATABASE = shop;
 GO
 USE shop;
 CREATE USER shop FOR LOGIN shop;
 ALTER ROLE db_owner ADD MEMBER shop;
 GO</code></pre>
-<p>เมื่อสร้างตารางแล้ว ลดสิทธิ์เหลือ <code>db_datareader</code> และ <code>db_datawriter</code> แทน <code>db_owner</code></p>
+<p><?t "เมื่อสร้างตารางแล้ว ลดสิทธิ์เหลือ" | "Once the tables are made, cut the rights down to" ?> <code>db_datareader</code> <?t "และ" | "and" ?> <code>db_datawriter</code> <?t "แทน" | "in place of" ?> <code>db_owner</code></p>
 
-<h2>ต่างจากฐานอื่นตรงไหน</h2>
+<h2><?t "ต่างจากฐานอื่นตรงไหน" | "How it differs from the others" ?></h2>
 <table>
-  <tr><th>เรื่อง</th><th>SQL Server</th></tr>
-  <tr><td>id ที่เพิ่มเอง</td><td><code>id BIGINT IDENTITY(1,1) PRIMARY KEY</code></td></tr>
+  <tr><th><?t "เรื่อง" | "What" ?></th><th>SQL Server</th></tr>
+  <tr><td><?t "id ที่เพิ่มเอง" | "An id that counts itself" ?></td><td><code>id BIGINT IDENTITY(1,1) PRIMARY KEY</code></td></tr>
+<?th ?>
   <tr><td>เลขของแถวที่เพิ่งเพิ่ม</td><td><code>INSERT INTO orders (product, qty) OUTPUT INSERTED.id VALUES (?, ?)</code> แล้วอ่านด้วย <code>db.0.value(...)</code>
       (<code>last_insert_id()</code> ก็ได้ แต่มันอ่าน <code>@@IDENTITY</code> ซึ่งผิดเมื่อมี trigger ไปเพิ่มแถวในตารางอื่น <code>OUTPUT</code> ถูกเสมอ)</td></tr>
-  <tr><td>ข้อความภาษาไทย</td><td><code>NVARCHAR(200)</code> (ตัว N คือ Unicode) หรือฐานที่ใช้ collation <code>Thai_100_CI_AS</code></td></tr>
-  <tr><td>ที่ของค่า</td><td>เขียน <code>?</code> phs-db แปลงเป็น <code>@P1</code>, <code>@P2</code> ให้เอง</td></tr>
-  <tr><td>จำกัดจำนวนแถว</td><td><code>SELECT TOP 50 ...</code> หรือ <code>ORDER BY ... OFFSET 0 ROWS FETCH NEXT 50 ROWS ONLY</code> (ไม่มี <code>LIMIT</code>)</td></tr>
+<?en ?>
+  <tr><td>The id of the row just added</td><td><code>INSERT INTO orders (product, qty) OUTPUT INSERTED.id VALUES (?, ?)</code>, then read it with <code>db.0.value(...)</code>
+      (<code>last_insert_id()</code> works too, but it reads <code>@@IDENTITY</code>, which is wrong when a trigger adds a row to another table; <code>OUTPUT</code> is always right)</td></tr>
+<?/lang ?>
+  <tr><td><?t "ข้อความภาษาไทย" | "Thai text" ?></td><td><code>NVARCHAR(200)</code> <?t "(ตัว N คือ Unicode) หรือฐานที่ใช้ collation" | "(the N is for Unicode), or a database with the collation" ?> <code>Thai_100_CI_AS</code></td></tr>
+  <tr><td><?t "ที่ของค่า" | "Placeholders" ?></td><td><?t "เขียน" | "Write" ?> <code>?</code> <?t "phs-db แปลงเป็น" | "and phs-db turns it into" ?> <code>@P1</code>, <code>@P2</code> <?t "ให้เอง" | "for you" ?></td></tr>
+  <tr><td><?t "จำกัดจำนวนแถว" | "At most so many rows" ?></td><td><code>SELECT TOP 50 ...</code> <?t "หรือ" | "or" ?> <code>ORDER BY ... OFFSET 0 ROWS FETCH NEXT 50 ROWS ONLY</code> (<?t "ไม่มี" | "there is no" ?> <code>LIMIT</code>)</td></tr>
 </table>
 
-<h2>ทดสอบแล้ว</h2>
+<h2><?t "ทดสอบแล้ว" | "Tested" ?></h2>
+<?th ?>
 <p>SQL Server 2025 Express (17.0) บนเครื่องเดียวกับเว็บ ร้านตัวอย่าง <code>shop-any</code> ผ่านทุกข้อ: ตารางและสินค้าภาษาไทย, เลขใบสั่งด้วย <code>OUTPUT</code>,
 สั่งพร้อมกันสามชิ้น, ล้มกลางทางแล้วย้อนทั้งหมด, ค่าที่พยายามเป็น SQL และ 4 thread สั่งพร้อมกัน 100 ใบ อ่านหน้าแรกบนการเชื่อมต่อที่ถือไว้ 1.3 ms</p>
+<?en ?>
+<p>SQL Server 2025 Express (17.0) on the same machine as the site. The sample shop <code>shop-any</code> passes every test: tables and products in Thai, order numbers with <code>OUTPUT</code>,
+three items ordered at once, a failure halfway that rolls everything back, a value that tries to be SQL, and 4 threads placing 100 orders at once. Reading the front page on a held connection: 1.3 ms.</p>
+<?/lang ?>

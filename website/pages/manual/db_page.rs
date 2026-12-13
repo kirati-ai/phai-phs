@@ -5,37 +5,43 @@ use crate::phs_site::prelude::*;
 
 pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     let Page { .. } = page;
-     let title = "เลือกฐานข้อมูล"; 
-    out.text("<!doctype html>\n<html lang=\"th\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>")?;
+     let title = req.tr("เลือกฐานข้อมูล", "Choose a database"); 
+    out.text("<!doctype html>\n<html lang=\"")?;
+    out.value(&( req.lang() ))?;
+    out.text("\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>")?;
     out.value(&( title ))?;
     out.text(" - ")?;
-    out.value(&( manual_name() ))?;
+    out.value(&( manual_name_in(req.lang()) ))?;
     out.text("</title>\n<link rel=\"stylesheet\" href=\"/site.css\">\n<link rel=\"stylesheet\" href=\"/help.css\">\n<link rel=\"icon\" href=\"/logo.svg\">\n<script")?;
     out.text(&req.nonce_attr())?;
     out.text(">try{if(JSON.parse(localStorage.getItem('phai-help-hidden'))&&innerWidth>860)document.documentElement.classList.add('nav-hidden')}catch(e){}</script>\n<script src=\"/help.js\" defer")?;
     out.text(&req.nonce_attr())?;
-    out.text("></script>\n</head>\n<body>\n<div id=\"grid-bg\" aria-hidden=\"true\"></div>\n<header class=\"top\">\n  <div class=\"wrap top-row\">\n    <a class=\"brand\" href=\"/\"><img src=\"/logo-3d.svg\" alt=\"\" width=\"86\" height=\"46\"><span><small>PHAI HYPERTEXT SERVER</small><b>ภาษาไผ่ · PHS</b></span></a>\n    <span class=\"badge\" title=\"ยังไม่ออกรุ่นจริง ลองใช้และแจ้งปัญหาได้\">รุ่นทดสอบ ")?;
-    out.value(&( version().0 ))?;
-    out.text("</span>\n    <nav class=\"nav\" aria-label=\"เมนูหลัก\">\n      <a href=\"/#install\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 3v12M7 10l5 5 5-5M4 20h16\"/></svg>ติดตั้ง</a>\n      <a href=\"/#what\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 7.5v.5\"/></svg>คืออะไร</a>\n      <a href=\"/#db\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3\"/></svg>ฐานข้อมูล</a>\n      <a href=\"/changes\"")?;
-     if req.path() == "/changes" { 
-    out.text(" aria-current=\"page\"")?;
-     } 
-    out.text("><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 12a9 9 0 1 0 3-6.7M3 4v4.5h4.5M12 7.5V12l3 2\"/></svg>ความเปลี่ยนแปลง</a>\n      <a class=\"btn sm\" href=\"/manual\" aria-current=\"page\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5zM4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5\"/></svg>คู่มือ</a>\n    </nav>\n  </div>\n</header>\n<div class=\"doc\">\n<nav id=\"nav\">\n<div class=\"nav-head\"><a class=\"brand\" href=\"/manual\">")?;
-    out.value(&( manual_name() ))?;
-    out.text("</a><button class=\"nav-close\" type=\"button\" title=\"ปิดเมนู\" aria-label=\"ปิดเมนู\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M15 6l-6 6 6 6M20 6l-6 6 6 6\"/></svg></button><input class=\"nav-search\" type=\"search\" placeholder=\"ค้นหาในเมนู…\" aria-label=\"ค้นหาในเมนู\"></div>\n<div class=\"nav-body\">\n<a href=\"/manual\"")?;
+    out.text("></script>\n</head>\n<body>\n<div id=\"grid-bg\" aria-hidden=\"true\"></div>\n")?;
+    { let part: &crate::phs_site::part_3_top::Part = &( "manual" ); crate::phs_site::part_3_top_part::render(part, req, out)?; }
+    out.text("\n<div class=\"doc\">\n<nav id=\"nav\">\n<div class=\"nav-head\"><a class=\"brand\" href=\"/manual\">")?;
+    out.value(&( manual_name_in(req.lang()) ))?;
+    out.text("</a><button class=\"nav-close\" type=\"button\" title=\"")?;
+    out.value(&(req.tr("ปิดเมนู", "Close the menu")))?;
+    out.text("\" aria-label=\"")?;
+    out.value(&(req.tr("ปิดเมนู", "Close the menu")))?;
+    out.text("\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M15 6l-6 6 6 6M20 6l-6 6 6 6\"/></svg></button><input class=\"nav-search\" type=\"search\" placeholder=\"")?;
+    out.value(&(req.tr("ค้นหาในเมนู…", "Search the menu…")))?;
+    out.text("\" aria-label=\"")?;
+    out.value(&(req.tr("ค้นหาในเมนู", "Search the menu")))?;
+    out.text("\"></div>\n<div class=\"nav-body\">\n<a href=\"/manual\"")?;
      if req.path() == "/manual" { 
     out.text(" class=\"here\" aria-current=\"page\"")?;
      } 
     out.text("><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"")?;
     out.value(&( HOME.icon ))?;
     out.text("\"/></svg><span>")?;
-    out.value(&( HOME.title ))?;
+    out.value(&( title_in(&HOME, req.lang()) ))?;
     out.text("</span></a>\n")?;
      for g in MENU { 
     out.text("<details class=\"grp\" data-key=\"")?;
     out.value(&( g.name ))?;
     out.text("\" open><summary><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M9 6l6 6-6 6\"/></svg><span>")?;
-    out.value(&( g.name ))?;
+    out.value(&( group_in(g.name, req.lang()) ))?;
     out.text("</span></summary><div class=\"grp-body\">\n")?;
      for it in g.items { 
     out.text("<a href=\"")?;
@@ -55,37 +61,147 @@ pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
     out.text("</span>")?;
      } 
     out.text("<span>")?;
-    out.value(&( it.title ))?;
+    out.value(&( title_in(it, req.lang()) ))?;
     out.text("</span></a>\n")?;
      } 
     out.text("</div></details>\n")?;
      } 
-    out.text("<p class=\"nav-none\" hidden>ไม่พบหน้าที่ตรงกัน</p></div>\n</nav>\n<div class=\"nav-shade\"></div>\n<main>\n<button class=\"nav-open\" type=\"button\" title=\"เปิดเมนู\" aria-label=\"เปิดเมนู\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 6h16M4 12h16M4 18h16\"/></svg></button>\n")?;
-    out.text("<h1>เลือกฐานข้อมูล</h1>\n<p class=\"lead\">เว็บภาษาไผ่ต่อฐานข้อมูลได้หลายแบบด้วยโค้ดชุดเดียวกัน เปลี่ยนฐานด้วยที่อยู่ใน <code>PHS_DB</code> อย่างเดียว คลิกฐานที่คุณใช้</p>\n\n<div class=\"cards\">\n")?;
+    out.text("<p class=\"nav-none\" hidden>")?;
+    out.value(&(req.tr("ไม่พบหน้าที่ตรงกัน", "No page matches")))?;
+    out.text("</p></div>\n</nav>\n<div class=\"nav-shade\"></div>\n<main>\n<button class=\"nav-open\" type=\"button\" title=\"")?;
+    out.value(&(req.tr("เปิดเมนู", "Open the menu")))?;
+    out.text("\" aria-label=\"")?;
+    out.value(&(req.tr("เปิดเมนู", "Open the menu")))?;
+    out.text("\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 6h16M4 12h16M4 18h16\"/></svg></button>\n")?;
+     if req.lang() == "en" && req.path().starts_with("/manual/rust-") { 
+    out.text("<div class=\"note\">These Rust lessons come from Phai Studio and are in Thai for now; the English ones will follow.</div>\n")?;
+     } 
+    out.text("<h1>")?;
+    out.value(&(req.tr("เลือกฐานข้อมูล", "Choose a database")))?;
+    out.text("</h1>\n")?;
+    if req.lang() == "th" {
+    out.text("<p class=\"lead\">เว็บภาษาไผ่ต่อฐานข้อมูลได้หลายแบบด้วยโค้ดชุดเดียวกัน เปลี่ยนฐานด้วยที่อยู่ใน <code>PHS_DB</code> อย่างเดียว คลิกฐานที่คุณใช้</p>\n")?;
+    } else if req.lang() == "en" {
+    out.text("<p class=\"lead\">A PHS site connects to many kinds of database with the same code. You change the database with the address in <code>PHS_DB</code> alone. Click the one you use.</p>\n")?;
+    }
+    out.text("\n<div class=\"cards\">\n")?;
      for d in DBS { 
     out.text("  <a class=\"card\" href=\"")?;
     out.url(&( d.href ))?;
     out.text("\"><b>")?;
-    out.value(&( d.name ))?;
+    out.value(&( db_name_in(d, req.lang()) ))?;
     out.text("</b><span>")?;
-    out.value(&( d.fit ))?;
+    out.value(&( db_fit_in(d, req.lang()) ))?;
     out.text("</span><code>")?;
-    out.value(&( d.url ))?;
+    out.value(&( db_url_in(d, req.lang()) ))?;
     out.text("</code></a>\n")?;
      } 
-    out.text("</div>\n<p>ยังไม่แน่ใจ: เริ่มที่ <a href=\"/manual/database\">ฐานข้อมูลไผ่ในตัวเว็บ</a> ไม่ต้องตั้งอะไรเลย วันหลังย้ายไปฐานอื่นก็แค่เปลี่ยน <code>PHS_DB</code> (และย้ายข้อมูล)</p>\n\n<h2>ทุกฐานใช้แบบเดียวกัน</h2>\n<p>ภาษาไผ่ต่อฐานข้อมูลผ่าน <b>phs-db</b> ซึ่งใช้ตัวต่อเดียวกับ สตูดิโอฐานข้อมูลไผ่ · Phai DB Studio ฐานไหนที่สตูดิโอต่อได้ เว็บก็ต่อได้\nและแต่ละ thread ของเว็บถือการเชื่อมต่อของตัวเองไว้ใช้ทุกคำขอ ไม่เปิดปิดใหม่ทุกครั้ง</p>\n\n<h3>1. เพิ่ม phs-db ใน <code>Cargo.toml</code></h3>\n<pre><code>")?;
+    out.text("</div>\n")?;
+    if req.lang() == "th" {
+    out.text("<p>ยังไม่แน่ใจ: เริ่มที่ <a href=\"/manual/database\">ฐานข้อมูลไผ่ในตัวเว็บ</a> ไม่ต้องตั้งอะไรเลย วันหลังย้ายไปฐานอื่นก็แค่เปลี่ยน <code>PHS_DB</code> (และย้ายข้อมูล)</p>\n")?;
+    } else if req.lang() == "en" {
+    out.text("<p>Not sure? Start with <a href=\"/manual/database\">Phai SQL inside the site</a>: nothing to set up. To move to another database later, just change <code>PHS_DB</code> (and move the data).</p>\n")?;
+    }
+    out.text("\n<h2>")?;
+    out.value(&(req.tr("ทุกฐานใช้แบบเดียวกัน", "Every database is used the same way")))?;
+    out.text("</h2>\n")?;
+    if req.lang() == "th" {
+    out.text("<p>ภาษาไผ่ต่อฐานข้อมูลผ่าน <b>phs-db</b> ซึ่งใช้ตัวต่อเดียวกับ สตูดิโอฐานข้อมูลไผ่ · Phai DB Studio ฐานไหนที่สตูดิโอต่อได้ เว็บก็ต่อได้\nและแต่ละ thread ของเว็บถือการเชื่อมต่อของตัวเองไว้ใช้ทุกคำขอ ไม่เปิดปิดใหม่ทุกครั้ง</p>\n")?;
+    } else if req.lang() == "en" {
+    out.text("<p>PHS connects to databases through <b>phs-db</b>, which uses the same drivers as Phai DB Studio: any database the Studio can reach, a site can reach too.\nEach thread of the site holds its own connection for every request, instead of opening and closing one each time.</p>\n")?;
+    }
+    out.text("\n<h3>")?;
+    out.value(&(req.tr("1. เพิ่ม phs-db ใน", "1. Add phs-db to")))?;
+    out.text(" <code>Cargo.toml</code></h3>\n<pre><code>")?;
     out.value(&( CARGO ))?;
-    out.text("</code></pre>\n\n<h3>2. <code>Db</code> และ <code>open_db</code> ใน <code>src/site.rs</code></h3>\n<p>ร้านจาก <a href=\"/manual/tutorial\">ร้านแรก ทีละขั้น</a> ที่ต่อฐานไหนก็ได้ ทั้งไฟล์นี้คือส่วนที่เกี่ยวกับฐานข้อมูลทั้งหมดของร้าน:</p>\n<pre><code>")?;
+    out.text("</code></pre>\n\n<h3>2. <code>Db</code> ")?;
+    out.value(&(req.tr("และ", "and")))?;
+    out.text(" <code>open_db</code> ")?;
+    out.value(&(req.tr("ใน", "in")))?;
+    out.text(" <code>src/site.rs</code></h3>\n")?;
+    if req.lang() == "th" {
+    out.text("<p>ร้านจาก <a href=\"/manual/tutorial\">ร้านแรก ทีละขั้น</a> ที่ต่อฐานไหนก็ได้ ทั้งไฟล์นี้คือส่วนที่เกี่ยวกับฐานข้อมูลทั้งหมดของร้าน:</p>\n")?;
+    } else if req.lang() == "en" {
+    out.text("<p>The shop from <a href=\"/manual/tutorial\">A first shop, step by step</a>, able to use any database. This whole file is everything in the shop that has to do with the database:</p>\n")?;
+    }
+    out.text("<pre><code>")?;
     out.value(&( SITE ))?;
-    out.text("</code></pre>\n<ul>\n  <li><b><code>phs_db::open()</code></b> อ่านที่อยู่จาก <code>PHS_DB</code> ถ้าไม่ได้ตั้ง ใช้ไฟล์ <code>site.phdb</code> ในโฟลเดอร์ข้อมูลของเว็บ</li>\n  <li><b><code>make_tables</code></b> คือที่เดียวที่ต่างกันตามฐาน: แต่ละฐานเขียน \"id ที่เพิ่มเอง\" ไม่เหมือนกัน</li>\n  <li><b><code>order</code></b> ถามเลขของแถวที่เพิ่งเพิ่ม: PostgreSQL และ Firebird ใช้ <code>RETURNING id</code>, SQL Server ใช้ <code>OUTPUT INSERTED.id</code> (ถูกแม้มี trigger), ฐานอื่นใช้ <code>last_insert_id()</code></li>\n  <li>SQL ที่เหลือเหมือนกันทุกฐาน: เขียน <code>?</code> เป็นที่ของค่าเสมอ phs-db แปลงให้เป็น <code>$1</code> ของ PostgreSQL หรือ <code>@P1</code> ของ SQL Server เอง</li>\n</ul>\n\n<h3>3. คำสั่งที่ใช้บ่อย</h3>\n<pre><code>")?;
+    out.text("</code></pre>\n")?;
+    if req.lang() == "th" {
+    out.text("<ul>\n  <li><b><code>phs_db::open()</code></b> อ่านที่อยู่จาก <code>PHS_DB</code> ถ้าไม่ได้ตั้ง ใช้ไฟล์ <code>site.phdb</code> ในโฟลเดอร์ข้อมูลของเว็บ</li>\n  <li><b><code>make_tables</code></b> คือที่เดียวที่ต่างกันตามฐาน: แต่ละฐานเขียน \"id ที่เพิ่มเอง\" ไม่เหมือนกัน</li>\n  <li><b><code>order</code></b> ถามเลขของแถวที่เพิ่งเพิ่ม: PostgreSQL และ Firebird ใช้ <code>RETURNING id</code>, SQL Server ใช้ <code>OUTPUT INSERTED.id</code> (ถูกแม้มี trigger), ฐานอื่นใช้ <code>last_insert_id()</code></li>\n  <li>SQL ที่เหลือเหมือนกันทุกฐาน: เขียน <code>?</code> เป็นที่ของค่าเสมอ phs-db แปลงให้เป็น <code>$1</code> ของ PostgreSQL หรือ <code>@P1</code> ของ SQL Server เอง</li>\n</ul>\n")?;
+    } else if req.lang() == "en" {
+    out.text("<ul>\n  <li><b><code>phs_db::open()</code></b> reads the address from <code>PHS_DB</code>; if it is not set, it uses the file <code>site.phdb</code> in the site's data folder</li>\n  <li><b><code>make_tables</code></b> is the one place that differs by database: each writes \"an id that counts itself\" in its own way</li>\n  <li><b><code>order</code></b> asks for the id of the row just added: PostgreSQL and Firebird use <code>RETURNING id</code>, SQL Server uses <code>OUTPUT INSERTED.id</code> (right even with a trigger), the others use <code>last_insert_id()</code></li>\n  <li>The rest of the SQL is the same for every database: always write <code>?</code> where a value goes, and phs-db turns it into PostgreSQL's <code>$1</code> or SQL Server's <code>@P1</code> for you</li>\n</ul>\n")?;
+    }
+    out.text("\n<h3>")?;
+    out.value(&(req.tr("3. คำสั่งที่ใช้บ่อย", "3. Common calls")))?;
+    out.text("</h3>\n<pre><code>")?;
     out.value(&( USE ))?;
-    out.text("</code></pre>\n\n<h3>4. ที่อยู่และรหัสผ่านไม่อยู่ในโค้ด</h3>\n<p>ที่อยู่ของฐานเขียนแบบ URL: <code>mysql://ผู้ใช้:รหัส@เครื่อง:พอร์ต/ฐาน</code> รหัสที่มีอักษรพิเศษเขียนแบบ % (<code>p%40ss</code> คือ <code>p@ss</code>)\nต่อท้ายด้วย <code>?ssl=1</code> เพื่อใช้ TLS และ <code>&amp;trust_cert=1</code> เมื่อเซิร์ฟเวอร์ใช้ใบรับรองที่ทำเอง</p>\n<ul>\n  <li>ตอนเขียน: ตั้ง <code>PHS_DB</code> ในหน้าต่างที่รัน <code>phs dev</code></li>\n  <li>บนเซิร์ฟเวอร์: ตั้ง <code>PHS_DB</code> ใน environment ของบริการเว็บ ให้อ่านได้เฉพาะผู้ใช้ของเว็บ (ให้ <code>phs serve</code> อ่านจาก <code>db</code> ใน <code>/etc/phs/sites/ชื่อ.toml</code> เอง: กำลังทำ)</li>\n  <li>ผู้ใช้ของฐานข้อมูลที่เว็บใช้ ให้สิทธิ์แค่ฐานของเว็บนั้น หน้าของแต่ละฐานมีคำสั่งสร้างผู้ใช้แบบนี้</li>\n</ul>\n\n<h3>5. เมื่อการเชื่อมต่อหลุด</h3>\n<p>เซิร์ฟเวอร์ฐานข้อมูลปิดการเชื่อมต่อที่ไม่ได้ใช้นาน (MySQL ปิดหลัง 8 ชั่วโมง) หรือรีสตาร์ต phs-db จัดการให้:</p>\n<ul>\n  <li>การเชื่อมต่อที่ว่างเกิน 30 วินาที ถูกลองด้วย <code>SELECT 1</code> ก่อนใช้ ถ้าหลุดแล้วต่อใหม่เอง</li>\n  <li>คำสั่งที่เจอการหลุดพอดีได้ error กลับไป (ไม่ส่งซ้ำเอง เพราะการเขียนอาจลงไปแล้ว) คำสั่งถัดไปต่อใหม่เอง</li>\n  <li>หลุดกลาง <code>transaction</code>: ทั้งก้อนถูกย้อน และได้ error</li>\n</ul>\n\n<h2>ทดสอบกับฐานข้อมูลจริงแล้ว</h2>\n<p>ร้านตัวอย่าง <code>manual/examples/shop-any</code> มีเทสต์ชุดเดียวกันที่รันกับทุกฐาน: สร้างตารางและสินค้าภาษาไทย, เลขใบสั่ง, สั่งสามชิ้นพร้อมกัน, สั่งที่ล้มกลางทางแล้วย้อนทั้งหมด,\nค่าที่พยายามเป็น SQL, 4 thread สั่งพร้อมกัน 100 ใบ และเวลาอ่านหน้าแรก 200 ครั้งบนการเชื่อมต่อที่ถือไว้ (รันบนเครื่องเดียวกับฐาน 13 ธ.ค. 2026)</p>\n<table>\n  <tr><th>ฐานข้อมูล</th><th>ผล</th><th>อ่านหน้าแรก</th></tr>\n  <tr><td>ฐานข้อมูลไผ่ในตัวเว็บ</td><td>ผ่าน</td><td>0.1 ms</td></tr>\n  <tr><td>ฐานข้อมูลไผ่แบบเซิร์ฟเวอร์</td><td>ผ่าน</td><td>1.8 ms</td></tr>\n  <tr><td>MySQL 8.0</td><td>ผ่าน รวมทั้งการเชื่อมต่อที่เซิร์ฟเวอร์ตัด (KILL) แล้วต่อใหม่เอง</td><td>1.8 ms</td></tr>\n  <tr><td>SQL Server 2025 Express</td><td>ผ่าน</td><td>1.3 ms</td></tr>\n  <tr><td>PostgreSQL 18</td><td>ผ่าน</td><td>1.0 ms</td></tr>\n  <tr><td>MariaDB 11.8 ผ่าน SSH</td><td>ผ่าน ทุกคำสั่งไปกลับผ่านเครือข่าย (<a href=\"/manual/db-ssh\">ดูหน้า SSH</a>)</td><td>9-11 ms ต่อคำสั่ง</td></tr>\n  <tr><td>Firebird</td><td>ยังไม่ได้รันกับเว็บ (ไม่มีในเครื่องที่ทดสอบ)</td><td></td></tr>\n</table>\n<p>รันเองได้: <code>cd manual/examples/shop-any</code> แล้ว <code>cargo test -- --nocapture</code> ฐานในเครื่องของคุณใส่ที่อยู่ใน <code>PHS_TEST_MYSQL</code>, <code>PHS_TEST_PG</code>, <code>PHS_TEST_MSSQL</code>, <code>PHS_TEST_FIREBIRD</code> (ที่ไม่ได้ตั้งจะข้าม)</p>\n")?;
+    out.text("</code></pre>\n\n<h3>")?;
+    out.value(&(req.tr("4. ที่อยู่และรหัสผ่านไม่อยู่ในโค้ด", "4. Addresses and passwords stay out of the code")))?;
+    out.text("</h3>\n")?;
+    if req.lang() == "th" {
+    out.text("<p>ที่อยู่ของฐานเขียนแบบ URL: <code>mysql://ผู้ใช้:รหัส@เครื่อง:พอร์ต/ฐาน</code> รหัสที่มีอักษรพิเศษเขียนแบบ % (<code>p%40ss</code> คือ <code>p@ss</code>)\nต่อท้ายด้วย <code>?ssl=1</code> เพื่อใช้ TLS และ <code>&amp;trust_cert=1</code> เมื่อเซิร์ฟเวอร์ใช้ใบรับรองที่ทำเอง</p>\n<ul>\n  <li>ตอนเขียน: ตั้ง <code>PHS_DB</code> ในหน้าต่างที่รัน <code>phs dev</code></li>\n  <li>บนเซิร์ฟเวอร์: ตั้ง <code>PHS_DB</code> ใน environment ของบริการเว็บ ให้อ่านได้เฉพาะผู้ใช้ของเว็บ (ให้ <code>phs serve</code> อ่านจาก <code>db</code> ใน <code>/etc/phs/sites/ชื่อ.toml</code> เอง: กำลังทำ)</li>\n  <li>ผู้ใช้ของฐานข้อมูลที่เว็บใช้ ให้สิทธิ์แค่ฐานของเว็บนั้น หน้าของแต่ละฐานมีคำสั่งสร้างผู้ใช้แบบนี้</li>\n</ul>\n")?;
+    } else if req.lang() == "en" {
+    out.text("<p>A database's address is written as a URL: <code>mysql://user:password@host:port/db</code>. A password with special characters is written with % (<code>p%40ss</code> is <code>p@ss</code>).\nAdd <code>?ssl=1</code> to use TLS, and <code>&amp;trust_cert=1</code> when the server uses a certificate it made itself.</p>\n<ul>\n  <li>While writing: set <code>PHS_DB</code> in the window that runs <code>phs dev</code></li>\n  <li>On the server: set <code>PHS_DB</code> in the site service's environment, readable only by the site's user (having <code>phs serve</code> read it from <code>db</code> in <code>/etc/phs/sites/name.toml</code> itself: in progress)</li>\n  <li>Give the database user the site uses rights to that site's database only; each database's page has the commands to make such a user</li>\n</ul>\n")?;
+    }
+    out.text("\n<h3>")?;
+    out.value(&(req.tr("5. เมื่อการเชื่อมต่อหลุด", "5. When a connection drops")))?;
+    out.text("</h3>\n")?;
+    if req.lang() == "th" {
+    out.text("<p>เซิร์ฟเวอร์ฐานข้อมูลปิดการเชื่อมต่อที่ไม่ได้ใช้นาน (MySQL ปิดหลัง 8 ชั่วโมง) หรือรีสตาร์ต phs-db จัดการให้:</p>\n<ul>\n  <li>การเชื่อมต่อที่ว่างเกิน 30 วินาที ถูกลองด้วย <code>SELECT 1</code> ก่อนใช้ ถ้าหลุดแล้วต่อใหม่เอง</li>\n  <li>คำสั่งที่เจอการหลุดพอดีได้ error กลับไป (ไม่ส่งซ้ำเอง เพราะการเขียนอาจลงไปแล้ว) คำสั่งถัดไปต่อใหม่เอง</li>\n  <li>หลุดกลาง <code>transaction</code>: ทั้งก้อนถูกย้อน และได้ error</li>\n</ul>\n")?;
+    } else if req.lang() == "en" {
+    out.text("<p>A database server closes connections left unused for long (MySQL after 8 hours), or restarts. phs-db takes care of it:</p>\n<ul>\n  <li>A connection idle for more than 30 seconds is tried with <code>SELECT 1</code> before use; if it has dropped, it connects again by itself</li>\n  <li>A call that meets the drop gets an error back (it is not sent again by itself, since the write may already have gone in); the next call connects again by itself</li>\n  <li>A drop in the middle of a <code>transaction</code>: the whole of it is rolled back, and you get an error</li>\n</ul>\n")?;
+    }
+    out.text("\n<h2>")?;
+    out.value(&(req.tr("ทดสอบกับฐานข้อมูลจริงแล้ว", "Tested with real databases")))?;
+    out.text("</h2>\n")?;
+    if req.lang() == "th" {
+    out.text("<p>ร้านตัวอย่าง <code>manual/examples/shop-any</code> มีเทสต์ชุดเดียวกันที่รันกับทุกฐาน: สร้างตารางและสินค้าภาษาไทย, เลขใบสั่ง, สั่งสามชิ้นพร้อมกัน, สั่งที่ล้มกลางทางแล้วย้อนทั้งหมด,\nค่าที่พยายามเป็น SQL, 4 thread สั่งพร้อมกัน 100 ใบ และเวลาอ่านหน้าแรก 200 ครั้งบนการเชื่อมต่อที่ถือไว้ (รันบนเครื่องเดียวกับฐาน 13 ธ.ค. 2026)</p>\n")?;
+    } else if req.lang() == "en" {
+    out.text("<p>The sample shop <code>manual/examples/shop-any</code> has one set of tests run against every database: making the tables and Thai products, order numbers, three items ordered at once, an order that fails halfway and is wholly rolled back,\nvalues that try to be SQL, 4 threads placing 100 orders at once, and the time to read the first page 200 times on a held connection (run on the same machine as the database, 13 Dec 2026).</p>\n")?;
+    }
+    out.text("<table>\n  <tr><th>")?;
+    out.value(&(req.tr("ฐานข้อมูล", "Database")))?;
+    out.text("</th><th>")?;
+    out.value(&(req.tr("ผล", "Result")))?;
+    out.text("</th><th>")?;
+    out.value(&(req.tr("อ่านหน้าแรก", "First page read")))?;
+    out.text("</th></tr>\n  <tr><td>")?;
+    out.value(&(req.tr("ฐานข้อมูลไผ่ในตัวเว็บ", "Phai SQL inside the site")))?;
+    out.text("</td><td>")?;
+    out.value(&(req.tr("ผ่าน", "Passed")))?;
+    out.text("</td><td>0.1 ms</td></tr>\n  <tr><td>")?;
+    out.value(&(req.tr("ฐานข้อมูลไผ่แบบเซิร์ฟเวอร์", "Phai SQL as a server")))?;
+    out.text("</td><td>")?;
+    out.value(&(req.tr("ผ่าน", "Passed")))?;
+    out.text("</td><td>1.8 ms</td></tr>\n  <tr><td>MySQL 8.0</td><td>")?;
+    out.value(&(req.tr("ผ่าน รวมทั้งการเชื่อมต่อที่เซิร์ฟเวอร์ตัด (KILL) แล้วต่อใหม่เอง", "Passed, including a connection the server cut (KILL), then reconnected by itself")))?;
+    out.text("</td><td>1.8 ms</td></tr>\n  <tr><td>SQL Server 2025 Express</td><td>")?;
+    out.value(&(req.tr("ผ่าน", "Passed")))?;
+    out.text("</td><td>1.3 ms</td></tr>\n  <tr><td>PostgreSQL 18</td><td>")?;
+    out.value(&(req.tr("ผ่าน", "Passed")))?;
+    out.text("</td><td>1.0 ms</td></tr>\n  <tr><td>")?;
+    out.value(&(req.tr("MariaDB 11.8 ผ่าน SSH", "MariaDB 11.8 over SSH")))?;
+    out.text("</td><td>")?;
+    out.value(&(req.tr("ผ่าน ทุกคำสั่งไปกลับผ่านเครือข่าย", "Passed; every call goes over the network and back")))?;
+    out.text(" (<a href=\"/manual/db-ssh\">")?;
+    out.value(&(req.tr("ดูหน้า SSH", "see the SSH page")))?;
+    out.text("</a>)</td><td>")?;
+    out.value(&(req.tr("9-11 ms ต่อคำสั่ง", "9-11 ms per call")))?;
+    out.text("</td></tr>\n  <tr><td>Firebird</td><td>")?;
+    out.value(&(req.tr("ยังไม่ได้รันกับเว็บ (ไม่มีในเครื่องที่ทดสอบ)", "Not yet run with a site (not on the test machine)")))?;
+    out.text("</td><td></td></tr>\n</table>\n")?;
+    if req.lang() == "th" {
+    out.text("<p>รันเองได้: <code>cd manual/examples/shop-any</code> แล้ว <code>cargo test -- --nocapture</code> ฐานในเครื่องของคุณใส่ที่อยู่ใน <code>PHS_TEST_MYSQL</code>, <code>PHS_TEST_PG</code>, <code>PHS_TEST_MSSQL</code>, <code>PHS_TEST_FIREBIRD</code> (ที่ไม่ได้ตั้งจะข้าม)</p>\n")?;
+    } else if req.lang() == "en" {
+    out.text("<p>Run it yourself: <code>cd manual/examples/shop-any</code>, then <code>cargo test -- --nocapture</code>. Put the addresses of the databases on your machine in <code>PHS_TEST_MYSQL</code>, <code>PHS_TEST_PG</code>, <code>PHS_TEST_MSSQL</code>, <code>PHS_TEST_FIREBIRD</code> (those not set are skipped).</p>\n")?;
+    }
     out.text("<div class=\"pager\">")?;
      if let Some(p) = prev_of(req.path()) { 
     out.text("<a href=\"")?;
     out.url(&( p.href ))?;
     out.text("\">← ")?;
-    out.value(&( p.title ))?;
+    out.value(&( title_in(p, req.lang()) ))?;
     out.text("</a>")?;
      } else { 
     out.text("<span></span>")?;
@@ -94,23 +210,11 @@ pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
     out.text("<a href=\"")?;
     out.url(&( n.href ))?;
     out.text("\">")?;
-    out.value(&( n.title ))?;
+    out.value(&( title_in(n, req.lang()) ))?;
     out.text(" →</a>")?;
      } 
-    out.text("</div>\n</main>\n</div>\n<footer class=\"foot\">\n  <div class=\"wrap\">\n    <div class=\"foot-head\">\n      <img src=\"/logo-3d.svg\" alt=\"ภาษาไผ่ · PHS\" width=\"180\" height=\"97\">\n      <div>\n        <p class=\"foot-lead\">ภาษาไผ่ · PHS เป็นวิทยาทาน: ใช้ฟรีทุกงาน เรียนได้ ต่อยอดได้ (MIT) พัฒนาโดยครอบครัวไผ่ของ <a href=\"https://www.monrak.net/\">Monrak Net</a>\n        เราได้เรียนรู้มากมายจากซอฟต์แวร์ของคนอื่น จึงให้ซอฟต์แวร์ตระกูลไผ่คืนกลับไป</p>\n        <p class=\"foot-note\">ตอนนี้เป็น<b>รุ่นทดสอบ ")?;
-    out.value(&( version().0 ))?;
-    out.text("</b> ยังไม่ออกรุ่นจริง ทุกการเปลี่ยนแปลงและการแก้บั๊กบันทึกพร้อมวันที่ใน <a href=\"/changes\">ความเปลี่ยนแปลง</a></p>\n      </div>\n    </div>\n    <div class=\"foot-cols\">\n      <div>\n        <h4>ภาษาไผ่</h4>\n        <a href=\"/#install\">ติดตั้ง</a>\n        <a href=\"/#what\">คืออะไร</a>\n        <a href=\"/#safe\">ความปลอดภัย</a>\n        <a href=\"/#db\">ฐานข้อมูล</a>\n        <a href=\"/changes\">ความเปลี่ยนแปลง</a>\n      </div>\n      <div>\n        <h4>เรียน</h4>\n        <a href=\"/manual/start\">ภาษาไผ่คืออะไร</a>\n        <a href=\"/manual/install\">ติดตั้ง</a>\n        <a href=\"/manual/tutorial\">ร้านแรก ทีละขั้น</a>\n        <a href=\"/manual/rust-01\">เรียน Rust 11 บท</a>\n      </div>\n      <div>\n        <h4>ตระกูลไผ่</h4>\n")?;
-     for k in FAMILY { 
-    out.text("        <a href=\"")?;
-    out.url(&( k.href ))?;
-    out.text("\">")?;
-    out.value(&( k.name ))?;
-    out.text("</a>\n")?;
-     } 
-    out.text("      </div>\n      <div>\n        <h4>สิทธิ์</h4>\n        <span>MIT License</span>\n        <span>ชื่อและโลโก้ภาษาไผ่ เป็นของ Monrak Net</span>\n      </div>\n    </div>\n    <p class=\"copy\">Copyright © 2026 Phai Family by Monrak Net (กีรติ กิจติคุณ) · ภาษาไผ่ พัฒนาด้วยภาษา Rust · เว็บนี้เขียนด้วยภาษาไผ่</p>\n    <p class=\"copy build\" title=\"รหัสรุ่นคำนวณจากทุกไฟล์ของเว็บ เปลี่ยนเมื่อเว็บเปลี่ยน / the build id changes whenever the site does\">รุ่นเว็บ <code>")?;
-    out.value(&( BUILD.id ))?;
-    out.text("</code> · build เมื่อ ")?;
-    out.value(&( BUILD.thai() ))?;
-    out.text("</p>\n  </div>\n</footer>\n</body>\n</html>\n")?;
+    out.text("</div>\n</main>\n</div>\n")?;
+    crate::phs_site::part_2_foot_part::render(req, out)?;
+    out.text("\n</body>\n</html>\n")?;
     Ok(())
 }

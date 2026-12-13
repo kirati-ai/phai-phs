@@ -4,7 +4,9 @@ use crate::phs_site::part_1_dbpick::*;
 use crate::phs_site::prelude::*;
 
 pub fn render(part: &Part, req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
-    out.text("<div class=\"dbpick\" role=\"navigation\" aria-label=\"เลือกฐานข้อมูล\">\n")?;
+    out.text("<div class=\"dbpick\" role=\"navigation\" aria-label=\"")?;
+    out.value(&(req.tr("เลือกฐานข้อมูล", "Choose a database")))?;
+    out.text("\">\n")?;
      for d in DBS { 
     out.text("<a href=\"")?;
     out.url(&( d.href ))?;
@@ -13,7 +15,7 @@ pub fn render(part: &Part, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
     out.text(" class=\"here\" aria-current=\"page\"")?;
      } 
     out.text(">")?;
-    out.value(&( d.name ))?;
+    out.value(&( db_name_in(d, req.lang()) ))?;
     out.text("</a>\n")?;
      } 
     out.text("</div>")?;

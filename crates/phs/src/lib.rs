@@ -13,6 +13,7 @@ pub mod esc;
 pub mod fastcgi;
 pub mod files;
 pub mod guard;
+pub mod lang;
 pub mod log;
 pub mod out;
 pub mod request;

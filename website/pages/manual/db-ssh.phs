@@ -1,53 +1,89 @@
 <?phs layout "manual" ?>
-<?phs let title = "ต่อฐานข้อมูลผ่าน SSH"; ?>
+<?phs let title = req.tr("ต่อฐานข้อมูลผ่าน SSH", "Connect to a database through SSH"); ?>
 <?part "dbpick" req.path() ?>
-<h1>ต่อฐานข้อมูลผ่าน SSH</h1>
+<h1><?t "ต่อฐานข้อมูลผ่าน SSH" | "Connect to a database through SSH" ?></h1>
+<?th ?>
 <p class="lead">ฐานข้อมูลที่เปิดให้ต่อได้แค่จากเครื่องของมันเอง เว็บต่อได้ผ่าน SSH โดยไม่ต้องเปิดพอร์ตของฐานออกสู่เครือข่าย ใช้ได้กับทุกฐานในหมวดนี้ที่เป็นเซิร์ฟเวอร์</p>
+<?en ?>
+<p class="lead">A database that only takes connections from its own machine: the site reaches it through SSH, without opening the database's port to the network. Works with every server database in this section.</p>
+<?/lang ?>
 
-<h2>เมื่อไรใช้</h2>
+<h2><?t "เมื่อไรใช้" | "When to use it" ?></h2>
+<?th ?>
 <ul>
   <li>ฐานข้อมูลอยู่อีกเครื่อง ฟังแค่ <code>127.0.0.1</code> ของเครื่องนั้น และเปิดให้เข้าได้แค่ SSH</li>
   <li>เครือข่ายระหว่างสองเครื่องไม่น่าไว้ใจ และฐานนั้นไม่มี TLS</li>
 </ul>
 <div class="warn">SSH ไม่ได้มาเพื่อความเร็ว: ทุกคำสั่งต้องไปกลับผ่านเครือข่ายหนึ่งรอบ ในการทดสอบราว 10 ms (ดูข้างล่าง) ถ้าเว็บกับฐานอยู่เครื่องเดียวกัน หรือฐานมี TLS (<code>?ssl=1</code>) ต่อตรงดีกว่า</div>
+<?en ?>
+<ul>
+  <li>The database is on another machine, listens only on that machine's <code>127.0.0.1</code>, and the machine lets in only SSH</li>
+  <li>The network between the two machines cannot be trusted, and the database has no TLS</li>
+</ul>
+<div class="warn">SSH is not here for speed: every statement makes one round trip over the network, about 10 ms in the test (see below). If the site and the database are on the same machine, or the database has TLS (<code>?ssl=1</code>), connect directly instead.</div>
+<?/lang ?>
 
-<h2>ที่อยู่</h2>
-<pre><code>PHS_DB=mysql://shop:รหัสฐาน@127.0.0.1:3306/shop?ssh=web@db.example:22&amp;ssh_key_file=/etc/phs/keys/shop-ssh&amp;ssh_host_key=SHA256:...</code></pre>
+<h2><?t "ที่อยู่" | "The address" ?></h2>
+<pre><code>PHS_DB=mysql://shop:<?t "รหัสฐาน" | "db-password" ?>@127.0.0.1:3306/shop?ssh=web@db.example:22&amp;ssh_key_file=/etc/phs/keys/shop-ssh&amp;ssh_host_key=SHA256:...</code></pre>
 <table>
-  <tr><th>ส่วน</th><th>ความหมาย</th></tr>
+  <tr><th><?t "ส่วน" | "Part" ?></th><th><?t "ความหมาย" | "Meaning" ?></th></tr>
+<?th ?>
   <tr><td><code>127.0.0.1:3306</code> หลัง <code>@</code></td><td>ที่ที่<b>เครื่องปลายทาง</b>หาฐานเจอ (ไม่ใช่เครื่องของเว็บ)</td></tr>
   <tr><td><code>ssh=ผู้ใช้@เครื่อง:พอร์ต</code></td><td>เซิร์ฟเวอร์ SSH ที่จะผ่าน</td></tr>
   <tr><td><code>ssh_key_file=</code></td><td>กุญแจ OpenSSH แบบ ed25519 ที่ไม่มี passphrase ให้อ่านได้เฉพาะผู้ใช้ของเว็บ (หรือ <code>ssh_password=</code> แทนกุญแจ)</td></tr>
   <tr><td><code>ssh_host_key=SHA256:...</code></td><td>ลายนิ้วมือกุญแจของเซิร์ฟเวอร์ <b>ควรใส่เสมอ</b> ถ้าไม่ใส่ จะยอมรับกุญแจใดก็ได้</td></tr>
+<?en ?>
+  <tr><td><code>127.0.0.1:3306</code> after <code>@</code></td><td>Where the <b>far machine</b> finds the database (not the site's machine)</td></tr>
+  <tr><td><code>ssh=user@host:port</code></td><td>The SSH server to go through</td></tr>
+  <tr><td><code>ssh_key_file=</code></td><td>An ed25519 OpenSSH key with no passphrase, readable only by the site's user (or <code>ssh_password=</code> in place of a key)</td></tr>
+  <tr><td><code>ssh_host_key=SHA256:...</code></td><td>The fingerprint of the server's key. <b>Always give it</b>: without it, any key is accepted</td></tr>
+<?/lang ?>
 </table>
+<?th ?>
 <p>ลายนิ้วมือของเซิร์ฟเวอร์ ดูบนเครื่องนั้นเอง: <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code> ใช้ได้ทั้ง <code>mysql://</code>, <code>postgres://</code>, <code>sqlserver://</code> และ <code>firebird://</code></p>
+<?en ?>
+<p>Look up the server's fingerprint on that machine itself: <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code>. Works with <code>mysql://</code>, <code>postgres://</code>, <code>sqlserver://</code> and <code>firebird://</code>.</p>
+<?/lang ?>
 
-<h2>เตรียมเครื่องปลายทาง</h2>
-<pre><code># ผู้ใช้ของเว็บ ไม่มี shell ใช้แค่ส่งต่อไปที่ฐาน
+<h2><?t "เตรียมเครื่องปลายทาง" | "Prepare the far machine" ?></h2>
+<pre><code># <?t "ผู้ใช้ของเว็บ ไม่มี shell ใช้แค่ส่งต่อไปที่ฐาน" | "The site's user: no shell, used only to forward to the database" ?>
 adduser -D -s /sbin/nologin web
 mkdir -p /home/web/.ssh &amp;&amp; cat shop-ssh.pub &gt;&gt; /home/web/.ssh/authorized_keys
 
-# /etc/ssh/sshd_config: ให้ผู้ใช้นี้ส่งต่อได้ ไปได้แค่พอร์ตของฐาน
+# /etc/ssh/sshd_config: <?t "ให้ผู้ใช้นี้ส่งต่อได้ ไปได้แค่พอร์ตของฐาน" | "let this user forward, only to the database's port" ?>
 Match User web
     AllowTcpForwarding local
     PermitOpen 127.0.0.1:3306
     X11Forwarding no
     PermitTTY no</code></pre>
+<?th ?>
 <ul>
   <li>sshd หลายเครื่อง (รวมทั้งที่ตั้งมาแน่น) ตั้ง <code>AllowTcpForwarding no</code> ไว้ ต้องเปิดเป็น <code>local</code> ให้ผู้ใช้ของเว็บคนเดียว</li>
   <li><code>PermitOpen</code> จำกัดให้ไปได้แค่ฐานนั้น ถ้ากุญแจหลุด ก็ใช้ไปที่อื่นไม่ได้</li>
   <li>สร้างกุญแจบนเครื่องของเว็บ: <code>ssh-keygen -t ed25519 -N "" -f /etc/phs/keys/shop-ssh</code></li>
 </ul>
+<?en ?>
+<ul>
+  <li>Many sshd setups (hardened ones too) have <code>AllowTcpForwarding no</code>; turn it to <code>local</code> for the site's user alone</li>
+  <li><code>PermitOpen</code> lets it reach only that database: if the key leaks, it cannot be used to go anywhere else</li>
+  <li>Make the key on the site's machine: <code>ssh-keygen -t ed25519 -N "" -f /etc/phs/keys/shop-ssh</code></li>
+</ul>
+<?/lang ?>
 
-<h2>ทดสอบแล้ว</h2>
-<p>MariaDB 11.8 ในเครื่อง Alpine (VirtualBox) ผ่าน sshd ของเครื่องนั้น จากเว็บบน Windows (13 ธ.ค. 2026):</p>
+<h2><?t "ทดสอบแล้ว" | "Tested" ?></h2>
+<p><?t "MariaDB 11.8 ในเครื่อง Alpine (VirtualBox) ผ่าน sshd ของเครื่องนั้น จากเว็บบน Windows (13 ธ.ค. 2026):" | "MariaDB 11.8 in an Alpine machine (VirtualBox), through that machine's sshd, from a site on Windows (13 Dec 2026):" ?></p>
 <table>
-  <tr><th>เรื่อง</th><th>ผล</th></tr>
-  <tr><td>เปิดการเชื่อมต่อ (SSH + login ฐาน)</td><td>0.28-0.43 วินาที ครั้งเดียวต่อ thread</td></tr>
-  <tr><td>ภาษาไทย, ข้อมูล 300 KB</td><td>กลับมาครบ</td></tr>
-  <tr><td>transaction ที่ย้อน</td><td>ย้อนครบ</td></tr>
-  <tr><td>กุญแจของเซิร์ฟเวอร์ไม่ตรงกับ <code>ssh_host_key</code></td><td>ปฏิเสธ พร้อมบอกว่าอาจมีคนดักกลางทาง</td></tr>
-  <tr><td>ความเร็วต่อคำสั่ง</td><td>9-11 ms ต่อคำสั่ง เร็วเท่าหรือเร็วกว่าอุโมงค์ <code>ssh -L</code> ของ OpenSSH เอง (12-15 ms) บนทางเดียวกัน ที่เหลือคือเครือข่ายของ VM ที่ใช้ทดสอบ</td></tr>
+  <tr><th><?t "เรื่อง" | "What" ?></th><th><?t "ผล" | "Result" ?></th></tr>
+  <tr><td><?t "เปิดการเชื่อมต่อ (SSH + login ฐาน)" | "Opening the connection (SSH + database login)" ?></td><td><?t "0.28-0.43 วินาที ครั้งเดียวต่อ thread" | "0.28-0.43 seconds, once per thread" ?></td></tr>
+  <tr><td><?t "ภาษาไทย, ข้อมูล 300 KB" | "Thai, 300 KB of data" ?></td><td><?t "กลับมาครบ" | "Came back whole" ?></td></tr>
+  <tr><td><?t "transaction ที่ย้อน" | "A rolled-back transaction" ?></td><td><?t "ย้อนครบ" | "Fully rolled back" ?></td></tr>
+  <tr><td><?t "กุญแจของเซิร์ฟเวอร์ไม่ตรงกับ" | "The server's key does not match" ?> <code>ssh_host_key</code></td><td><?t "ปฏิเสธ พร้อมบอกว่าอาจมีคนดักกลางทาง" | "Refused, with a warning that someone may be listening in between" ?></td></tr>
+  <tr><td><?t "ความเร็วต่อคำสั่ง" | "Speed per statement" ?></td><td><?t "9-11 ms ต่อคำสั่ง เร็วเท่าหรือเร็วกว่าอุโมงค์" | "9-11 ms per statement, as fast as or faster than OpenSSH's own" ?> <code>ssh -L</code> <?t "ของ OpenSSH เอง (12-15 ms) บนทางเดียวกัน ที่เหลือคือเครือข่ายของ VM ที่ใช้ทดสอบ" | "tunnel (12-15 ms) on the same path; the rest is the test VM's network" ?></td></tr>
 </table>
+<?th ?>
 <p>เดิมช้ากว่านี้ (32-43 ms) เพราะคำขอหนึ่งถูกส่งเป็นหลายท่อน แต่ละท่อนรอการตอบรับของ TCP บนเซิร์ฟเวอร์ Linux แก้แล้ว (2026-12-13) ให้คำขอหนึ่งส่งครั้งเดียว ทุกคำสั่งยังต้องไปกลับหนึ่งรอบ หน้าที่ถามฐานหลายครั้ง ให้รวมเป็นคำสั่งเดียว (JOIN, <code>IN (...)</code>)</p>
 <p>เทสต์อยู่ใน <code>crates/phs-db</code>: <code>through_a_real_ssh_server</code> (รันเมื่อตั้ง <code>PHS_DB_SSH_TRY</code>)</p>
+<?en ?>
+<p>It used to be slower (32-43 ms), because one request was sent in several pieces, and each piece waited for TCP's acknowledgement on a Linux server. Fixed (2026-12-13): one request is now sent at once. Every statement still makes one round trip, so a page that asks the database many times should join them into one statement (JOIN, <code>IN (...)</code>).</p>
+<p>The test is in <code>crates/phs-db</code>: <code>through_a_real_ssh_server</code> (runs when <code>PHS_DB_SSH_TRY</code> is set)</p>
+<?/lang ?>

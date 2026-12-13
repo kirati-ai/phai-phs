@@ -151,3 +151,6 @@ html.nav-hidden .doc .nav-open { display: grid; }
 /* the manual's front cards: in a grid as before, in the site's card look */
 .doc .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; margin: 16px 0; }
 .doc .card { text-decoration: none; color: var(--text); padding: 16px 18px; }
+
+/* a long address in a line of text breaks anywhere rather than run off a phone (English has no Thai to break at) */
+.doc main :not(pre) > code { overflow-wrap: anywhere; }

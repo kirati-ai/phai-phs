@@ -6,7 +6,7 @@ pub mod site;
 pub type Db = ();
 
 /// Which build of the site this is (phs build writes it from what the site is made of).
-pub const BUILD: phs::Build = phs::Build { id: "6004c2b1c236", at: 1797153887 };
+pub const BUILD: phs::Build = phs::Build { id: "e516c028d39b", at: 1797155345 };
 
 /// What every page and `.rs` of this site sees.
 pub mod prelude {
@@ -20,6 +20,12 @@ pub mod prelude {
 pub mod part_1_dbpick;
 #[path = "../parts/dbpick_part.rs"]
 pub mod part_1_dbpick_part;
+#[path = "../parts/foot_part.rs"]
+pub mod part_2_foot_part;
+#[path = "../parts/top.rs"]
+pub mod part_3_top;
+#[path = "../parts/top_part.rs"]
+pub mod part_3_top_part;
 #[path = "../pages/index_page.rs"]
 pub mod page_1_index_page;
 #[path = "../pages/changes_page.rs"]

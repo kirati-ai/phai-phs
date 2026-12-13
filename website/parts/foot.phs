@@ -1,0 +1,48 @@
+<footer class="foot">
+  <div class="wrap">
+    <div class="foot-head">
+      <img src="/logo-3d.svg" alt="<?t "ภาษาไผ่ · PHS" | "PHS" ?>" width="180" height="97">
+      <div>
+        <?th ?>
+        <p class="foot-lead">ภาษาไผ่ · PHS เป็นวิทยาทาน: ใช้ฟรีทุกงาน เรียนได้ ต่อยอดได้ (MIT) พัฒนาโดยครอบครัวไผ่ของ <a href="https://www.monrak.net/">Monrak Net</a>
+        เราได้เรียนรู้มากมายจากซอฟต์แวร์ของคนอื่น จึงให้ซอฟต์แวร์ตระกูลไผ่คืนกลับไป</p>
+        <p class="foot-note">ตอนนี้เป็น<b>รุ่นทดสอบ <?= version().0 ?></b> ยังไม่ออกรุ่นจริง ทุกการเปลี่ยนแปลงและการแก้บั๊กบันทึกพร้อมวันที่ใน <a href="/changes">ความเปลี่ยนแปลง</a></p>
+        <?en ?>
+        <p class="foot-lead">PHS is given as a gift: free for any work, to learn from and to build on (MIT), made by the Phai family of <a href="https://www.monrak.net/">Monrak Net</a>.
+        We have learned so much from other people's software; the Phai family of software is our way of giving back.</p>
+        <p class="foot-note">This is <b>test version <?= version().0 ?></b>, not released yet. Every change and every fix is written down with its date in <a href="/changes">Changes</a>.</p>
+        <?/lang ?>
+      </div>
+    </div>
+    <div class="foot-cols">
+      <div>
+        <h4><?t "ภาษาไผ่" | "PHS" ?></h4>
+        <a href="/#install"><?t "ติดตั้ง" | "Install" ?></a>
+        <a href="/#what"><?t "คืออะไร" | "What it is" ?></a>
+        <a href="/#safe"><?t "ความปลอดภัย" | "Safety" ?></a>
+        <a href="/#db"><?t "ฐานข้อมูล" | "Databases" ?></a>
+        <a href="/changes"><?t "ความเปลี่ยนแปลง" | "Changes" ?></a>
+      </div>
+      <div>
+        <h4><?t "เรียน" | "Learn" ?></h4>
+        <a href="/manual/start"><?t "ภาษาไผ่คืออะไร" | "What PHS is" ?></a>
+        <a href="/manual/install"><?t "ติดตั้ง" | "Install" ?></a>
+        <a href="/manual/tutorial"><?t "ร้านแรก ทีละขั้น" | "A first shop" ?></a>
+        <a href="/manual/rust-01"><?t "เรียน Rust 11 บท" | "Rust in 11 lessons" ?></a>
+      </div>
+      <div>
+        <h4><?t "ตระกูลไผ่" | "The Phai family" ?></h4>
+        <?phs for k in FAMILY { ?>
+        <a href="<?= k.href ?>"><?= kin_name_in(k, req.lang()) ?></a>
+        <?phs } ?>
+      </div>
+      <div>
+        <h4><?t "สิทธิ์" | "Rights" ?></h4>
+        <span>MIT License</span>
+        <span><?t "ชื่อและโลโก้ภาษาไผ่ เป็นของ Monrak Net" | "The PHS name and logo belong to Monrak Net" ?></span>
+      </div>
+    </div>
+    <p class="copy">Copyright © 2026 Phai Family by Monrak Net (<?t "กีรติ กิจติคุณ" | "Kirati Kittikhun" ?>) · <?t "ภาษาไผ่ พัฒนาด้วยภาษา Rust · เว็บนี้เขียนด้วยภาษาไผ่" | "PHS is made in Rust · this site is written in PHS" ?></p>
+    <p class="copy build" title="<?t "รหัสรุ่นคำนวณจากทุกไฟล์ของเว็บ เปลี่ยนเมื่อเว็บเปลี่ยน" | "The build id comes from every file of the site and changes whenever the site does" ?>"><?t "รุ่นเว็บ" | "Site build" ?> <code><?= BUILD.id ?></code> · <?t "build เมื่อ" | "built" ?> <?phs if req.lang() == "en" { ?><?= BUILD.utc() ?><?phs } else { ?><?= BUILD.thai() ?><?phs } ?></p>
+  </div>
+</footer>

@@ -1,28 +1,38 @@
 <?phs layout "manual" ?>
-<?phs let title = "หน้าแรก"; ?>
+<?phs let title = req.tr("หน้าแรก", "Home"); ?>
 <div class="hero">
-  <img class="hero-logo" src="/logo-3d.svg" alt="โลโก้ภาษาไผ่ · PHS" width="214" height="115">
+  <img class="hero-logo" src="/logo-3d.svg" alt="<?t "โลโก้ภาษาไผ่ · PHS" | "PHS logo" ?>" width="214" height="115">
   <div>
-    <h1>คู่มือภาษาไผ่ · PHS</h1>
+    <h1><?t "คู่มือภาษาไผ่ · PHS" | "The PHS manual" ?></h1>
+<?th ?>
     <p class="lead"><b>เร็วแบบ Rust · แข็งแรงและเบาแบบไผ่</b> ภาษาฝั่งเซิร์ฟเวอร์ เขียนง่ายแบบหน้าเว็บ แล้วกลายเป็นโปรแกรม Rust ที่เร็วและปลอดภัย</p>
+<?en ?>
+    <p class="lead"><b>Fast as Rust · strong and light as bamboo</b> A server-side language you write as easily as a web page, which becomes a fast, safe Rust program.</p>
+<?/lang ?>
   </div>
 </div>
 
-<h2>เริ่มจากตรงไหนดี</h2>
+<h2><?t "เริ่มจากตรงไหนดี" | "Where to start" ?></h2>
 <div class="cards">
-  <a class="card" href="/manual/start"><b>ภาษาไผ่คืออะไร</b><span>ทำอะไรได้ ต่างจากภาษาเว็บอื่นตรงไหน และเร็วแค่ไหน</span></a>
-  <a class="card" href="/manual/install"><b>ติดตั้ง</b><span>เครื่องที่เขียนต้องมีอะไร และเซิร์ฟเวอร์ต้องมีอะไร (แทบไม่มีเลย)</span></a>
-  <a class="card" href="/manual/tutorial"><b>ร้านแรก ทีละขั้น</b><span>ทำร้านค้าเล็ก ๆ มีหน้ารายการ หน้าสินค้า และฟอร์มสั่งซื้อ</span></a>
-  <a class="card" href="/manual/db"><b>ต่อฐานข้อมูล</b><span>ฐานข้อมูลไผ่ในตัวเว็บ หรือ MySQL, PostgreSQL, SQL Server, Firebird ด้วยโค้ดชุดเดียวกัน</span></a>
-  <a class="card" href="/manual/rust-01"><b>เรียน Rust ตั้งแต่ศูนย์</b><span>11 บท ตั้งแต่ตัวแปรไปจนถึงเธรด พร้อมแบบฝึกหัด ชุดเดียวกับในคู่มือของสตูดิโอไผ่</span></a>
+  <a class="card" href="/manual/start"><b><?t "ภาษาไผ่คืออะไร" | "What is PHS" ?></b><span><?t "ทำอะไรได้ ต่างจากภาษาเว็บอื่นตรงไหน และเร็วแค่ไหน" | "What it does, how it differs from other web languages, and how fast it is" ?></span></a>
+  <a class="card" href="/manual/install"><b><?t "ติดตั้ง" | "Install" ?></b><span><?t "เครื่องที่เขียนต้องมีอะไร และเซิร์ฟเวอร์ต้องมีอะไร (แทบไม่มีเลย)" | "What your own machine needs, and what the server needs (next to nothing)" ?></span></a>
+  <a class="card" href="/manual/tutorial"><b><?t "ร้านแรก ทีละขั้น" | "A first shop, step by step" ?></b><span><?t "ทำร้านค้าเล็ก ๆ มีหน้ารายการ หน้าสินค้า และฟอร์มสั่งซื้อ" | "Make a small shop: a list, a product page and an order form" ?></span></a>
+  <a class="card" href="/manual/db"><b><?t "ต่อฐานข้อมูล" | "Databases" ?></b><span><?t "ฐานข้อมูลไผ่ในตัวเว็บ หรือ MySQL, PostgreSQL, SQL Server, Firebird ด้วยโค้ดชุดเดียวกัน" | "Phai SQL inside the site, or MySQL, PostgreSQL, SQL Server, Firebird, with the same code" ?></span></a>
+  <a class="card" href="/manual/rust-01"><b><?t "เรียน Rust ตั้งแต่ศูนย์" | "Rust from zero" ?></b><span><?t "11 บท ตั้งแต่ตัวแปรไปจนถึงเธรด พร้อมแบบฝึกหัด ชุดเดียวกับในคู่มือของสตูดิโอไผ่" | "11 chapters, from variables to threads, with exercises; the same set as in Phai Studio's guide" ?></span></a>
 </div>
 
-<h2>หน้าตาของภาษา</h2>
+<h2><?t "หน้าตาของภาษา" | "What it looks like" ?></h2>
 <pre><code><?= HELLO ?></code></pre>
+<?th ?>
 <p>หน้า <code>.phs</code> คือ HTML ที่มีแท็ก <code>&lt;?= ?&gt;</code> แสดงค่า และ <code>&lt;?phs ?&gt;</code> สำหรับ <code>if</code> และ <code>for</code>
 ส่วนงานคิด เช่น ดึงข้อมูลหรือรับฟอร์ม อยู่ในไฟล์ <code>.rs</code> คู่กัน แบบเดียวกับฟอร์ม <code>.phf</code> กับ <code>.rs</code> ของสตูดิโอไผ่</p>
+<?en ?>
+<p>A <code>.phs</code> page is HTML with a <code>&lt;?= ?&gt;</code> tag to show a value and <code>&lt;?phs ?&gt;</code> for <code>if</code> and <code>for</code>.
+The logic, such as fetching data or taking a form, lives in a <code>.rs</code> file beside it, just as a Phai Studio form has its <code>.phf</code> and its <code>.rs</code>.</p>
+<?/lang ?>
 
-<h2>ถ้าคุณไม่เคยเขียน Rust เลย</h2>
+<h2><?t "ถ้าคุณไม่เคยเขียน Rust เลย" | "If you have never written Rust" ?></h2>
+<?th ?>
 <p>ไม่เป็นไรครับ หน้า <code>.phs</code> ใช้ Rust แค่นิดเดียว (<code>if</code>, <code>for</code>, เรียกฟังก์ชัน) แนะนำให้ทำตามลำดับนี้:</p>
 <ol>
   <li>อ่าน <a href="/manual/start">ภาษาไผ่คืออะไร</a> และ <a href="/manual/install">ติดตั้ง</a></li>
@@ -30,5 +40,14 @@
   <li>ย้ายร้านไปเก็บข้อมูลใน <a href="/manual/database">ฐานข้อมูลไผ่</a></li>
   <li>อยากเข้าใจ Rust มากขึ้น อ่าน <a href="/manual/rust-01">เรียน Rust ตั้งแต่ศูนย์</a> 11 บท (ชุดเดียวกับในคู่มือของสตูดิโอไผ่)</li>
 </ol>
+<?en ?>
+<p>That's fine. A <code>.phs</code> page uses only a little Rust (<code>if</code>, <code>for</code>, calling a function). We suggest this order:</p>
+<ol>
+  <li>Read <a href="/manual/start">What is PHS</a> and <a href="/manual/install">Install</a></li>
+  <li>Do <a href="/manual/tutorial">A first shop, step by step</a>, typing each step yourself rather than copying it all at once</li>
+  <li>Move the shop's data into <a href="/manual/database">Phai SQL</a></li>
+  <li>To understand Rust better, read <a href="/manual/rust-01">Rust from zero</a>, 11 chapters (the same set as in Phai Studio's guide)</li>
+</ol>
+<?/lang ?>
 
-<div class="note">ภาษาไผ่ยังเป็นรุ่นทดลอง (2026-12) ทุกอย่างในคู่มือนี้ลองรันจริงแล้ว ส่วนที่ยังไม่พร้อมเขียนบอกไว้ตรง ๆ ในหน้านั้น ๆ</div>
+<div class="note"><?t "ภาษาไผ่ยังเป็นรุ่นทดลอง (2026-12) ทุกอย่างในคู่มือนี้ลองรันจริงแล้ว ส่วนที่ยังไม่พร้อมเขียนบอกไว้ตรง ๆ ในหน้านั้น ๆ" | "PHS is still a preview (2026-12). Everything in this manual has been run for real; what is not ready yet is said plainly on its page." ?></div>

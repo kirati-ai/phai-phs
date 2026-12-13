@@ -84,6 +84,42 @@ pub fn day_name(d: &str) -> String {
     }
 }
 
+/// วันที่ในภาษาของหน้า: ไทย `13 ธันวาคม 2569`, อังกฤษ `13 December 2026`
+pub fn day_name_in(d: &str, lang: &str) -> String {
+    const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    if lang != "en" {
+        return day_name(d);
+    }
+    let p: Vec<&str> = d.split('-').collect();
+    match (p.first().and_then(|y| y.parse::<i64>().ok()), p.get(1).and_then(|m| m.parse::<usize>().ok()), p.get(2).and_then(|x| x.parse::<u32>().ok())) {
+        (Some(y), Some(m), Some(day)) if p.len() == 3 && (1..=12).contains(&m) && (1..=31).contains(&day) => format!("{day} {} {y}", MONTHS[m - 1]),
+        _ => d.to_string(),
+    }
+}
+
+/// ชนิดของความเปลี่ยนแปลงในภาษาของหน้า
+pub fn kind_in(kind: &'static str, lang: &str) -> &'static str {
+    if lang != "en" {
+        return kind;
+    }
+    match kind {
+        "แก้บั๊ก" => "Fix",
+        "ความปลอดภัย" => "Security",
+        "ออกรุ่น" => "Release",
+        "ใหม่" => "New",
+        k => k,
+    }
+}
+
+/// สถานะของรุ่นในภาษาของหน้า (`รุ่นทดสอบ` → `test version`)
+pub fn status_in(status: &'static str, lang: &str) -> &'static str {
+    match (lang, status) {
+        ("en", "รุ่นทดสอบ") => "test version",
+        ("en", "รุ่นจริง") => "release",
+        _ => status,
+    }
+}
+
 /// โปรแกรมหนึ่งของตระกูลไผ่: ที่อยู่, ชื่อไทย · อังกฤษ, ทำอะไร, รูป
 pub struct Kin {
     pub href: &'static str,
@@ -100,6 +136,14 @@ pub const FAMILY: &[Kin] = &[
     Kin { href: "https://phai-desk.monrak.net/", name: "รีโมทไผ่ · Phai Desk", about: "รีโมทและดูแลเครื่องในสำนักงาน", logo: "/family/phai-desk.svg" },
     Kin { href: "https://phai-suite.monrak.net/", name: "ชุดรวมไผ่ · Phai Suite", about: "เซิร์ฟเวอร์สำนักงานสำเร็จรูป ลงครั้งเดียว", logo: "/family/phai-suite.svg" },
 ];
+
+/// ชื่อโปรแกรมของตระกูลไผ่ในภาษาของหน้า: ไทยก่อนแล้วอังกฤษ (`บัญชีไผ่ · Phai ERP`) หน้าอังกฤษแสดงแค่อังกฤษ
+pub fn kin_name_in(k: &Kin, lang: &str) -> &'static str {
+    match (lang, k.name.split_once(" · ")) {
+        ("en", Some((_, en))) => en,
+        _ => k.name,
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -122,6 +166,15 @@ mod tests {
             // newest first
             assert!(rel.days.windows(2).all(|w| w[0].date > w[1].date), "{}: days not newest first", rel.version);
         }
+    }
+
+    #[test]
+    fn dates_and_words_in_english() {
+        assert_eq!(day_name_in("2026-12-13", "en"), "13 December 2026");
+        assert_eq!(day_name_in("2026-12-13", "th"), "13 ธันวาคม 2569");
+        assert_eq!(day_name_in("2026-13-01", "en"), "2026-13-01");
+        assert_eq!((kind_in("แก้บั๊ก", "en"), kind_in("แก้บั๊ก", "th")), ("Fix", "แก้บั๊ก"));
+        assert_eq!(status_in("รุ่นทดสอบ", "en"), "test version");
     }
 
     #[test]
