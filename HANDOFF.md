@@ -598,3 +598,15 @@ Commit 59eaf59 (F-13 ถึง F-19) และ commit นี้ (F-20 ถึง 
   `RUSTFLAGS="-C link-arg=/SUBSYSTEM:WINDOWS -C link-arg=/ENTRY:mainCRTStartup" CARGO_TARGET_DIR=target/no-window cargo build --release`
   (ใน website/ ไม่ต้องแก้โค้ด stderr ยังไปลง error.log ของ Apache ลองผ่านท่อแล้ว: 200 และหยุดเมื่อท่อปิด) วิธีอยู่ในหัว `extra/phai-phs.conf`
   ควรให้ `phs` ทำเองในวันหน้า (เช่น `phs build --release --no-window`) จะได้ไม่ต้องจำ RUSTFLAGS
+
+## 2026-12-13: ล1ก ครบ (Phai Studio's session, Studio's phs_blueprint พ2)
+
+- `phs serve`: `db` และ `db_key` ใน `/etc/phs/sites/*.toml` ส่งเป็น `PHS_DB` / `PHS_DB_KEY` ให้เว็บ (หลัง env_clear);
+  ไฟล์ตั้งค่าที่มีรหัสผ่าน (ใน address, `ssh_password=`, `key=`, หรือ `db_key`) ต้อง `chmod 600` ไม่อย่างนั้นไม่เริ่มเว็บ;
+  ไฟล์ `.phdb` หรือ `ssh_key_file` ที่อยู่นอกโฟลเดอร์ข้อมูลของเว็บ (หรือมี `..`) ไม่เริ่มเว็บ เพราะกำแพงไม่ให้เปิด เว้นแต่ `wall = "0"`
+  (apps/phs/src/serve.rs `check_db`, `holds_secret`, `files_of`; เทสต์ `a_site_s_database_settings`, `what_a_database_address_holds`)
+- `phs new`: เว็บใหม่มี phs-db (`src/site.rs` มี `Db` และ `open_db()`, `data/site.phdb` เกิดเอง) และ `.phj` มี `language = "phs"`;
+  `--no-db` ไม่เอา; ไม่มี phai-studio ข้าง phai-phs ก็สร้างแบบไม่มีฐานข้อมูลแล้วบอก (เทสต์ `a_new_site_with_its_database_and_without`)
+  ลองจริง: `phs new` + `phs dev` หน้าแรกตอบ, `data/site.phdb` เกิด, build ครั้งแรก 128 วินาที
+- phs-db: `Db::each` อ่านทีละแถว (MySQL, PostgreSQL, ไฟล์ phai-sql ไม่ถือทั้งผล); ใช้ `db` ซ้ำในฟังก์ชันของ `each` เป็นข้อผิดพลาด ไม่ panic
+- ยังไม่ได้: ลอง PostgreSQL จริง (ต้องมีผู้ใช้ทดสอบจากเจ้านาย)
