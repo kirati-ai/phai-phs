@@ -611,7 +611,9 @@ fn fetch(listen: &str, path: &str) -> Result<(u16, Vec<u8>), String> {
     let err = |e: std::io::Error| format!("phs export: {path}: {e}");
     let mut s = std::net::TcpStream::connect(listen).map_err(err)?;
     s.set_read_timeout(Some(Duration::from_secs(60))).map_err(err)?;
-    s.write_all(format!("GET {path} HTTP/1.1\r\nHost: {listen}\r\nConnection: close\r\n\r\n").as_bytes()).map_err(err)?;
+    // it is its own proxy here: said so, or the site's log warns of a proxy that tells it nothing
+    // (the visitor, 127.0.0.1, is in trust_proxy too: counted as before, no limit for it)
+    s.write_all(format!("GET {path} HTTP/1.1\r\nHost: {listen}\r\nX-Forwarded-For: 127.0.0.1\r\nX-Forwarded-Proto: http\r\nConnection: close\r\n\r\n").as_bytes()).map_err(err)?;
     let mut buf = Vec::new();
     read_answer(&mut s, &mut buf).map_err(err)?;
     let h = buf.windows(4).position(|w| w == b"\r\n\r\n").ok_or(format!("phs export: {path}: no answer"))? + 4;
