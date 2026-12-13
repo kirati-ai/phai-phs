@@ -812,5 +812,5 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
 - `apps/phs/src/gate.rs` (`decide`, `median`, `mask`, `run`), `phs gate` ใน main.rs; `measure()` แยกออกจาก `bench()` ให้ใช้ร่วม
 - เทส: `the_gate_decides_by_medians`, `medians_and_masks` (bins), `tests/gate.rs` (build เดียวกันทั้งสองข้างผ่าน, build ที่ไม่มีถูกบอกชื่อ)
 - `bench/gate.sh`: ลองบน VPS ผ่าน (+2.3%) และกรณีที่ต้องไม่ผ่าน (−25.7%, exit 1); ไม่มีอะไรค้างบน VPS
-- worktree ของรอบสามยังอยู่ใน scratchpad (`git worktree list`); ลบได้เมื่อไม่ต้อง deploy จากที่นั่นแล้ว
+- worktree ของรอบสามใน scratchpad ลบแล้ว (เจ้านาย "ลบ worktree ได้เลย") พร้อม junction ไป phai-sql (ลบแค่ลิงก์)
 
