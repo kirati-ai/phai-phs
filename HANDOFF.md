@@ -579,8 +579,11 @@ Commit 59eaf59 (F-13 ถึง F-19) และ commit นี้ (F-20 ถึง 
 - บั๊กที่เจอบนเครื่องจริง: `UMask=0077` ของ service ทำให้ `run/<site>` เป็น 0700 ของ root เว็บ (ผู้ใช้ phs) เปิดโปรแกรมตัวเองไม่ได้
   แก้ใน `apps/phs/src/serve.rs` `open_to_site`: root:<กลุ่มเว็บ> โฟลเดอร์และโปรแกรม 0750 ไฟล์อื่น 0640 `run/` 0711
   ยืนยันบน VPS แล้ว (ทุกหน้า 200 ราว 1.5 ms เว็บรันเป็นผู้ใช้ phs) ยังไม่มีเทสต์อัตโนมัติ (ต้องรันด้วย root บน Linux): ควรเพิ่มเทสต์ที่รันเมื่อเป็น root
-- **ยังขาด:** nginx ข้างหน้า ต้องมีเว็บ phai-phs.monrak.net ใน aaPanel ก่อน (เหมือนเว็บพี่น้อง) แล้วใส่ใน config ของเว็บนั้น:
-  `location / { proxy_pass http://127.0.0.1:9101; proxy_set_header Host $host; proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for; proxy_set_header X-Forwarded-Proto $scheme; }`
+- **ขึ้นแล้ว https://phai-phs.monrak.net/** (เจ้านาย: "เข้าไปเพิ่มเองใน aaPanel ได้เลย") ทำผ่านโค้ดของ aaPanel เอง (`cd /www/server/panel`
+  แล้ว `pyenv/bin/python3` ที่ `sys.path.insert(0, "class")`): `panelSite.AddSite` (Static, site id 14, ไม่มี FTP หรือฐานข้อมูล),
+  `acme_v2.apply_cert_api` (Let's Encrypt แบบ http หมด 2027-03-13 panel ต่ออายุเอง), `SetSSL`, `HttpToHttps`, `CreateProxy`
+  (Reverse proxy ชื่อ phs: `/` ไป `http://127.0.0.1:9101`) แล้วเพิ่ม `proxy_set_header X-Forwarded-Proto $scheme;` ในไฟล์ proxy ของเว็บ
+  (cookie จึงเป็น `__Host-` + Secure และมี HSTS) ตรวจจากข้างนอก: ทุกหน้า 200, http ย้ายไป https, console ไม่มี error
 
 **ในเครื่อง (DesktopServer Apache):**
 - `D:\DesktopServer\apache24\conf\extra\phai-phs.conf` + บรรทัด `Include` ท้าย `httpd.conf` (สำรองไว้ที่ `httpd.conf.before-phai-phs`)
