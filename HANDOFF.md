@@ -679,3 +679,20 @@ Commit 59eaf59 (F-13 ถึง F-19) และ commit นี้ (F-20 ถึง 
   Yii sangtawan 602/602 (รวม vendor 4,230/4,230 ไฟล์ 663,752 บรรทัด 2.84 วิ release), lisg3 860/860
 - `phs convert SRC [--platform NAME] [--vendor]` (apps/phs/src/convert.rs): ขั้นนี้อ่านแล้วรายงานอย่างเดียว ไม่เขียนอะไร
 - ต่อไป: ก2 `phs convert-db` MySQL → phai-sql, ก3 หน้าจอเป็น `.phs`, ก4 class/logic เป็น Rust (Studio's docs/phs_blueprint.md พ4)
+
+## 2026-12-13 (ต่อ): เร่งความเร็ว (phai-phs's session)
+
+เจ้านาย: "ทำเลย เราต้องเร่งให้แรง ให้ถึงใจผู้คน" แล้ว "Yes, measure"
+- ขั้น 1 (f40c244): ไฟล์ public/ มี ETag/304 และ `?v=` เก็บหนึ่งปี, `BUILD.asset()`
+- วัดบน VPS (สำเนาแยกพอร์ต 18090-18094 ใน /tmp/phsbench ลบแล้ว, เว็บจริงไม่ถูกแตะ) + `perf`: เวลาราว 60% อยู่ใน lock ของ malloc ของ musl
+- `crates/phai-alloc` (ใหม่, ใน workspace): allocator 8 shard, 40 ขนาดถึง 32 KiB, เก็บไม่เกิน 32 KiB ต่อขนาดต่อ shard (รวมสูงสุด 10 MiB)
+  มี unsafe ของมันเอง (phs ยัง `forbid(unsafe_code)`); phs ตั้งเป็น global allocator เฉพาะ `linux` + `musl` (lib.rs); เทส 4 ตัว
+  (ขนาด, 12 thread จองที่หนึ่งคืนอีกที่ ตรวจทุกไบต์, realloc ข้ามขนาด, ไม่เก็บเกิน KEEP)
+- esc.rs `scheme_of`: `url_allowed`/`url_goes_elsewhere` อ่านตัวอักษรตรง ๆ ไม่สร้าง String (กฎเดิมทุกข้อ เทสเดิมผ่าน); out.rs PIECE 16 → 32 KB
+- ผล (docs/bench.md): /products 1,500 → ~11,000 req/s, p50 5 → 0.6 ms; shop-db 5,700 → 32,000; หน่วยความจำ 1.2 → 1.7 MB และ 5.0 → 4.6 MB
+- เว็บ: ตัวเลขใหม่ในหน้าแรก manual/start, manual/database (ลบการเทียบกับ Apache + PHP ออกจาก start: ห้ามเอ่ยชื่อของคนอื่นบนเว็บ)
+- **ยังไม่ขึ้นเว็บจริง** (f40c244 และครั้งนี้): `phs deploy` รอคำเจ้านาย (build เป็น musl จึงได้ allocator ใหม่ด้วย)
+- ต่อไป: perf รอบสอง memcpy 18%, alloc 17% (สตริงเล็กต่อแถว), escape 7%; bench gate (ช้าลงเกิน 5% ไม่ออกรุ่น);
+  ร้านไผ่ build musl จาก Windows ไม่ได้ (phs-db ดึง OpenSSL)
+- เทส `a_page_that_never_ends_is_cut_and_replaced` (จำกัด 1 วินาที) ล้มได้ตอนเครื่องกำลัง build คู่กัน ผ่านเมื่อรันเดี่ยว
+

@@ -112,11 +112,11 @@ sudo cp <?t "ร้าน" | "shop" ?>.phsa /var/lib/phs/sites/</code></pre></di
     <div class="grid g3">
       <?th ?>
       <div class="card"><span class="ic red">1</span><b>ผิดตรงไหน รู้ตั้งแต่ build</b><span>พิมพ์ชื่อผิด ลืมกรณีไม่มีข้อมูล ส่งชนิดผิด compiler ไม่ยอมสร้างโปรแกรม และบอกบรรทัดในไฟล์ .phs ที่คุณเขียน คนใช้เว็บจึงไม่เจอหน้าพังกลางคัน</span></div>
-      <div class="card"><span class="ic green">2</span><b>เร็ว เบา</b><span>ไม่มีการแปลภาษาตอนมีคนเปิดหน้า ร้านตัวอย่างอ่านสินค้า 100 แถวจากฐานข้อมูลทุกคำขอ ยังตอบได้ราว 2,000 หน้าต่อวินาที ใช้หน่วยความจำ 18 MB</span></div>
+      <div class="card"><span class="ic green">2</span><b>เร็ว เบา</b><span>ไม่มีการแปลภาษาตอนมีคนเปิดหน้า บนเซิร์ฟเวอร์ Linux 4 core หน้าสินค้า 100 แถวตอบได้ราว 11,000 หน้าต่อวินาที หน้าที่อ่านฐานข้อมูลทุกคำขอราว 32,000 หน้าต่อวินาที ครึ่งหนึ่งตอบภายในไม่ถึง 1 มิลลิวินาที ใช้หน่วยความจำไม่ถึง 5 MB</span></div>
       <div class="card"><span class="ic red">3</span><b>ปลอดภัยโดยไม่ต้องจำ</b><span>ทุกค่าถูก escape ตามที่ที่มันอยู่ ทุกฟอร์มมีตัวกัน CSRF และบน Linux แต่ละเว็บอยู่ในกำแพงของตัวเอง</span></div>
       <?en ?>
       <div class="card"><span class="ic red">1</span><b>Mistakes found at build time</b><span>A name mistyped, a case with no data forgotten, a wrong type passed: the compiler will not make the program, and it names the line in the .phs file you wrote. People never meet a page that breaks halfway.</span></div>
-      <div class="card"><span class="ic green">2</span><b>Fast and light</b><span>Nothing is interpreted when someone opens a page. The sample shop reads 100 products from its database on every request and still answers about 2,000 pages a second, in 18 MB of memory.</span></div>
+      <div class="card"><span class="ic green">2</span><b>Fast and light</b><span>Nothing is interpreted when someone opens a page. On a 4-core Linux server a page of 100 products answers about 11,000 times a second, and a page that reads its database on every request about 32,000; half of them in under a millisecond, in less than 5 MB of memory.</span></div>
       <div class="card"><span class="ic red">3</span><b>Safe without remembering</b><span>Every value is escaped for the place it is in, every form carries a CSRF guard, and on Linux each site lives behind its own wall.</span></div>
       <?/lang ?>
     </div>

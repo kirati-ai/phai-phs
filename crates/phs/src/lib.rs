@@ -8,6 +8,12 @@
 
 #![forbid(unsafe_code)]
 
+/// musl's own allocator holds one lock for every thread; a site built for musl takes Phai's,
+/// which keeps small blocks in shards (crates/phai-alloc). Elsewhere the system's is kept.
+#[cfg(all(target_os = "linux", target_env = "musl"))]
+#[global_allocator]
+static ALLOC: phai_alloc::Shards = phai_alloc::Shards;
+
 pub mod build;
 pub mod esc;
 pub mod fastcgi;

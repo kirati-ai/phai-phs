@@ -110,7 +110,7 @@ pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
     out.text("  <tr><td>")?;
     out.value(&(req.tr("เร็ว", "Fast")))?;
     out.text("</td><td>")?;
-    out.value(&(req.tr("ไม่มี socket คั่น ไม่ต้อง login ทุกคำขอ ร้านตัวอย่างอ่าน 100 แถวทุกคำขอ ตอบได้ราว 2,000 หน้าต่อวินาที", "No socket in between, no login on each request. The sample shop reads 100 rows on every request and answers about 2,000 pages a second")))?;
+    out.value(&(req.tr("ไม่มี socket คั่น ไม่ต้อง login ทุกคำขอ หน้าที่อ่านฐานข้อมูลทุกคำขอตอบได้ราว 32,000 หน้าต่อวินาทีบนเซิร์ฟเวอร์ 4 core", "No socket in between, no login on each request. A page that reads the database on every request answers about 32,000 times a second on a 4-core server")))?;
     out.text("</td></tr>\n  <tr><td>")?;
     out.value(&(req.tr("เปิดดูด้วยอะไร", "What opens it")))?;
     out.text("</td><td>")?;

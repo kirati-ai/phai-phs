@@ -9,7 +9,7 @@ use crate::esc::{self, ToJson};
 
 /// How much is gathered before it is sent. A page smaller than this goes out with its length
 /// known (`Content-Length`); a larger one in chunks of about this size.
-pub const PIECE: usize = 16 * 1024;
+pub const PIECE: usize = 32 * 1024;
 
 /// Where an answer goes: a status and fields first, then the body.
 /// The fields an answer may carry onto the wire: a name that is an HTTP token (RFC 9110 5.6.2;
@@ -326,7 +326,7 @@ mod tests {
         }
         out.finish().unwrap();
         assert_eq!(w.len, None);
-        assert!(w.pieces > 10, "{}", w.pieces);
+        assert!(w.pieces > 5, "{}", w.pieces); // about 230 KB in pieces of PIECE (32 KB)
         assert!(w.ended);
         assert!(String::from_utf8(w.body).unwrap().ends_with("<tr><td>9999</td></tr>\n"));
     }

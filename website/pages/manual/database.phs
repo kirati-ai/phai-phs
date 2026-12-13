@@ -17,7 +17,7 @@
 <?en ?>
   <tr><td>Where the data is</td><td>One file, such as <code>shop.phdb</code> in the site's data folder. To back up, copy the file (or <code>backup_to</code> while the site runs)</td></tr>
 <?/lang ?>
-  <tr><td><?t "เร็ว" | "Fast" ?></td><td><?t "ไม่มี socket คั่น ไม่ต้อง login ทุกคำขอ ร้านตัวอย่างอ่าน 100 แถวทุกคำขอ ตอบได้ราว 2,000 หน้าต่อวินาที" | "No socket in between, no login on each request. The sample shop reads 100 rows on every request and answers about 2,000 pages a second" ?></td></tr>
+  <tr><td><?t "เร็ว" | "Fast" ?></td><td><?t "ไม่มี socket คั่น ไม่ต้อง login ทุกคำขอ หน้าที่อ่านฐานข้อมูลทุกคำขอตอบได้ราว 32,000 หน้าต่อวินาทีบนเซิร์ฟเวอร์ 4 core" | "No socket in between, no login on each request. A page that reads the database on every request answers about 32,000 times a second on a 4-core server" ?></td></tr>
   <tr><td><?t "เปิดดูด้วยอะไร" | "What opens it" ?></td><td><?t "รูปแบบไฟล์เดียวกับ SQLite: ออกแบบตาราง ดูข้อมูล รัน SQL ได้ใน สตูดิโอฐานข้อมูลไผ่ · Phai DB Studio" | "The same file format as SQLite: design tables, look at the data and run SQL in Phai DB Studio" ?></td></tr>
   <tr><td><?t "ปลอดภัย" | "Safe" ?></td><td><?t "เข้ารหัสทั้งไฟล์ได้ (รูปแบบเดียวกับ SQLCipher 4) และบน Linux กำแพงของเว็บให้เว็บเขียนได้แค่โฟลเดอร์ข้อมูลของตัวเอง" | "The whole file can be encrypted (the same format as SQLCipher 4), and on Linux the site's wall lets the site write only to its own data folder" ?></td></tr>
 </table>

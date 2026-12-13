@@ -53,27 +53,57 @@ pub fn url_part(s: &str, out: &mut Vec<u8>) {
 /// read the way the WHATWG URL parser reads a scheme (leading C0 controls and spaces dropped,
 /// tabs and line breaks anywhere dropped, case ignored).
 pub fn url_allowed(url: &str) -> bool {
-    let cleaned: String = url.trim_start_matches(|c: char| c <= ' ').chars().filter(|c| !matches!(c, '\t' | '\n' | '\r')).collect();
-    let Some(colon) = cleaned.find(':') else { return true };
-    let scheme = &cleaned[..colon];
-    if scheme.is_empty() || !scheme.starts_with(|c: char| c.is_ascii_alphabetic()) || !scheme.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c)) {
-        return true; // no scheme: a path such as "a/b:c" or "?x=1:2"
+    scheme_of(url) != Scheme::Bad
+}
+
+/// The scheme a browser reads at the start of a URL: leading spaces and controls skipped, tabs and
+/// line breaks anywhere ignored (as the URL standard does), a letter then letters, digits, `+ - .`
+/// up to the first `:`. Read in place, nothing made: it runs for every link of every page.
+#[derive(PartialEq, Eq, Clone, Copy, Debug)]
+enum Scheme {
+    /// none: a path such as `a/b:c`, `?x=1:2`, or no `:` at all
+    None,
+    Other,
+    /// `javascript:`, `data:`, `vbscript:`, any case
+    Bad,
+}
+
+fn url_chars(url: &str) -> impl Iterator<Item = char> + '_ {
+    url.trim_start_matches(|c: char| c <= ' ').chars().filter(|c| !matches!(c, '\t' | '\n' | '\r'))
+}
+
+fn scheme_of(url: &str) -> Scheme {
+    let mut low = [0u8; 10];
+    let mut n = 0usize;
+    for c in url_chars(url) {
+        if c == ':' {
+            if n == 0 {
+                return Scheme::None;
+            }
+            let word = &low[..n.min(10)];
+            return if n <= 10 && matches!(word, b"javascript" | b"data" | b"vbscript") { Scheme::Bad } else { Scheme::Other };
+        }
+        let ok = if n == 0 { c.is_ascii_alphabetic() } else { c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.') };
+        if !ok {
+            return Scheme::None;
+        }
+        if n < 10 {
+            low[n] = c.to_ascii_lowercase() as u8;
+        }
+        n += 1;
     }
-    !matches!(scheme.to_ascii_lowercase().as_str(), "javascript" | "data" | "vbscript")
+    Scheme::None
 }
 
 /// Whether a URL leads away from this site (`https://...`, `//...`, `/\...`, any scheme), read as
 /// [`url_allowed`] reads it: a form sent there must never carry this visitor's CSRF token.
 pub fn url_goes_elsewhere(url: &str) -> bool {
-    let cleaned: String = url.trim_start_matches(|c: char| c <= ' ').chars().filter(|c| !matches!(c, '\t' | '\n' | '\r')).collect();
     // a browser reads `\` as `/` in http(s) URLs: `/\evil` and `\\evil` are `//evil`
-    let mut start = cleaned.chars().take(2);
+    let mut start = url_chars(url);
     if matches!((start.next(), start.next()), (Some('/' | '\\'), Some('/' | '\\'))) {
         return true;
     }
-    let Some(colon) = cleaned.find(':') else { return false };
-    let scheme = &cleaned[..colon];
-    !scheme.is_empty() && scheme.starts_with(|c: char| c.is_ascii_alphabetic()) && scheme.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
+    scheme_of(url) != Scheme::None
 }
 
 /// A value as JSON, the form it takes inside `<script>` (docs/phs.md 5). `<`, `>`, `&`, U+2028
