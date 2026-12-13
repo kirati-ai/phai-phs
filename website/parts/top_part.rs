@@ -4,7 +4,9 @@ use crate::phs_site::part_3_top::*;
 use crate::phs_site::prelude::*;
 
 pub fn render(part: &Part, req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
-    out.text("<header class=\"top\">\n  <div class=\"wrap top-row\">\n    <a class=\"brand\" href=\"/\"><img src=\"/logo-3d.svg\" alt=\"\" width=\"86\" height=\"46\"><span><small>PHAI HYPERTEXT SERVER</small><b>")?;
+    out.text("<header class=\"top\">\n  <div class=\"wrap top-row\">\n    <a class=\"brand\" href=\"/\"><img src=\"")?;
+    out.url(&( BUILD.asset("/logo-3d.svg") ))?;
+    out.text("\" alt=\"\" width=\"86\" height=\"46\"><span><small>PHAI HYPERTEXT SERVER</small><b>")?;
     out.value(&(req.tr("ภาษาไผ่ · PHS", "PHS")))?;
     out.text("</b></span></a>\n    <span class=\"badge\" title=\"")?;
     out.value(&(req.tr("ยังไม่ออกรุ่นจริง ลองใช้และแจ้งปัญหาได้", "Not released yet: try it and tell us what goes wrong")))?;

@@ -36,6 +36,31 @@ pub fn content_type(path: &Path) -> &'static str {
     }
 }
 
+/// A file's validator for `ETag`: its length and its time to the nanosecond, so a file changed
+/// and put back within the same second is still a new one. Not a hash: reading every file to send
+/// a 304 would cost what the 304 saves.
+pub fn etag(m: &std::fs::Metadata) -> String {
+    let t = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos()).unwrap_or(0);
+    format!("\"{:x}-{:x}\"", m.len(), t)
+}
+
+/// Whether an `If-None-Match` names `tag` (a list, `W/` weak ones, or `*`; RFC 9110 13.1.2: a
+/// GET compares weakly).
+pub fn none_match(header: &str, tag: &str) -> bool {
+    header.split(',').map(str::trim).any(|t| t == "*" || t.strip_prefix("W/").unwrap_or(t) == tag)
+}
+
+/// How long a browser keeps a file of `public/` without asking: a year, never asked again, when
+/// its address carries `?v=` (the site changes `v` with each version: `/site.css?v=<?= BUILD.id ?>`);
+/// otherwise it asks each time, and an unchanged file costs a 304 with no body.
+pub fn cache_control(query: &str) -> &'static str {
+    if query.split('&').any(|kv| kv.split_once('=').is_some_and(|(k, v)| k == "v" && !v.is_empty())) {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    }
+}
+
 /// The file of `public/` a decoded path names, opened, if there is one and it may be sent, with
 /// its path (for its type). Refused: a part beginning with `.` (`.env`, `.git`), one Windows reads
 /// otherwise (`a:b` streams, `con`, a trailing dot or space), and anything outside `public/`.
@@ -119,6 +144,17 @@ fn part_ok(part: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn etags_and_how_long_kept() {
+        assert!(none_match("\"a\"", "\"a\"") && none_match("W/\"b\" , \"a\"", "\"a\"") && none_match("*", "\"a\"") && none_match("W/\"a\"", "\"a\""));
+        assert!(!none_match("\"b\"", "\"a\"") && !none_match("", "\"a\"") && !none_match("a", "\"a\""));
+        assert_eq!(cache_control("v=1a2b"), "public, max-age=31536000, immutable");
+        assert_eq!(cache_control("lang=en&v=3"), "public, max-age=31536000, immutable");
+        for q in ["", "v=", "vv=1", "x=v=1", "lang=en"] {
+            assert_eq!(cache_control(q), "no-cache", "{q}");
+        }
+    }
 
     #[test]
     fn only_inside_public() {

@@ -251,10 +251,20 @@ fn value_place(code: &Code, html: &mut Tokenizer, pos: Pos) -> Result<At> {
         Place::FormAction => At::FormAction,
         Place::LocalUrl => At::LocalUrl,
         Place::Script => At::Script,
+        // one value is known when the site is built: a file of the site's own with its version
+        // (`<script src="<?= BUILD.asset("/app.js") ?>">`), nothing from a visitor or the database
+        Place::Refused(_, en) if en.starts_with("no values in <script src>") && html.value_empty() && fixed_asset(&code.text) => At::LocalUrl,
         Place::Refused(th, en) => return Err(Error::new(pos, th, en)),
     };
     html.placed();
     Ok(at)
+}
+
+/// `BUILD.asset("/a/path.js")`: a path of the site itself, written in the page, letters, digits
+/// and `/ . _ -` only, not `//` (another host).
+fn fixed_asset(text: &str) -> bool {
+    let Some(lit) = text.trim().strip_prefix("BUILD.asset(\"").and_then(|r| r.strip_suffix("\")")) else { return false };
+    lit.starts_with('/') && !lit.starts_with("//") && !lit.contains("..") && lit.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'.' | b'_' | b'-'))
 }
 
 fn is_let(n: &Node) -> bool {
@@ -496,6 +506,18 @@ mod tests {
         assert_eq!(n.iter().filter(|x| *x == "Csrf").count(), 1, "{n:?}");
         // the audits of 2026-12-12: a <script> carries the nonce, so its address cannot come from a value
         for src in ["<script src=\"<?= u ?>\"></script>", "<script src=\"/js/<?= u ?>.js\"></script>", "<svg><script href=\"<?= u ?>\"></script></svg>"] {
+            assert!(err(src).en.contains("<script src>"), "{src}");
+        }
+        // the one value known when the site is built: a file of its own with its version
+        assert!(parse("<script src=\"<?= BUILD.asset(\"/help.js\") ?>\" defer></script>", FileKind::Page).is_ok());
+        for src in [
+            "<script src=\"<?= BUILD.asset(u) ?>\"></script>",
+            "<script src=\"<?= BUILD.asset(\"//evil.example/x.js\") ?>\"></script>",
+            "<script src=\"<?= BUILD.asset(\"https://evil.example/x.js\") ?>\"></script>",
+            "<script src=\"<?= BUILD.asset(\"/a/../x.js\") ?>\"></script>",
+            "<script src=\"<?= BUILD.asset(\"/x.js\") + u ?>\"></script>",
+            "<script src=\"/js/<?= BUILD.asset(\"/x.js\") ?>\"></script>",
+        ] {
             assert!(err(src).en.contains("<script src>"), "{src}");
         }
     }

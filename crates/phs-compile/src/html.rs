@@ -440,6 +440,11 @@ impl Tokenizer {
     }
 
     /// Where a value put here falls.
+    /// Nothing written yet in the attribute value being read (a value would be all of it).
+    pub fn value_empty(&self) -> bool {
+        self.value.trim().is_empty()
+    }
+
     pub fn place(&mut self) -> Place {
         if self.raw_foreign && self.raw_markup && matches!(self.st, St::Rcdata | St::Rawtext | St::Script) {
             // inside <svg> or <math> a browser may read this text as markup: where a `<` or `&`

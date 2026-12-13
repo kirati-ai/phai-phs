@@ -10,9 +10,17 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     out.value(&( title ))?;
     out.text(" - ")?;
     out.value(&( manual_name_in(req.lang()) ))?;
-    out.text("</title>\n<link rel=\"stylesheet\" href=\"/site.css\">\n<link rel=\"stylesheet\" href=\"/help.css\">\n<link rel=\"icon\" href=\"/logo.svg\">\n<script")?;
+    out.text("</title>\n<link rel=\"stylesheet\" href=\"")?;
+    out.url(&( BUILD.asset("/site.css") ))?;
+    out.text("\">\n<link rel=\"stylesheet\" href=\"")?;
+    out.url(&( BUILD.asset("/help.css") ))?;
+    out.text("\">\n<link rel=\"icon\" href=\"")?;
+    out.url(&( BUILD.asset("/logo.svg") ))?;
+    out.text("\">\n<script")?;
     out.text(&req.nonce_attr())?;
-    out.text(">try{if(JSON.parse(localStorage.getItem('phai-help-hidden'))&&innerWidth>860)document.documentElement.classList.add('nav-hidden')}catch(e){}</script>\n<script src=\"/help.js\" defer")?;
+    out.text(">try{if(JSON.parse(localStorage.getItem('phai-help-hidden'))&&innerWidth>860)document.documentElement.classList.add('nav-hidden')}catch(e){}</script>\n<script src=\"")?;
+    out.local_url(&( BUILD.asset("/help.js") ))?;
+    out.text("\" defer")?;
     out.text(&req.nonce_attr())?;
     out.text("></script>\n</head>\n<body>\n<div id=\"grid-bg\" aria-hidden=\"true\"></div>\n")?;
     { let part: &crate::phs_site::part_3_top::Part = &( "manual" ); crate::phs_site::part_3_top_part::render(part, req, out)?; }

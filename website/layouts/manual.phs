@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= title ?> - <?= manual_name_in(req.lang()) ?></title>
-<link rel="stylesheet" href="/site.css">
-<link rel="stylesheet" href="/help.css">
-<link rel="icon" href="/logo.svg">
+<link rel="stylesheet" href="<?= BUILD.asset("/site.css") ?>">
+<link rel="stylesheet" href="<?= BUILD.asset("/help.css") ?>">
+<link rel="icon" href="<?= BUILD.asset("/logo.svg") ?>">
 <script>try{if(JSON.parse(localStorage.getItem('phai-help-hidden'))&&innerWidth>860)document.documentElement.classList.add('nav-hidden')}catch(e){}</script>
-<script src="/help.js" defer></script>
+<script src="<?= BUILD.asset("/help.js") ?>" defer></script>
 </head>
 <body>
 <div id="grid-bg" aria-hidden="true"></div>

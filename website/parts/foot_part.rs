@@ -3,7 +3,9 @@
 use crate::phs_site::prelude::*;
 
 pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
-    out.text("<footer class=\"foot\">\n  <div class=\"wrap\">\n    <div class=\"foot-head\">\n      <img src=\"/logo-3d.svg\" alt=\"")?;
+    out.text("<footer class=\"foot\">\n  <div class=\"wrap\">\n    <div class=\"foot-head\">\n      <img src=\"")?;
+    out.url(&( BUILD.asset("/logo-3d.svg") ))?;
+    out.text("\" alt=\"")?;
     out.value(&(req.tr("ภาษาไผ่ · PHS", "PHS")))?;
     out.text("\" width=\"180\" height=\"97\">\n      <div>\n")?;
     if req.lang() == "th" {

@@ -1,6 +1,6 @@
 <header class="top">
   <div class="wrap top-row">
-    <a class="brand" href="/"><img src="/logo-3d.svg" alt="" width="86" height="46"><span><small>PHAI HYPERTEXT SERVER</small><b><?t "ภาษาไผ่ · PHS" | "PHS" ?></b></span></a>
+    <a class="brand" href="/"><img src="<?= BUILD.asset("/logo-3d.svg") ?>" alt="" width="86" height="46"><span><small>PHAI HYPERTEXT SERVER</small><b><?t "ภาษาไผ่ · PHS" | "PHS" ?></b></span></a>
     <span class="badge" title="<?t "ยังไม่ออกรุ่นจริง ลองใช้และแจ้งปัญหาได้" | "Not released yet: try it and tell us what goes wrong" ?>"><?t "รุ่นทดสอบ" | "Test" ?> <?= version().0 ?></span>
     <nav class="nav" aria-label="<?t "เมนูหลัก" | "Main menu" ?>">
       <a href="/#install"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg><?t "ติดตั้ง" | "Install" ?></a>

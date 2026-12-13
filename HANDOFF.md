@@ -657,4 +657,10 @@ Commit 59eaf59 (F-13 ถึง F-19) และ commit นี้ (F-20 ถึง 
 - `phs deploy --to local --watch` (deploy.rs `watch`): ดู build_id ทุกวินาที นิ่ง 1.5 วิ แล้ว deploy, id ที่ลองแล้วไม่ลองซ้ำ, ห้ามใช้กับ
   `to` (เว็บจริงคนสั่งเอง). ลองบน DesktopServer: แก้คำในหน้าแรก เห็นที่ phai-phs.localhost ใน 15 วิ; ใส่ <?th ?> ไม่ปิด: ไม่ขึ้น
   บอก pages/index.phs:208 เว็บยังรุ่นก่อน (200); คืนไฟล์: กลับรุ่น 9850ddef3e41 ใน 16 วิ. (id A>B>A ทำให้ BUILD.at ใน phs_site.rs ใหม่: ไม่เป็นไร)
+- ความเร็ว (2026-12-13, เจ้านาย: "เร่งให้แรง ให้ถึงใจผู้คน") ขั้นที่ 1 ไฟล์นิ่ง: files.rs `etag` (ยาว+เวลา ns), `none_match`, `cache_control`
+  (`?v=` = ปี immutable, ไม่มี = no-cache), server.rs ตอบ 304; `Build::asset`; phs-compile ยอม `BUILD.asset("/ตัวอักษร")` ใน <script src>
+  เท่านั้น (page.rs `fixed_asset`, ค่าว่างก่อนหน้า). เว็บใช้ทุก css/js/svg. เทสต์ files_not_sent_again_when_unchanged.
+  ยังเหลือ: วัดบน Linux (VPS สำเนาแยกพอร์ต), ลดงานต่อคำขอ, ด่าน bench 5%, ตัวเลขบนเว็บ.
+  บน VPS nginx ของ aaPanel gzip ให้แล้ว (Content-Encoding: gzip) และเก็บ cache 60 วิ: gzip ใน PHS ไว้ทีหลัง
+  เทสต์ที่บางครั้งล้มเมื่อรันพร้อมกัน: a_get_keeps_no_upload_and_old_ones_are_swept (โฟลเดอร์อัปโหลดร่วม) รันเดี่ยวผ่าน
 

@@ -1894,8 +1894,15 @@ fn answer<D: 'static>(shared: &Shared<D>, http: phai_http::Request, form: Option
                 ("Content-Type".to_string(), crate::files::content_type(&file).to_string()),
                 ("X-Content-Type-Options".to_string(), "nosniff".to_string()),
             ];
-            if cfg.dev {
-                fields.push(("Cache-Control".to_string(), "no-cache".to_string()));
+            // asked again only when changed: an ETag, and a 304 with no body for one the browser
+            // has; a year without asking for an address with ?v= (docs/phs.md 1)
+            let tag = f.metadata().map(|m| crate::files::etag(&m)).ok();
+            fields.push(("Cache-Control".to_string(), if cfg.dev { "no-cache" } else { crate::files::cache_control(&http.query) }.to_string()));
+            if let Some(tag) = tag {
+                fields.push(("ETag".to_string(), tag.clone()));
+                if http.header("if-none-match").is_some_and(|h| crate::files::none_match(h, &tag)) {
+                    return wire.head(304, &fields, None).and_then(|_| wire.end()).is_ok();
+                }
             }
             return send_file(wire, 200, &fields, f).is_ok();
         }

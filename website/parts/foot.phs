@@ -1,7 +1,7 @@
 <footer class="foot">
   <div class="wrap">
     <div class="foot-head">
-      <img src="/logo-3d.svg" alt="<?t "ภาษาไผ่ · PHS" | "PHS" ?>" width="180" height="97">
+      <img src="<?= BUILD.asset("/logo-3d.svg") ?>" alt="<?t "ภาษาไผ่ · PHS" | "PHS" ?>" width="180" height="97">
       <div>
         <?th ?>
         <p class="foot-lead">ภาษาไผ่ · PHS เป็นวิทยาทาน: ใช้ฟรีทุกงาน เรียนได้ ต่อยอดได้ (MIT) พัฒนาโดยครอบครัวไผ่ของ <a href="https://www.monrak.net/">Monrak Net</a>

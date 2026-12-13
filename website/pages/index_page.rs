@@ -10,7 +10,11 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     out.value(&( title ))?;
     out.text("</title>\n<meta name=\"description\" content=\"")?;
     out.value(&(req.tr("ภาษาไผ่ · PHS: เขียนเว็บเป็นหน้า HTML ผสมโค้ด แล้วทำงานเป็นโปรแกรม Rust เร็ว ปลอดภัยตั้งแต่ต้น ฟรี ภาษาไทยก่อน", "PHS: write the web as HTML pages with code inside, run as one Rust program. Fast, safe from the start, free, Thai first.")))?;
-    out.text("\">\n<link rel=\"stylesheet\" href=\"/site.css\">\n<link rel=\"icon\" href=\"/logo.svg\">\n</head>\n<body>\n<div id=\"grid-bg\" aria-hidden=\"true\"></div>\n")?;
+    out.text("\">\n<link rel=\"stylesheet\" href=\"")?;
+    out.url(&( BUILD.asset("/site.css") ))?;
+    out.text("\">\n<link rel=\"icon\" href=\"")?;
+    out.url(&( BUILD.asset("/logo.svg") ))?;
+    out.text("\">\n</head>\n<body>\n<div id=\"grid-bg\" aria-hidden=\"true\"></div>\n")?;
     { let part: &crate::phs_site::part_3_top::Part = &( "main" ); crate::phs_site::part_3_top_part::render(part, req, out)?; }
     out.text("\n<main>\n")?;
     out.text("<section class=\"hero\">\n  <div class=\"wrap hero-grid\">\n    <div>\n      <span class=\"label\">")?;
@@ -37,7 +41,9 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     out.value(&(req.tr("ยังไม่ออกรุ่นจริง", "not released yet")))?;
     out.text(" · <a href=\"/changes\">")?;
     out.value(&(req.tr("ดูว่าเปลี่ยนอะไรไปบ้าง", "see what has changed")))?;
-    out.text("</a></p>\n    </div>\n    <div class=\"hero-art\">\n      <img class=\"hero-logo\" src=\"/logo-3d.svg\" alt=\"")?;
+    out.text("</a></p>\n    </div>\n    <div class=\"hero-art\">\n      <img class=\"hero-logo\" src=\"")?;
+    out.url(&( BUILD.asset("/logo-3d.svg") ))?;
+    out.text("\" alt=\"")?;
     out.value(&(req.tr("โลโก้ภาษาไผ่ · PHS", "The PHS logo")))?;
     out.text("\" width=\"428\" height=\"230\">\n    </div>\n  </div>\n</section>\n\n<section id=\"install\" class=\"band install\">\n  <div class=\"wrap\">\n    <span class=\"label\">")?;
     out.value(&(req.tr("ติดตั้ง", "Install")))?;

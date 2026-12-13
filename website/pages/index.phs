@@ -19,7 +19,7 @@
       <p class="tested"><?t "รุ่นทดสอบ" | "Test version" ?> <?= version().0 ?> · <?t "ยังไม่ออกรุ่นจริง" | "not released yet" ?> · <a href="/changes"><?t "ดูว่าเปลี่ยนอะไรไปบ้าง" | "see what has changed" ?></a></p>
     </div>
     <div class="hero-art">
-      <img class="hero-logo" src="/logo-3d.svg" alt="<?t "โลโก้ภาษาไผ่ · PHS" | "The PHS logo" ?>" width="428" height="230">
+      <img class="hero-logo" src="<?= BUILD.asset("/logo-3d.svg") ?>" alt="<?t "โลโก้ภาษาไผ่ · PHS" | "The PHS logo" ?>" width="428" height="230">
     </div>
   </div>
 </section>

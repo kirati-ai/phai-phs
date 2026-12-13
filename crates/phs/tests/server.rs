@@ -1375,3 +1375,44 @@ fn bare_lf_refused_and_continue_answered() {
     assert!(String::from_utf8_lossy(&rest).starts_with("HTTP/1.1 "), "a final answer follows");
     s.stop();
 }
+
+/// Files of public/ are asked again only when changed: an ETag, a 304 with no body for one the
+/// browser has (on a kept connection the next answer still reads right), a year for `?v=`.
+#[test]
+fn files_not_sent_again_when_unchanged() {
+    use std::io::{Read, Write};
+    let root = std::env::temp_dir().join(format!("phs-etag-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("public")).unwrap();
+    std::fs::write(root.join("public/site.css"), "body{color:red}").unwrap();
+    let cfg = Config { listen: "127.0.0.1:0".into(), root: root.clone(), ..Config::default() };
+    let s = phs::serve(site(), cfg).unwrap();
+    let a = s.addr.to_string();
+    let raw = |bytes: &[u8]| -> String {
+        let mut c = std::net::TcpStream::connect(&a).unwrap();
+        c.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        c.write_all(bytes).unwrap();
+        let mut out = Vec::new();
+        let _ = c.read_to_end(&mut out);
+        String::from_utf8_lossy(&out).into_owned()
+    };
+    let field = |got: &str, name: &str| got.lines().find_map(|l| l.split_once(": ").filter(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.to_string()));
+    let first = raw(b"GET /site.css HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n");
+    assert!(first.starts_with("HTTP/1.1 200") && first.ends_with("body{color:red}"), "{first}");
+    let tag = field(&first, "etag").expect("an ETag");
+    assert_eq!(field(&first, "cache-control").as_deref(), Some("no-cache"));
+    // the browser has it: 304, no body; then a second request on the same connection
+    let got = raw(format!("GET /site.css HTTP/1.1\r\nHost: a\r\nIf-None-Match: W/\"x\", {tag}\r\n\r\nGET /site.css?v=abc HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n").as_bytes());
+    let (one, two) = got.split_at(got.find("HTTP/1.1 200").expect("the second answer"));
+    assert!(one.starts_with("HTTP/1.1 304") && !one.contains("body{") && field(one, "etag").as_deref() == Some(tag.as_str()), "{one}");
+    assert!(two.ends_with("body{color:red}") && field(two, "cache-control").as_deref() == Some("public, max-age=31536000, immutable"), "{two}");
+    // another tag, or changed since: the file again
+    assert!(raw(b"GET /site.css HTTP/1.1\r\nHost: a\r\nIf-None-Match: \"old\"\r\nConnection: close\r\n\r\n").starts_with("HTTP/1.1 200"));
+    std::thread::sleep(Duration::from_millis(20));
+    std::fs::write(root.join("public/site.css"), "body{color:green}").unwrap();
+    let got = raw(format!("GET /site.css HTTP/1.1\r\nHost: a\r\nIf-None-Match: {tag}\r\nConnection: close\r\n\r\n").as_bytes());
+    assert!(got.starts_with("HTTP/1.1 200") && got.ends_with("body{color:green}"), "{got}");
+    // HEAD the same
+    assert!(raw(format!("HEAD /site.css HTTP/1.1\r\nHost: a\r\nIf-None-Match: *\r\nConnection: close\r\n\r\n").as_bytes()).starts_with("HTTP/1.1 304"));
+    s.stop();
+    let _ = std::fs::remove_dir_all(&root);
+}

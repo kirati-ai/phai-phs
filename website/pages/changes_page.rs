@@ -10,7 +10,11 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     out.value(&( title ))?;
     out.text("</title>\n<meta name=\"description\" content=\"")?;
     out.value(&(req.tr("ภาษาไผ่ · PHS: เขียนเว็บเป็นหน้า HTML ผสมโค้ด แล้วทำงานเป็นโปรแกรม Rust เร็ว ปลอดภัยตั้งแต่ต้น ฟรี ภาษาไทยก่อน", "PHS: write the web as HTML pages with code inside, run as one Rust program. Fast, safe from the start, free, Thai first.")))?;
-    out.text("\">\n<link rel=\"stylesheet\" href=\"/site.css\">\n<link rel=\"icon\" href=\"/logo.svg\">\n</head>\n<body>\n<div id=\"grid-bg\" aria-hidden=\"true\"></div>\n")?;
+    out.text("\">\n<link rel=\"stylesheet\" href=\"")?;
+    out.url(&( BUILD.asset("/site.css") ))?;
+    out.text("\">\n<link rel=\"icon\" href=\"")?;
+    out.url(&( BUILD.asset("/logo.svg") ))?;
+    out.text("\">\n</head>\n<body>\n<div id=\"grid-bg\" aria-hidden=\"true\"></div>\n")?;
     { let part: &crate::phs_site::part_3_top::Part = &( "main" ); crate::phs_site::part_3_top_part::render(part, req, out)?; }
     out.text("\n<main>\n")?;
     out.text("<section class=\"band\">\n  <div class=\"wrap narrow\">\n    <span class=\"label\">")?;

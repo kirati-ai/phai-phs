@@ -14,6 +14,15 @@ pub struct Build {
 }
 
 impl Build {
+    /// A file of `public/` with this version in its address (`/site.css?v=1a2b3c4d5e6f`): a browser
+    /// keeps it a year without asking, and a new version is a new address (files.rs, cache_control).
+    pub fn asset(&self, path: &str) -> String {
+        if self.id.is_empty() {
+            return path.to_string();
+        }
+        format!("{path}{}v={}", if path.contains('?') { '&' } else { '?' }, self.id)
+    }
+
     /// `13 ธ.ค. 69 16:05` in Thailand's time (UTC+7); empty when not known.
     pub fn thai(&self) -> String {
         if self.at == 0 {
@@ -39,6 +48,14 @@ impl Build {
 #[cfg(test)]
 mod tests {
     use super::Build;
+
+    #[test]
+    fn files_carry_the_version() {
+        let b = Build { id: "1a2b3c4d5e6f", at: 0 };
+        assert_eq!(b.asset("/site.css"), "/site.css?v=1a2b3c4d5e6f");
+        assert_eq!(b.asset("/a.js?x=1"), "/a.js?x=1&v=1a2b3c4d5e6f");
+        assert_eq!(Build { id: "", at: 0 }.asset("/site.css"), "/site.css");
+    }
 
     #[test]
     fn a_build_said_in_thai_and_in_utc() {
