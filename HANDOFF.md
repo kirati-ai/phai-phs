@@ -591,3 +591,6 @@ Commit 59eaf59 (F-13 ถึง F-19) และ commit นี้ (F-20 ถึง 
 - Apache เปิดเว็บตอนสตาร์ทผ่าน piped log (`CustomLog "|...phai-phs-website.exe --until-stdin-closes ..."`) และเว็บหยุดเองเมื่อ Apache หยุด
   (ตัวเลือกใหม่ของ phs: หยุดเมื่อ stdin ปิด ลองแล้ว: หยุดใน 0.06 วินาที) โปรแกรมและ public/ คัดลอกไว้ที่ `D:\DesktopServer\phs\phai-phs\`
 - `httpd -t` ผ่าน ต้อง restart Apache จาก DesktopServerManager หนึ่งครั้งจึงมีผล
+- บั๊กที่เจอ: Apache บน Windows อ่าน config สองครั้ง (ตัวหลักและตัวลูก) จึงเปิด piped log สองตัว ตัวที่สองจองพอร์ตไม่ได้ ปิดตัว Apache เปิดซ้ำวนไป
+  จน Apache ล้ม แก้ใน `crates/phs/src/server.rs`: ใน `--until-stdin-closes` ถ้าพอร์ตถูกจอง ตัวนั้นรอ (อ่านท่อทิ้ง) และรับพอร์ตต่อเมื่อตัวแรกหยุด
+  ลองแล้ว: สองตัวพร้อมกัน ตัวแรกหยุด ตัวที่สองรับต่อ; Apache จริง: localhost และ phai-phs.localhost ได้ 200, ปิด Apache แล้วไม่เหลือ process

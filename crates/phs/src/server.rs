@@ -700,6 +700,29 @@ pub fn run<D: 'static>(site: Site<D>) {
         });
     }
     let page_limit = cfg.page_limit + Duration::from_secs(1);
+    // started by a program that holds a pipe to it: Apache on Windows reads its config in two
+    // processes, and each starts the piped log, so a second copy finds the address taken (found
+    // 2026-12-13: "cannot listen" over and over, as Apache starts a piped log again each time it
+    // ends). That copy stays and waits for the address, reading its pipe, and ends with the pipe;
+    // if the first one ends, it takes the address over
+    if cfg.until_stdin_closes {
+        let mut said = false;
+        loop {
+            match TcpListener::bind(&cfg.listen) {
+                Err(e) if e.kind() == io::ErrorKind::AddrInUse => {
+                    if !said {
+                        eprintln!("phs: {} is taken: waiting for it until stdin closes", cfg.listen);
+                        said = true;
+                    }
+                    if stdin_closed.load(Ordering::SeqCst) {
+                        std::process::exit(0);
+                    }
+                    std::thread::sleep(Duration::from_millis(500));
+                }
+                _ => break,
+            }
+        }
+    }
     match serve(site, cfg) {
         Ok(s) => {
             let how = if fastcgi { "fastcgi://" } else { "http://" };
