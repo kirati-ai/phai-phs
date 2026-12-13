@@ -39,6 +39,10 @@ pub struct SiteOut {
     pub unread: Vec<(String, String)>,
     /// The site's settings (`config.php`...): never converted (passwords), read when it runs.
     pub settings: Vec<String>,
+    /// The site has a front controller (`public/index.php`): every path goes to it (`pages/[...path].rs`).
+    pub front: bool,
+    /// Its code uses PHP's PDO: phs-db gives it, to the site's Phai SQL file.
+    pub pdo: bool,
     pub app: BTreeSet<AppName>,
     pub files: Vec<String>,
     /// When it started (seconds since 1970) and the zone to show it in.
@@ -58,6 +62,23 @@ impl SiteOut {
     pub fn written(&self) -> usize {
         self.templates.iter().filter(|t| t.written.phs.is_some()).count()
     }
+}
+
+/// The PHP site's front controller, where its web server sends every path.
+const FRONT: &str = "public/index.php";
+
+/// `pages/[...path].rs`: every path of the site (but its public files, served before) answered by
+/// its PHP's front controller, run as PHP would run it (phs::php::sapi::serve). The PHP keeps its
+/// own CSRF check (phs's is off here: the site's forms carry the PHP's token, not phs's).
+fn front_page(title: &str, pdo: bool) -> String {
+    let pdo_line = if pdo { "    phs_db::pdo::ready();\n" } else { "" };
+    let mut s = format!(
+        "//! Every path of {title}: its PHP's front controller ({FRONT}) runs here as PHP's web server\n//! ran it (phs::php::sapi). Written by phs convert: convert again, or take it as yours (CONVERT.md).\nuse crate::phs_site::prelude::*;\n\n/// The PHP checks its own CSRF token (its forms carry the PHP's, not phs's).\npub const CSRF: bool = false;\n\nfn front(req: &Request) -> Result<Reply> {{\n{pdo_line}    code::ready();\n    let root = phs::php::rt::site_path(\"public\").string();\n    Ok(phs::php::sapi::serve(&req.incoming(\"/index.php\", &root), {FRONT:?}).into())\n}}\n"
+    );
+    for m in ["get", "post", "put", "patch", "delete"] {
+        s.push_str(&format!("\npub fn {m}(req: &Request, _db: &Db) -> Result<Reply> {{\n    front(req)\n}}\n"));
+    }
+    s
 }
 
 fn rel(root: &Path, p: &Path) -> String {
@@ -187,11 +208,26 @@ pub fn write_site(root: &Path, out: &Path, phs_crate: &str, zone: i32) -> Result
     let pkg = pkg.trim_matches('-');
     let pkg = if pkg.is_empty() || pkg.starts_with(|c: char| c.is_ascii_digit()) { format!("site-{pkg}") } else { pkg.to_string() };
     let title = root.file_name().and_then(|n| n.to_str()).unwrap_or("site").to_string();
+    // the site's front controller (public/index.php, its code converted): every path goes to it,
+    // as the PHP site's web server sent them (its rewrite to index.php), through phs::php::sapi
+    so.front = code_src.contains_key(FRONT);
+    // its PDO through phs-db (beside phs), to the site's own Phai SQL file
+    // (a path as Cargo.toml gives it: from the new site's folder when it is not whole)
+    let phs_db = Path::new(phs_crate).parent().map(|d| d.join("phs-db")).filter(|d| (if d.is_absolute() { d.clone() } else { out.join(d) }).join("Cargo.toml").is_file()).map(|d| d.to_string_lossy().replace('\\', "/"));
+    so.pdo = so.front && code_src.values().any(|t| t.contains("PDO"));
+    if so.pdo && phs_db.is_none() {
+        return Err(format!("เว็บนี้ใช้ PDO แต่ไม่พบ phs-db ข้าง {phs_crate} / the site uses PDO and there is no phs-db beside {phs_crate}"));
+    }
+    let db_dep = match (&phs_db, so.pdo) {
+        (Some(d), true) => format!("phs-db = {{ path = \"{d}\" }}\n"),
+        _ => String::new(),
+    };
+    let db_profile = if so.pdo { "\n# phai-sql's MySQL server (PDO's) makes its RSA key as it starts: optimised, a moment\n[profile.dev.package.rsa]\nopt-level = 3\n\n[profile.dev.package.crypto-bigint]\nopt-level = 3\n" } else { "" };
     let mut files: Vec<(String, String)> = vec![
         (
             "Cargo.toml".into(),
             format!(
-                "# {title} converted from PHP by phs convert (Phai Studio's docs/phs_blueprint.md พ4). `phs dev` runs it.\n[package]\nname = \"{pkg}\"\nversion = \"0.1.0\"\nedition = \"2021\"\npublish = false\n\n[package.metadata.phs]\ntitle = \"{}\"\n\n[dependencies]\nphs = {{ path = \"{phs_crate}\" }}\n\n# a site is a workspace of its own\n[workspace]\n\n[profile.dev]\ndebug = 0\n\n[profile.dev.package.phai-crypto]\nopt-level = 3\n",
+                "# {title} converted from PHP by phs convert (Phai Studio's docs/phs_blueprint.md พ4). `phs dev` runs it.\n[package]\nname = \"{pkg}\"\nversion = \"0.1.0\"\nedition = \"2021\"\npublish = false\n\n[package.metadata.phs]\ntitle = \"{}\"\n\n[dependencies]\nphs = {{ path = \"{phs_crate}\" }}\n{db_dep}\n# a site is a workspace of its own\n[workspace]\n\n[profile.dev]\ndebug = 0\n\n[profile.dev.package.phai-crypto]\nopt-level = 3\n{db_profile}",
                 title.replace('"', "")
             ),
         ),
@@ -202,10 +238,14 @@ pub fn write_site(root: &Path, out: &Path, phs_crate: &str, zone: i32) -> Result
             "//! What every page of this site sees: PHP's values and functions (phs::php), and the site's own\n//! code its PHP had (app, written by phs convert).\n\npub use phs::php::prelude::*;\n\n#[path = \"app.rs\"]\npub mod app;\n\n#[path = \"code/mod.rs\"]\npub mod code;\n".into(),
         ),
         ("src/app.rs".into(), view::app_forward(&so.app, &code.class_names, &code.function_names)),
-        (
+        if so.front {
+            ("pages/[...path].rs".into(), front_page(&title, so.pdo))
+        } else {
+            (
             "pages/index.phs".into(),
             "<?# Written by phs convert until ก4 writes the site's own pages from its PHP. ?>\n<!DOCTYPE html>\n<html lang=\"th\"><head><meta charset=\"utf-8\"><title>phs convert</title></head>\n<body><p>เว็บนี้แปลงจาก PHP: หน้าจอเป็น part แล้ว หน้าของเว็บมาในขั้นถัดไป (CONVERT.md)</p></body></html>\n".into(),
-        ),
+            )
+        },
         (".gitignore".into(), "/target\n/data\n".into()),
     ];
     for (f, text) in &code.files {
@@ -298,6 +338,12 @@ pub fn report(so: &SiteOut, title: &str) -> String {
             o.push_str(&format!("- บรรทัด {}: {}\n  ```php\n  {}\n  ```\n", l.line, l.what, code(t, l.line)));
         }
         o.push('\n');
+    }
+    if so.front {
+        o.push_str(&format!(
+            "\n## ทางเข้าของเว็บ / the site's front controller\n\nทุกที่อยู่ (ยกเว้นไฟล์ใน `public/`) ไปที่ `{FRONT}` ของเว็บ ทำงานแบบที่ PHP ทำ (`pages/[...path].rs`: `$_SERVER`, `$_GET`, `$_POST`, session, header, cookie) เว็บตรวจ CSRF ของมันเอง{}\n",
+            if so.pdo { "; PDO ไปที่ไฟล์ Phai SQL ของเว็บ (`data/site.phdb`, หรือ `PHS_DB`) ผ่าน MySQL ของ phai-sql ในโปรแกรมเดียวกัน: ค่า DSN รหัสผ่านใน PHP ไม่ใช้ / PDO goes to the site's Phai SQL file through phai-sql's MySQL, in the same program; the DSN and password in the PHP are not used" } else { "" }
+        ));
     }
     if !so.settings.is_empty() {
         o.push_str(&format!("\n## ค่าตั้งของเว็บ / the site's settings ({})\n\nไม่ได้แปลงเป็นโค้ด (มีรหัสผ่าน และเว็บอาจเขียนเอง): วางไว้ในโฟลเดอร์ของเว็บใหม่ แล้ว phs อ่านตอนทำงาน ถ้ามีแต่ค่า (`return [...]`) / not converted (passwords; the site may write them): put them in the new site's folder, phs reads them when it runs, if they are only values.\n\n", so.settings.len()));
@@ -395,6 +441,11 @@ mod tests {
             }
         }
         assert!(std::fs::read_to_string(out.join("src/code/mod.rs")).unwrap().contains("\"src/Config.php\""));
+        // its front controller takes every path (no PDO here: no phs-db)
+        let front = std::fs::read_to_string(out.join("pages/[...path].rs")).unwrap();
+        assert!(front.contains("sapi::serve(") && front.contains("\"public/index.php\"") && front.contains("pub const CSRF: bool = false;") && !front.contains("phs_db"), "{front}");
+        assert!(!out.join("pages/index.phs").exists() && !std::fs::read_to_string(out.join("Cargo.toml")).unwrap().contains("phs-db"));
+        assert!(report.contains("public/index.php"), "{report}");
         // written again: a view gone takes its part away; a file of the owner's stays
         std::fs::remove_file(src.join("views/a/old.php")).unwrap();
         put(&out, "parts/mine.phs", "<p>mine</p>");
@@ -408,6 +459,29 @@ mod tests {
         assert!(write_site(&src, &src.join("converted"), "../phs", 7 * 3600).is_err());
         assert!(write_site(&src, &src.join("a/b"), "../phs", 7 * 3600).is_err() && !src.join("a").exists());
         for d in [&src, &out, &theirs] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    #[test]
+    fn a_site_with_pdo_takes_phs_db() {
+        let src = tmp("pdo-src");
+        put(&src, "public/index.php", "<?php require dirname(__DIR__) . '/src/db.php';");
+        put(&src, "src/db.php", "<?php $pdo = new PDO('mysql:host=x;dbname=y', 'u', 'p'); echo $pdo->query('SELECT 1')->fetchColumn();");
+        let phs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../phs").to_string_lossy().replace('\\', "/");
+        let out = tmp("pdo-out");
+        let so = write_site(&src, &out, &phs, 7 * 3600).expect("written");
+        assert!(so.front && so.pdo);
+        let cargo = std::fs::read_to_string(out.join("Cargo.toml")).unwrap();
+        assert!(cargo.contains("phs-db = { path = ") && cargo.contains("[profile.dev.package.rsa]"), "{cargo}");
+        let front = std::fs::read_to_string(out.join("pages/[...path].rs")).unwrap();
+        // the library's classes given before the site's table is made
+        assert!(front.find("phs_db::pdo::ready()") < front.find("code::ready()"), "{front}");
+        // no phs-db beside the phs it is given: said, nothing written
+        let out2 = tmp("pdo-out2");
+        assert!(write_site(&src, &out2, "../phs", 7 * 3600).unwrap_err().contains("phs-db") && !out2.exists());
+        let _ = std::fs::remove_dir_all(&out2);
+        for d in [&src, &out] {
             let _ = std::fs::remove_dir_all(d);
         }
     }

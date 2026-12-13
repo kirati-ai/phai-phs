@@ -221,6 +221,16 @@ fn enc(s: &str) -> String {
     super::f::url_bytes(s.as_bytes(), false)
 }
 
+/// One request through a PHP site's front controller, as PHP's web server runs it: [`begin`], the
+/// file `entry` of the site (`public/index.php`, converted: include.rs's table) required at the
+/// top, [`finish`]. What a page converted from PHP answers with (`pages/[...path].rs`).
+pub fn serve(req: &Incoming, entry: &str) -> Outgoing {
+    begin(req);
+    let mut scope = Array::new();
+    let t = super::include::include("require", &rt::site_path(entry), &mut scope).err();
+    finish(t)
+}
+
 /// The end of the request: `t` an exception nothing caught (the site's handler gets it, else a
 /// 500 with its message, as PHP with display_errors off sends an empty 500), the session written,
 /// the answer taken.

@@ -513,8 +513,11 @@ fn start(root: &Path, name: &str, listen: &str, run: u64, dev: bool) -> Result<(
     std::fs::copy(&exe, &copy).map_err(|e| format!("phs: คัดลอก {} ไม่ได้ / cannot copy: {e}", exe.display()))?;
     let child = Command::new(&copy)
         .args(if dev { &["--dev"][..] } else { &[] })
-        .args(["--listen", listen, "--root"])
-        .arg(root)
+        .args(["--listen", listen, "--root", "."])
+        // run in the site's folder, as phs serve runs a site in its own: its `data/` (sessions,
+        // the database, a converted PHP site's files) is the site's, not where phs was started
+        // (2026-12-13: sessions and a database had gone to the folder phs dev was run from)
+        .current_dir(root)
         .env_remove("PHS_DEV")
         .spawn()
         .map_err(|e| format!("phs: เริ่ม {} ไม่ได้ / cannot start: {e}", copy.display()))?;

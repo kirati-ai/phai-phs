@@ -435,15 +435,27 @@ fn run(st: &Value, given: &Value) -> R {
         set_result(st, Vec::new(), Vec::new(), Vec::new(), Vec::new(), 0)?;
         return Ok(Value::Bool(true));
     }
-    let t = d.table(&sql, &params, usize::MAX).map_err(|e| db_error(&e, &original))?;
+    let t = match d.table(&sql, &params, usize::MAX) {
+        // a statement the server will not prepare: sent as text with its values written in, as
+        // pdo_mysql does on ER_UNSUPPORTED_PS
+        Err(e) if e.to_string().starts_with("(1295)") => d.text_table(&inline(&sql, &params)),
+        r => r,
+    }
+    .map_err(|e| db_error(&e, &original))?;
     set_result(st, t.columns, t.kinds, t.tables, t.rows, t.affected)?;
     Ok(Value::Bool(true))
 }
 
 /// How many `?` the SQL has (outside quotes and comments).
 fn sql_marks(sql: &str) -> usize {
+    marks(sql).len()
+}
+
+/// Where the SQL's `?` are (bytes), outside quotes and comments.
+fn marks(sql: &str) -> Vec<usize> {
     let b = sql.as_bytes();
-    let (mut i, mut n) = (0, 0);
+    let mut i = 0;
+    let mut n = Vec::new();
     while i < b.len() {
         match b[i] {
             q @ (b'\'' | b'"' | b'`') => {
@@ -472,12 +484,45 @@ fn sql_marks(sql: &str) -> usize {
                 }
                 i += 1;
             }
-            b'?' => n += 1,
+            b'?' => n.push(i),
             _ => {}
         }
         i += 1;
     }
     n
+}
+
+/// The SQL with its values written in, as PHP's pdo_mysql writes them when it emulates a
+/// prepare: a string quoted with MySQL's escapes, NULL as NULL. Only for a statement the server
+/// will not prepare (1295: `SHOW COLUMNS`...), as pdo_mysql falls back then.
+fn inline(sql: &str, params: &[Option<String>]) -> String {
+    let mut out = String::with_capacity(sql.len() + params.iter().map(|p| p.as_ref().map_or(4, |t| t.len() + 2)).sum::<usize>());
+    let mut last = 0;
+    for (at, p) in marks(sql).into_iter().zip(params) {
+        out.push_str(&sql[last..at]);
+        match p {
+            None => out.push_str("NULL"),
+            Some(t) => {
+                out.push('\'');
+                for c in t.chars() {
+                    match c {
+                        '\0' => out.push_str("\\0"),
+                        '\'' => out.push_str("\\'"),
+                        '"' => out.push_str("\\\""),
+                        '\\' => out.push_str("\\\\"),
+                        '\n' => out.push_str("\\n"),
+                        '\r' => out.push_str("\\r"),
+                        '\x1a' => out.push_str("\\Z"),
+                        c => out.push(c),
+                    }
+                }
+                out.push('\'');
+            }
+        }
+        last = at + 1;
+    }
+    out.push_str(&sql[last..]);
+    out
 }
 
 /// A value as PHP's mysqlnd gives it.
@@ -817,6 +862,13 @@ pub static CLASSES: &[ClassInfo] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn values_written_in_as_pdo_mysql_emulates() {
+        let p = |x: &str| Some(x.to_string());
+        assert_eq!(inline("SHOW COLUMNS FROM t LIKE ? -- ?\n AND '?' = ?", &[p("a'b\\c\n"), None]), "SHOW COLUMNS FROM t LIKE 'a\\'b\\\\c\\n' -- ?\n AND '?' = NULL");
+        assert_eq!(inline("SELECT 1", &[]), "SELECT 1");
+    }
 
     #[test]
     fn names_become_marks_outside_quotes() {

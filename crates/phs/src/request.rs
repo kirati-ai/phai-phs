@@ -412,6 +412,24 @@ impl Request {
         self.query.iter().find(|(n, v)| v.is_empty() && !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')).map(|(n, _)| n.as_str())
     }
 
+    /// The request as PHP's server side sees it (php::sapi), for a page of a site converted from
+    /// PHP: `script` its entry as the web server named it (`/index.php`), `root` the folder its
+    /// `public/` was. The form as phs read it (a multipart one's files: not in `$_FILES` yet).
+    pub fn incoming(&self, script: &str, root: &str) -> crate::php::sapi::Incoming {
+        crate::php::sapi::Incoming {
+            method: self.http.method.clone(),
+            target: self.http.target.clone(),
+            query: self.http.query.clone(),
+            form: self.form.clone(),
+            headers: self.http.headers.iter().map(|(n, v)| (n.to_ascii_lowercase(), v.clone())).collect(),
+            body: self.http.body.clone(),
+            remote: self.ip.map_or_else(|| "127.0.0.1".to_string(), |ip| ip.to_string()),
+            https: crate::secure::is_https(&self.http),
+            script: script.to_string(),
+            root: root.to_string(),
+        }
+    }
+
     pub fn body(&self) -> &[u8] {
         &self.http.body
     }
@@ -436,6 +454,13 @@ pub struct Reply {
     pub status: u16,
     pub fields: Vec<(String, String)>,
     pub body: Body,
+}
+
+impl From<crate::php::sapi::Outgoing> for Reply {
+    /// What a page converted from PHP answered (php::sapi::finish), every byte of it.
+    fn from(o: crate::php::sapi::Outgoing) -> Reply {
+        Reply { status: o.status, fields: o.fields, body: Body::Bytes(o.body) }
+    }
 }
 
 impl Reply {

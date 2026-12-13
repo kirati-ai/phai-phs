@@ -49,7 +49,9 @@ pub fn address() -> String {
     match std::env::var("PHS_DB") {
         Ok(a) if !a.trim().is_empty() => a,
         _ => {
-            let data = std::env::var_os("PHS_DATA").map(std::path::PathBuf::from).unwrap_or_else(|| "data".into());
+            // the site's data folder (phs's server gives php::rt the site's folder, `--root`),
+            // not where the program was started from
+            let data = std::env::var_os("PHS_DATA").map(std::path::PathBuf::from).unwrap_or_else(|| phs::php::rt::site_path("data").string().into());
             format!("phai-sql:{}", data.join("site.phdb").display())
         }
     }
@@ -355,6 +357,15 @@ impl Db {
     /// with a value from outside in the SQL.
     pub fn text(&self, sql: &str) -> Result<u64> {
         Ok(self.session()?.text(sql)?.affected)
+    }
+
+    /// [`Db::text`] with what it answers: the rows of a statement a server will not prepare
+    /// (MySQL's `SHOW ...` on some servers). Never with a value from outside in the SQL that is
+    /// not quoted.
+    pub fn text_table(&self, sql: &str) -> Result<Table> {
+        let sql = self.sql(sql);
+        let r = self.session()?.text(&sql)?;
+        Ok(Table { columns: r.columns, kinds: r.kinds, tables: r.tables, rows: r.rows, affected: r.affected })
     }
 
     /// A transaction begun, to be ended by [`Db::commit`] or [`Db::rollback`] (PDO's way; a

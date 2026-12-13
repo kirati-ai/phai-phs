@@ -860,3 +860,38 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
   เขียนไว้ใน docs/phs.md; ฟังก์ชันเงินของเว็บเองที่คืน String ก็ได้ทางลัดอยู่แล้ว
 - /speed: แถวที่ห้า 22,300 และวิธีวัดของรอบห้า; push (fbf8aec..3452807) และขึ้นเว็บจริงแล้ว (เจ้านาย "Push and deploy"): รุ่น df7b0dcedf79 จากสำเนาสะอาดของ 3452807, 49 วินาที; หน้าแรกบนเซิร์ฟเวอร์ 28,250 req/s p50 0.26 ms (ก่อนรอบนี้ 25,039), ไม่มี \r ในหน้าแล้ว
 
+
+## 2026-12-13/14: พ4 ก4.3 เว็บ PHP รันด้วยทางเข้าของมันเอง (Phai Studio's session, Studio's phs_blueprint พ4)
+
+เจ้านาย: "Go on to ก4.3". แผนที่ทำ (Studio 7a50731): ไม่เขียน route ของ ERP ใหม่ ให้ `public/index.php` ของมันทำงาน แล้ว phs เป็น PHP ให้มัน
+- **commit ของงานนี้:** 96c8d3a (`php::sapi`, `php::serial`, route `[...rest]`), 107b1e6 (Reflection), 0cc7bde (`require`/`include` ตาราง
+  ไฟล์ของเว็บ, ตัวอ่านค่า `config.php`, DirectoryIterator), bda65c3 (PDO บน phs-db), และ commit นี้ (หน้าทางเข้า, ต่อจนบัญชีไผ่รันได้)
+- **PDO (phs-db `src/pdo.rs`)**: ไฟล์ Phai SQL ของเว็บไปทาง MySQL server ของ phai-sql เอง เปิดในโปรแกรมเดียวกันบน 127.0.0.1 (port ที่ระบบให้,
+  ผู้ใช้ `phs` รหัสผ่านสุ่มทุกครั้งที่เริ่ม เก็บแค่ในไฟล์ผู้ใช้ของ phai-sql `data/_users.phdb`) เพื่อให้ SQL ของ MySQL ได้คำตอบแบบ MySQL
+  (DECIMAL `"12.50"`, SHOW, SET, ตารางของคอลัมน์, รหัส error) โดยไม่ต้องเขียนซ้ำ; DSN/รหัสผ่านใน PHP ไม่ใช้. `exec` ส่งแบบข้อความ (DDL
+  ได้), คำสั่งที่ server ไม่ยอม prepare (1295: `SHOW FULL COLUMNS`) ส่งแบบข้อความพร้อมค่าที่ quote แล้ว เหมือน pdo_mysql ทำ. RSA ของ
+  rsa/crypto-bigint คอมไพล์แบบเร็วใน debug (login แรกเคยเกิน 10 วินาทีแล้วหลุด) และ login_timeout 120 วินาที (เฉพาะ client ในโปรแกรม)
+- phai-data (Studio 3861206, 5c60f13): `Result1.kinds` และ `.tables` ของ MySQL prepared statement; phs-db `Table` ส่งต่อให้ `getColumnMeta`
+- **หน้าทางเข้า**: `phs convert` เขียน `pages/[...path].rs` เมื่อเว็บมี `public/index.php` (แทน `pages/index.phs`): ทุกที่อยู่ (นอกจากไฟล์ใน
+  `public/`) → `sapi::serve(req.incoming(..), "public/index.php")`, CSRF ของ phs ปิด (เว็บตรวจ token ของมันเอง); ใช้ PDO ก็ได้ phs-db ใน
+  Cargo.toml และ `phs_db::pdo::ready()` ก่อน `code::ready()`. phs: `Request::incoming`, `Reply: From<sapi::Outgoing>`, `sapi::serve`,
+  server บอก `php::rt::set_root(--root)`; `rt::class` หา class ของ library ที่ให้มาหลังตารางทำแล้วด้วย; ค่าคงที่ `PHP_URL_*` `ENT_XML1`
+  `FILEINFO_MIME_TYPE` `PHP_BINARY`; phs-db หา `data/site.phdb` ใต้โฟลเดอร์ของเว็บ; **`phs dev` รันเว็บในโฟลเดอร์ของเว็บ** (`--root .`,
+  current_dir) เหมือน `phs serve`: เดิม session และฐานข้อมูลไปอยู่ในโฟลเดอร์ที่สั่ง `phs dev`
+- **ผลกับบัญชีไผ่ (ก4.3 เสร็จตามเกณฑ์):** แปลง 10.2 วินาที, `phs build` 246 วินาที, `phs dev` บนไฟล์ phai-sql ของ ก2 (สำเนาใน scratchpad,
+  config.php ทำจาก config.example.php ไม่ใช่ของจริง, ผู้ใช้ทดสอบ `tester` role ADMIN ใส่ในสำเนาเท่านั้น). เทียบกับ **PHP 8.2 ตัวจริง**
+  (php82 `-S` กับ ERP ชุดเดียวกัน ต่อ phai-sql-server บนสำเนาข้อมูลเดียวกัน): `/api/login` รหัสผิดและรหัสถูก ตอบเหมือนกันทุกไบต์ (CSRF,
+  bcrypt, session ใหม่หลัง login), **API อ่านข้อมูล 108 ตัว (ทุก `#[Get('/api/...')]` ที่ไม่มีพารามิเตอร์ ยกเว้น install) เหมือนกันทุกไบต์ 107**
+  ตัวที่ 108 `/api/users` ต่างแค่ `us_last_login`/`updated_at` (สองฝั่ง login คนละวินาที). สคริปต์เทียบ: scratchpad `cmp_erp.py` (ไม่ commit)
+- **บั๊กของ phai-sql ที่เจอ (บอกเจ้านายแล้ว ไม่ได้แก้: มี session อื่นแก้ phai-sql ค้างอยู่):** ไฟล์โหมด WAL + ตารางที่มี `DEFAULT CURRENT_TIMESTAMP`
+  INSERT แล้ว panic `assertion failed: self.writing` (wal.rs:1019, debug build; release ไม่มี assert = ปล่อย write lock กลางคำสั่ง). ต้นเหตุ:
+  `dml.rs` `default_of` เรียก `db.query("SELECT CURRENT_TIMESTAMP")` ซ้อน, `ReadGuard` drop → `unlock_if_idle` → ยังไม่มีการเปลี่ยน →
+  `wal_end_write`. ทำซ้ำได้: `Database::create`, `PRAGMA journal_mode=WAL`, `CREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT, b TEXT DEFAULT
+  CURRENT_TIMESTAMP)`, `INSERT INTO t (a) VALUES ('x')`. บัญชีไผ่ทุกตารางที่มี `created_at` โดน; ทดสอบข้างบนจึงตั้งสำเนาเป็น
+  `journal_mode=DELETE`. อีกเรื่อง (ช่องว่าง ไม่ใช่บั๊ก): server ของ phai-sql ไม่ prepare `SHOW ...` (MySQL 8 ทำได้) PDO จึงถอยไปส่งแบบข้อความ
+- ยังไม่ได้/ต่อไป: หน้าที่ใช้ view/layout (`/login`, `/`) ตอบ 500 "View not found" = **ก4.4**; `$_FILES` (อัปโหลด) ยังว่าง; `set_error_handler`
+  ยังไม่เรียก handler; bindParam ผูกค่าตอนเรียก; ไฟล์ที่ไม่ใช่ PHP ข้าง code (นอก public/) ไม่ได้คัดลอก; ไฟล์เข้ารหัสผ่าน PDO ยังไม่ทำ
+  (บอกเป็น error); pg/tds/firebird ไม่บอก kinds
+- Tests: phs 83 + 5 + 2 + 4 + 40, phs-compile 58, phs-convert 25 + run_php + run_site, phs-db 6 + pdo, phs-cli ทั้งหมดผ่าน; `tests/serve.rs`
+  ตก 4 ครั้งระหว่างแก้ (16 วินาที: รุ่นที่ /boom ตอบ 500 ถูกรับ): 3 ครั้งตอนที่ server.rs ย้าย session ไปใต้ `--root` (เอาออกแล้ว, ใช้
+  current_dir ของ `phs dev` แทน) และ 1 ครั้งหลังจากนั้น แล้วผ่าน 5 ครั้งติด (53 วินาที): ยังไม่รู้ต้นเหตุ ดูไว้

@@ -257,7 +257,13 @@ fn table() -> &'static Table {
 
 /// A class by name, whatever its case, with or without the first `\`.
 pub fn class(name: &str) -> Option<&'static ClassInfo> {
-    table().classes.get(&name.trim_start_matches('\\').to_ascii_lowercase()).copied()
+    let name = name.trim_start_matches('\\').to_ascii_lowercase();
+    table().classes.get(&name).copied().or_else(|| {
+        // a library given after the table was made (its ready() called after the site's): its
+        // classes looked through, the few there are
+        let libs = LIBS.lock().unwrap_or_else(|e| e.into_inner());
+        libs.iter().flat_map(|l| l.iter()).find(|c| c.name.eq_ignore_ascii_case(&name))
+    })
 }
 
 fn class_or_throw(name: &str) -> Result<&'static ClassInfo, Throw> {
@@ -1097,6 +1103,19 @@ fn php_const(n: &str) -> Option<Value> {
         "PHP_VERSION" => Value::from("8.2.0"),
         "PHP_OS" | "PHP_OS_FAMILY" => Value::from("Linux"),
         "DIRECTORY_SEPARATOR" => Value::from("/"),
+        // parse_url's parts (text.rs: the same order)
+        "PHP_URL_SCHEME" => Value::Int(0),
+        "PHP_URL_HOST" => Value::Int(1),
+        "PHP_URL_PORT" => Value::Int(2),
+        "PHP_URL_USER" => Value::Int(3),
+        "PHP_URL_PASS" => Value::Int(4),
+        "PHP_URL_PATH" => Value::Int(5),
+        "PHP_URL_QUERY" => Value::Int(6),
+        "PHP_URL_FRAGMENT" => Value::Int(7),
+        "ENT_XML1" => Value::Int(16),
+        "FILEINFO_MIME_TYPE" => Value::Int(16),
+        // no PHP program here: a site that runs `php` finds none
+        "PHP_BINARY" => Value::from(""),
         "EXTR_OVERWRITE" => Value::Int(0),
         "EXTR_SKIP" => Value::Int(1),
         "EXTR_PREFIX_SAME" => Value::Int(2),
