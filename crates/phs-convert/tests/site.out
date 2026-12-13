@@ -5,7 +5,7 @@ root ok data ok 9223372036854775807
 /api/uoms App\Modules\Stock\UomController::index
 /stock/{id} App\Modules\Stock\UomController::show
 {"title":"หน่วยนับ","items":["kg","g"]}
-<b>kept: 7 1,2</b>[kept:by view]
+<b>kept: 7 1,2</b> s=2[kept:by view]
 สวัสดี รุ่ง | stock.missing
 d src/Core 
 d src/Modules 

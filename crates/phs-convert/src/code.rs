@@ -766,15 +766,15 @@ impl<'w, 'a> Fx<'w, 'a> {
         }
         if self.file_scope {
             // the file's variables go back to the includer, however it ends
-            let back: String = own.iter().map(|v| format!("        s.set(Key::of_str({}), {}.clone());\n", lit(v), ident(v))).collect();
-            return format!("{head}    let __r = (|| -> R {{\n{b}    Ok(Value::Int(1))\n    }})();\n    if let Some(Value::Array(_)) = a_.first() {{\n        let mut s = a_[0].as_array().cloned().unwrap_or_default();\n{back}        a_[0] = Value::from(s);\n    }}\n    __r\n");
+            let back: String = own.iter().map(|v| format!("        __s.set(Key::of_str({}), {}.clone());\n", lit(v), ident(v))).collect();
+            return format!("{head}    let __r = (|| -> R {{\n{b}    Ok(Value::Int(1))\n    }})();\n    if let Some(Value::Array(_)) = a_.first() {{\n        let mut __s = a_[0].as_array().cloned().unwrap_or_default();\n{back}        a_[0] = Value::from(__s);\n    }}\n    __r\n");
         }
         let by_ref: Vec<(usize, String)> = f.params.iter().enumerate().filter(|(_, p)| p.by_ref).map(|(i, p)| (i, ident(&p.name))).collect();
         if by_ref.is_empty() {
             format!("{head}{b}    Ok(NULL)\n")
         } else {
             // a parameter by reference: given back to the caller's place, however the body ends
-            let back: String = by_ref.iter().map(|(i, n)| format!("    if let Some(s) = a_.get_mut({i}) {{ *s = {n}; }}\n")).collect();
+            let back: String = by_ref.iter().map(|(i, n)| format!("    if let Some(__p) = a_.get_mut({i}) {{ *__p = {n}; }}\n")).collect();
             format!("{head}    let __r = (|| -> R {{\n{b}    Ok(NULL)\n    }})();\n{back}    __r\n")
         }
     }

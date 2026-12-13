@@ -13,3 +13,9 @@ if (!function_exists('e')) {
         return htmlspecialchars((string) $v, ENT_QUOTES);
     }
 }
+
+/** A parameter by reference named as the Rust phs writes would once have named its own. */
+function bump(int &$s): void
+{
+    $s++;
+}

@@ -192,7 +192,12 @@ pub fn write_site(root: &Path, out: &Path, phs_crate: &str, zone: i32) -> Result
     // the site's code (its classes and functions) as Rust: every file that declares one, but
     // the views
     // views and the site's tests (they test the PHP, they are not the site) left out
-    let is_code = |p: &Path| !p.starts_with(&views) && !is_settings(&rel(&root, p)) && !rel(&root, p).split('/').any(|d| d.eq_ignore_ascii_case("tests") || d.eq_ignore_ascii_case("test"));
+    // A site with a front controller (public/index.php that is code) renders its views itself
+    // (`require` of a path it builds, after `extract`): there the views are code too, in the table
+    // of the site's files, so they run as PHP runs them, byte for byte (ก4.4); the parts written
+    // from them above stay, for a person who takes the site as theirs.
+    let front = parsed.iter().any(|(p, _, _)| rel(&root, p) == FRONT);
+    let is_code = |p: &Path| (front || !p.starts_with(&views)) && !is_settings(&rel(&root, p)) && !rel(&root, p).split('/').any(|d| d.eq_ignore_ascii_case("tests") || d.eq_ignore_ascii_case("test"));
     so.settings = parsed.iter().map(|(p, _, _)| rel(&root, p)).filter(|r| is_settings(r)).collect();
     let code_in: Vec<(String, Vec<crate::ast::Stmt>)> = parsed.iter().filter(|(p, _, _)| is_code(p)).map(|(p, _, st)| (rel(&root, p), st.clone())).collect();
     let code_src: HashMap<String, String> = parsed.iter().filter(|(p, _, _)| is_code(p)).map(|(p, t, _)| (rel(&root, p), t.clone())).collect();
