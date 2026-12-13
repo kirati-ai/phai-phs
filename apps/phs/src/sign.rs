@@ -54,22 +54,31 @@ pub fn new_key(name: &str, dir: &Path) -> Result<(PathBuf, PathBuf), String> {
         return Err(format!("{} มีอยู่แล้ว / is there already", pubf.display()));
     }
     let mut f = phs::secure::private_file(&key).map_err(|e| format!("{}: {e} (มีอยู่แล้ว? / there already?)", key.display()))?;
-    f.write_all(format!("# ภาษาไผ่ · PHS signing key: keep it secret, never copy it to a server\nphs-key 1 {} {name}\n", hex(&seed)).as_bytes()).map_err(|e| e.to_string())?;
+    // the seed and its text wiped once written (Fable's review F-23)
+    let mut text = format!("# ภาษาไผ่ · PHS signing key: keep it secret, never copy it to a server\nphs-key 1 {} {name}\n", hex(&seed)).into_bytes();
+    phai_crypto::zeroize(&mut seed);
+    let wrote = f.write_all(&text);
+    phai_crypto::zeroize(&mut text);
+    wrote.map_err(|e| e.to_string())?;
     fs::write(&pubf, format!("phs-pub 1 {} {name}\n", hex(&public))).map_err(|e| format!("{}: {e}", pubf.display()))?;
     Ok((key, pubf))
 }
 
 fn read_seed(key: &Path) -> Result<([u8; 32], String), String> {
-    let text = fs::read_to_string(key).map_err(|e| format!("{}: {e}", key.display()))?;
-    for line in text.lines() {
+    let mut text = fs::read(key).map_err(|e| format!("{}: {e}", key.display()))?;
+    let mut found = None;
+    for line in String::from_utf8_lossy(&text).lines() {
         let p: Vec<&str> = line.split_whitespace().collect();
         if p.len() >= 3 && p[0] == "phs-key" && p[1] == "1" {
             if let Some(seed) = unhex::<32>(p[2]) {
-                return Ok((seed, p.get(3).unwrap_or(&"").to_string()));
+                found = Some((seed, p.get(3).unwrap_or(&"").to_string()));
+                break;
             }
         }
     }
-    Err(format!("{}: ไม่ใช่กุญแจของ phs / not a phs key", key.display()))
+    // the file's text holds the seed too: wiped before it is let go (Fable's review F-23)
+    phai_crypto::zeroize(&mut text);
+    found.ok_or_else(|| format!("{}: ไม่ใช่กุญแจของ phs / not a phs key", key.display()))
 }
 
 /// One `.pub`: the key and its name.
@@ -118,7 +127,13 @@ fn message(digest: &[u8; 64]) -> Vec<u8> {
 
 /// Signs an unsigned `.phsa` in place (through a file beside it, renamed when whole).
 pub fn sign(phsa: &Path, key: &Path) -> Result<String, String> {
-    let (seed, name) = read_seed(key)?;
+    let (mut seed, name) = read_seed(key)?;
+    let r = sign_with(phsa, &seed, &name);
+    phai_crypto::zeroize(&mut seed);
+    r
+}
+
+fn sign_with(phsa: &Path, seed: &[u8; 32], name: &str) -> Result<String, String> {
     let at = |e: &dyn std::fmt::Display| format!("{}: {e}", phsa.display());
     let mut f = fs::File::open(phsa).map_err(|e| at(&e))?;
     if signature_block(&mut f).map_err(|e| at(&e))?.is_some() {
@@ -155,7 +170,7 @@ pub fn sign(phsa: &Path, key: &Path) -> Result<String, String> {
         return Err(at(&e));
     }
     fs::rename(&tmp, phsa).map_err(|e| at(&e))?;
-    Ok(name)
+    Ok(name.to_string())
 }
 
 /// The text of `phsa.sig` when it is the archive's first member, alone in its block.

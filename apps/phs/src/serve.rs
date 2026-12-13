@@ -783,11 +783,11 @@ pub fn serve(eng: &Engine, stop: &std::sync::atomic::AtomicBool) -> Result<(), S
     eprintln!("phs: serve {} (state {}, log {})", eng.config.display(), eng.state.display(), eng.log.display());
     // `phs serve stop` leaves this file: every site is told to finish what it is answering and
     // end, then phs ends (the service's stop; the audit of 2026-12-12: a plain kill gave the
-    // sites no time). phs itself takes no signal handler: that would need unsafe code
+    // sites no time). SIGTERM and SIGINT do the same (phai_sys::signal; Fable's review F-21)
     let stop_file = eng.state.join("stop");
     let _ = fs::remove_file(&stop_file);
     while !stop.load(std::sync::atomic::Ordering::SeqCst) {
-        if stop_file.exists() {
+        if stop_file.exists() || phai_sys::signal::term_asked() {
             eprintln!("phs: serve stop: หยุดทุกเว็บ / stopping every site");
             break;
         }

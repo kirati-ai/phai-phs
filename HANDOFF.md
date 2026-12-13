@@ -439,3 +439,32 @@ shows its lines in Output and opens the browser when phs prints `http://.../` wi
 and the site). Studio finds phs from `PHS`, PATH or beside phai-studio.exe. phai-studio 4577932, `apps/studio/src/phs.rs`.
 What Studio reads from phs: the `[package.metadata.phs]` line and the "ready" line's address - keep them, or tell Studio.
 Left in ร1.6: translation files as `.pht` (ร-ข), Publish of a site from Studio's menu.
+
+## 2026-12-13 (ต่อ): P3 ของ Fable F-13 ถึง F-24 (phai-phs's session)
+
+Commit 59eaf59 (F-13 ถึง F-19) และ commit นี้ (F-20 ถึง F-24) แต่ละข้อมีเทสต์
+- **F-13** seccomp ปฏิเสธ clone ที่ขอ namespace ใหม่, clone3 ตอบ ENOSYS (libc ถอยไปใช้ clone), ปฏิเสธ pidfd_getfd, kcmp, process_madvise,
+  syslog; Landlock ABI 6 กั้น abstract unix socket ด้วย
+- **F-14** `.phsa` คัดลอกได้เฉพาะไฟล์ธรรมดา ไม่เกิน 4 GiB และเปิดแบบไม่รอ (FIFO ไม่แขวน)
+- **F-15** โฟลเดอร์ใน `.phsa` มีได้แค่ใต้ `public/` และมีสมาชิกได้ไม่เกิน 200,000
+- **F-16** compiler: ค่าหลัง block ที่เขียนลง URL นับเป็นส่วนของ URL (`java` + `script:` ไม่ได้แล้ว) โดยที่ else แต่ละกิ่งเริ่มจากต้น URL;
+  comment จบด้วยการนับตัวอักษร ไม่ใช่ไบต์; ไม่รับค่าหลัง `/` ที่ตามหลัง of/yield/await; ไม่รับค่าใน `data:` ที่เปิดเป็นเอกสาร (ยกเว้นรูปใน
+  `<img>`) และในการเคลื่อนไหวของ SVG; attribute ซ้ำในแท็กเดียวถือว่าผิด; `phs audit` เตือน (ไม่ใช่แค่ note) เมื่อ `Html::trusted` ใช้ค่าจากผู้ชม
+- **F-17** `<script /<?# ?>>` ไม่ panic; `<?= a // note ?>` build ได้; `'\n'` อ่านถึงท้ายจริง; `[id]` กับ `[slug]` ที่เดียวกันถือว่าชนกัน
+- **F-18** panic นอกหน้า (เปิดฐานข้อมูล อ่าน request) ไม่ทำให้เสีย thread อีก
+- **F-19** หัวที่บรรทัดจบด้วย LF เดี่ยวได้ 400; `Expect: 100-continue` ได้คำตอบ 100 ก่อนอ่าน body; 204/304/1xx ไม่ส่ง body
+- **F-20** ชื่อแบบสั้นของ Windows (`ENV~1`), COM0-9, LPT0-9, CONIN$, CONOUT$ ถูกปฏิเสธใน `public/` (ทั้งสองระบบ เว็บจะได้ทำงานเหมือนกัน);
+  phai-beneath บน Windows ปฏิเสธชื่อที่มี `:` หรือ `~ตัวเลข`
+- **F-21** `phai_sys::signal`: SIGTERM/SIGINT ทำให้ `phs serve` และเว็บแต่ละตัวหยุดอย่างนุ่มนวล เหมือนไฟล์ stop (รันบน Alpine-Phai: เว็บได้
+  SIGTERM แล้วตอบ `test-site stopped (1 served)`); ตะขอ `PHS_TEST_SITE` ทำงานเฉพาะ debug build
+- **F-22** `req.login(name, || ตรวจรหัส)` คืน `Login::Wait/Wrong/Signed`: รอ ตรวจ นับ หมุน session และ CSRF ให้ในครั้งเดียว;
+  log บอกครั้งเดียวเมื่อคำขอจากที่อยู่ใน `trust_proxy` ไม่มี X-Forwarded-For หรือ X-Forwarded-Proto (ไม่บอกในโหมด dev)
+- **F-23** AES จองที่ขยายกุญแจครั้งเดียว (ไม่ทิ้งสำเนากุญแจ); HKDF-Expand เกิน 255 บล็อก panic แทนการคืนสั้น; `phs key new` และ `phs sign`
+  ล้าง seed และข้อความของไฟล์กุญแจ
+- **F-24** phai-beneath หยุด build บน MIPS (เลข openat2 ต่างที่นั่น); เลขบนสถาปัตยกรรมอื่นเท่ากันหมด
+- **รันบน Alpine-Phai แล้ว** (VM ว่าง เปิดแล้วปิดคืน): phs 60, server 39, wall 1, phai-box 8, phai-beneath 5, phai-sys 37 ผ่าน (tz 2 ข้อของ
+  phai-sys อ่านไฟล์ตัวอย่างจาก path ของ Windows จึงรันใน VM ไม่ได้ ไม่เกี่ยวกับรอบนี้)
+- **รอเจ้านายตัดสิน (F-21):** ช่องทางแจ้งช่องโหว่ใน SECURITY.md (repository ยังอยู่ในเครื่อง), การลงนามตัว `phs` และให้ `install.sh` ตรวจ,
+  ผู้ใช้แยกต่อเว็บเป็นค่าเริ่มต้น, `CapabilityBoundingSet` ใน phs.service (ยังไม่มี systemd ให้ลอง)
+- **เทสต์ `from_phai_os` แดง:** phai-os เพิ่ง commit `crates/phai-crypto/src/blake2s.rs` จึงต้องนำมา (`sh crates/from-phai-os.sh`) ในรอบถัดไป
+  และส่งการแก้ของรอบนี้ (crates/FROM-PHAI-OS.md) กลับไป phai-os

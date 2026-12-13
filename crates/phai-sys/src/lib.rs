@@ -12,6 +12,7 @@ pub mod init;
 pub mod medium;
 pub mod packages;
 pub mod random;
+pub mod signal;
 pub mod tz;
 
 use std::collections::BTreeMap;

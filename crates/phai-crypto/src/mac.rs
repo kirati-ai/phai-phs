@@ -101,13 +101,16 @@ pub fn hkdf_extract_with(h: Hash, salt: &[u8], ikm: &[u8]) -> Vec<u8> {
     }
 }
 
-/// HKDF-Expand with the hash `h`: `len` bytes (at most 255 blocks).
+/// HKDF-Expand with the hash `h`: `len` bytes, at most 255 blocks (RFC 5869 2.3). More is the
+/// caller's mistake: it panics rather than give fewer bytes than asked (Fable's review F-23).
 pub fn hkdf_expand_with(h: Hash, prk: &[u8], info: &[u8], len: usize) -> Vec<u8> {
+    assert!(len <= 255 * h.len(), "HKDF-Expand: at most 255 blocks ({} bytes)", 255 * h.len());
     let mut out = Vec::with_capacity(len + h.len()); // room for the last block: never moved
     let mut t: Vec<u8> = Vec::new();
     let mut i = 1u8;
     while out.len() < len && i != 0 {
-        let mut m = t.clone();
+        let mut m = Vec::with_capacity(t.len() + info.len() + 1); // never moved
+        m.extend_from_slice(&t);
         m.extend_from_slice(info);
         m.push(i);
         crate::zeroize(&mut t);

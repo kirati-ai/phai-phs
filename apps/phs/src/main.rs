@@ -43,7 +43,9 @@ const USAGE: &str = "ภาษาไผ่ · PHS (Phai Hypertext Server)
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     // for phs's own tests of `phs serve`: this program acting as a site with only public/
-    if std::env::var_os("PHS_TEST_SITE").is_some() && args.first().is_some_and(|a| a == "--listen") {
+    // (in a debug build only: an installed phs never acts as a site, whatever its environment;
+    // Fable's review F-21)
+    if cfg!(debug_assertions) && std::env::var_os("PHS_TEST_SITE").is_some() && args.first().is_some_and(|a| a == "--listen") {
         fn none(_: usize, _: &mut phs::Request, _: &(), _: &mut phs::Answer) -> phs::Result<()> {
             Err(phs::not_found())
         }
@@ -119,7 +121,11 @@ fn main() -> ExitCode {
             print!("{}", status::firewall_lines(&sites));
             Ok(())
         }),
-        "serve" => serve::Engine::from_args(rest).and_then(|e| serve::serve(&e, &std::sync::atomic::AtomicBool::new(false))),
+        "serve" => serve::Engine::from_args(rest).and_then(|e| {
+            // SIGTERM/SIGINT stop every site gently, as `phs serve stop` does (Fable's review F-21)
+            phai_sys::signal::catch_term();
+            serve::serve(&e, &std::sync::atomic::AtomicBool::new(false))
+        }),
         "--help" | "-h" | "help" => {
             print!("{USAGE}");
             Ok(())

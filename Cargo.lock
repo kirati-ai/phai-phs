@@ -47,6 +47,7 @@ version = "0.1.0"
 dependencies = [
  "phai-crypto",
  "phai-fw",
+ "phai-sys",
  "phai-tar",
  "phs",
  "phs-compile",

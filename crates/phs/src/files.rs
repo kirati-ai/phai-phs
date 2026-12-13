@@ -104,8 +104,16 @@ fn part_ok(part: &str) -> bool {
     if part.starts_with('.') || part.ends_with(['.', ' ']) || part.contains([':', '*', '?', '"', '<', '>', '|']) {
         return false;
     }
-    let stem = part.split('.').next().unwrap_or("").to_ascii_lowercase();
-    !matches!(stem.as_str(), "con" | "prn" | "aux" | "nul" | "com1" | "com2" | "com3" | "com4" | "lpt1" | "lpt2" | "lpt3")
+    // Windows: a short name (`ENV~1` is `.env`) goes around the rule for names with a dot first
+    // (Fable's review F-20); a name with `~` and a digit is refused everywhere, so a site behaves
+    // the same on Windows and Linux
+    if part.as_bytes().windows(2).any(|w| w[0] == b'~' && w[1].is_ascii_digit()) {
+        return false;
+    }
+    // devices, with or without an extension: CON, PRN, AUX, NUL, COM0-9, LPT0-9 (and ¹²³), CONIN$, CONOUT$
+    let stem = part.split('.').next().unwrap_or("").trim_end().to_lowercase();
+    let numbered = |p: &str| stem.strip_prefix(p).is_some_and(|n| matches!(n, "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"));
+    !(matches!(stem.as_str(), "con" | "prn" | "aux" | "nul" | "conin$" | "conout$") || numbered("com") || numbered("lpt"))
 }
 
 #[cfg(test)]
@@ -123,7 +131,8 @@ mod tests {
         std::fs::write(dir.join("secret.txt"), "no").unwrap();
         assert!(public_file(&public, "/css/site.css").is_some());
         assert!(public_file(&public, "/ไผ่.txt").is_some());
-        for bad in ["/.env", "/css", "/", "/nope.css", "/css/site.css.", "/con.txt", "/site.css:stream", "/css/site.css "] {
+        // Fable's review F-20: short names, every COM and LPT, CONIN$
+        for bad in ["/.env", "/css", "/", "/nope.css", "/css/site.css.", "/con.txt", "/site.css:stream", "/css/site.css ", "/ENV~1", "/CSS~1/site.css", "/com5.txt", "/LPT9", "/com0", "/conin$", "/aux .txt"] {
             assert!(public_file(&public, bad).is_none(), "{bad}");
         }
         assert_eq!(content_type(Path::new("a/B.CSS")), "text/css; charset=utf-8");

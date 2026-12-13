@@ -57,6 +57,17 @@ pub struct Request {
     pub(crate) backoff: Option<std::sync::Arc<crate::guard::Backoff>>,
 }
 
+/// What [`Request::login`] found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Login {
+    /// Too many wrong passwords lately: try again after this; the password was not checked.
+    Wait(std::time::Duration),
+    /// The password was wrong (counted).
+    Wrong,
+    /// Signed in: a new session holds `user`.
+    Signed,
+}
+
 impl Request {
     /// A request from what phai-http read; `path` is already decoded and checked.
     pub fn new(http: phai_http::Request, path: String, dev: bool) -> Request {
@@ -156,6 +167,33 @@ impl Request {
                 }
             }
         }
+    }
+
+    /// A login done whole, so no step is forgotten (Fable's review F-22): first the wait for this
+    /// name and address ([`Request::login_wait`]; the password is not checked meanwhile), then
+    /// `right()` checks the password; a wrong one is counted ([`Request::login_failed`]), a right
+    /// one starts the name afresh ([`Request::login_ok`]) and gives a new session and CSRF token
+    /// ([`Request::renew_session`]), into which `user` is written as the session's `user`.
+    ///
+    /// ```ignore
+    /// match req.login(&name, || secure::verify_password(&pass, &hash_of(&name))) {
+    ///     Login::Signed => Reply::redirect("/"),
+    ///     Login::Wait(d) => ..., // "try again in d"
+    ///     Login::Wrong => ...,
+    /// }
+    /// ```
+    pub fn login(&self, user: &str, right: impl FnOnce() -> bool) -> Login {
+        if let Some(d) = self.login_wait(user) {
+            return Login::Wait(d);
+        }
+        if !right() {
+            self.login_failed(user);
+            return Login::Wrong;
+        }
+        self.login_ok(user);
+        self.renew_session();
+        self.set_session("user", user);
+        Login::Signed
     }
 
     /// This answer's CSP nonce (`'nonce-...'`), for a script the page adds by other means.
@@ -652,6 +690,31 @@ mod tests {
         }
         assert!(nobody.login_wait("other").is_some_and(|w| w <= two));
         assert!(at("10.0.0.4").login_wait("someone-else").is_none());
+    }
+
+    #[test]
+    fn a_login_waits_counts_and_renews() {
+        let b = std::sync::Arc::new(crate::guard::Backoff::default());
+        let mut r = post("x=1");
+        r.ip = Some("10.0.0.9".parse().unwrap());
+        r.backoff = Some(b.clone());
+        r.sessions = Some(std::sync::Arc::new(crate::secure::Sessions::new(std::time::Duration::from_secs(60), 10)));
+        let before = r.csrf();
+        for _ in 0..12 {
+            assert_eq!(r.login("rung", || false), Login::Wrong);
+            if r.login_wait("rung").is_some() {
+                break;
+            }
+        }
+        assert!(matches!(r.login("rung", || unreachable!("not checked while waiting")), Login::Wait(_)));
+        let mut fresh = post("x=1");
+        fresh.ip = Some("10.0.0.10".parse().unwrap());
+        fresh.backoff = Some(std::sync::Arc::new(crate::guard::Backoff::default()));
+        fresh.sessions = r.sessions.clone();
+        let planted = fresh.csrf();
+        assert_eq!(fresh.login("rung", || true), Login::Signed);
+        assert_eq!(fresh.session("user").as_deref(), Some("rung"));
+        assert!(fresh.csrf() != planted && before != planted, "a new token after the login");
     }
 
     #[test]

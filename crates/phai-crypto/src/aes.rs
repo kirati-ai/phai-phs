@@ -69,7 +69,10 @@ impl Aes {
         let s = sbox();
         let nk = key.len() / 4;
         let nr = nk + 6;
-        let mut w: Vec<[u8; 4]> = key.chunks(4).map(|c| [c[0], c[1], c[2], c[3]]).collect();
+        // all its room at once: a Vec that grows leaves copies of the key in what it gave back
+        // (Fable's review F-23)
+        let mut w: Vec<[u8; 4]> = Vec::with_capacity(4 * (nr + 1));
+        w.extend(key.chunks(4).map(|c| [c[0], c[1], c[2], c[3]]));
         let mut rcon = 1u8;
         for i in nk..4 * (nr + 1) {
             let mut t = w[i - 1];

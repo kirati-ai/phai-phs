@@ -20,6 +20,10 @@ Changes from phai-os:
   phai-box's seccomp refuses clone with any CLONE_NEW* flag, answers clone3 ENOSYS (the C library falls back to
   clone), and refuses pidfd_getfd, kcmp, process_madvise, syslog; its Landlock (ABI 6) also scopes abstract unix
   sockets with the signals.
+- 2026-12-13 (Fable's review F-20 to F-24): phai-sys gains `signal` (SIGTERM/SIGINT as a flag, for `phs serve` and
+  each site to stop gently); phai-beneath refuses Windows names with `:` or a short name (`ENV~1`) and stops the build
+  on MIPS, where openat2 has another number; phai-crypto's AES key expansion takes its room at once (no copies of the
+  key left behind) and HKDF-Expand panics past 255 blocks instead of giving fewer bytes.
 - phai-fw's test that phai-os's CD `firewall.conf` matches the defaults is left out (that file is phai-os's).
 - phai-http keeps a connection for the next request (`Response::head_framed_kept`, 2026-12-12): made here
   for PHS's keep-alive, to go back to phai-os (tell its session). Until phai-os has it, the script keeps

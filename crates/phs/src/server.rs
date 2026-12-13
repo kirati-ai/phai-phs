@@ -684,12 +684,9 @@ pub fn run<D: 'static>(site: Site<D>) {
         Ok(s) => {
             let how = if fastcgi { "fastcgi://" } else { "http://" };
             eprintln!("phs: {} at {how}{}/{}", site.name, s.addr, if dev { " (dev)" } else { "" });
-            let Some(stop_file) = stop_file else {
-                loop {
-                    std::thread::park();
-                }
-            };
-            while !stop_file.exists() {
+            // the stop file, or SIGTERM/SIGINT (Fable's review F-21): either ends it gently
+            phai_sys::signal::catch_term();
+            while !phai_sys::signal::term_asked() && !stop_file.as_ref().is_some_and(|f| f.exists()) {
                 std::thread::sleep(Duration::from_millis(50));
             }
             s.stop();
@@ -858,6 +855,24 @@ pub fn client_ip(peer: Option<std::net::IpAddr>, http: &phai_http::Request, trus
         }
     }
     None
+}
+
+/// A proxy in front that does not say who the visitor is, or that the visit came over HTTPS,
+/// leaves PHS without a limit for each visitor, or with cookies and HSTS for plain HTTP: said in
+/// the log once each, so it is seen (Fable's review F-22).
+/// (A visit straight from the proxy's own address, such as a check from the same machine, looks
+/// the same: the log says so.)
+fn proxy_says_too_little(http: &phai_http::Request, peer: Option<std::net::IpAddr>) {
+    let from = peer.map(|p| p.to_string()).unwrap_or_default();
+    use std::sync::atomic::AtomicBool;
+    static NO_FOR: AtomicBool = AtomicBool::new(false);
+    static NO_PROTO: AtomicBool = AtomicBool::new(false);
+    if http.header("x-forwarded-for").is_none() && !NO_FOR.swap(true, Ordering::Relaxed) {
+        eprintln!("phs: a request from {from} (in trust_proxy) has no X-Forwarded-For: if a proxy is in front, every visitor counts as it, with no limit for each (nginx: proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for); a visit straight from that address is fine (said once)");
+    }
+    if http.header("x-forwarded-proto").is_none() && !NO_PROTO.swap(true, Ordering::Relaxed) {
+        eprintln!("phs: a request from {from} (in trust_proxy) has no X-Forwarded-Proto: if HTTPS ends at a proxy in front, cookies are not Secure and no HSTS is sent (nginx: proxy_set_header X-Forwarded-Proto $scheme) (said once)");
+    }
 }
 
 fn why_text(why: crate::guard::TurnedAway) -> &'static str {
@@ -1411,6 +1426,9 @@ fn serve_http<D: 'static>(shared: &Shared<D>, conn: &TcpStream, ticket: &crate::
         // (blueprint 6.1, p1)
         if !proxied {
             http.headers.retain(|(n, _)| !n.eq_ignore_ascii_case("x-forwarded-proto") && !n.eq_ignore_ascii_case("x-forwarded-for"));
+        }
+        if proxied && !cfg.dev {
+            proxy_says_too_little(&http, peer);
         }
         let visitor = client_ip(peer, &http, &cfg.trust_proxy);
         // behind the proxy every visitor came on the proxy's connections, which the door let by:

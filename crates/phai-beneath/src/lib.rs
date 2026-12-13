@@ -97,12 +97,25 @@ pub fn plain(rel: &Path) -> io::Result<Vec<&std::ffi::OsStr>> {
     let mut v = Vec::new();
     for c in rel.components() {
         match c {
-            Component::Normal(n) => v.push(n),
+            Component::Normal(n) => {
+                // on Windows a name may reach another one: `secret.txt::$DATA` (a stream of the
+                // file), `SECRET~1.TXT` (its short name), past every check made on the long one
+                // (Fable's review F-20)
+                if cfg!(windows) && n.to_str().is_none_or(|s| s.contains(':') || short_name(s)) {
+                    return Err(invalid());
+                }
+                v.push(n)
+            }
             Component::CurDir => {}
             _ => return Err(invalid()),
         }
     }
     Ok(v)
+}
+
+/// A Windows 8.3 short name: `~` and a digit (`PROGRA~1`, `ENV~1`).
+pub fn short_name(s: &str) -> bool {
+    s.as_bytes().windows(2).any(|w| w[0] == b'~' && w[1].is_ascii_digit())
 }
 
 /// `rel` as one plain relative path ("." for the share itself).
@@ -150,6 +163,11 @@ mod sys {
     }
 
     // the same numbers on x86_64 and aarch64 (asm-generic)
+    // Linux numbers its newer calls the same on every architecture (the common table, 5.1 on),
+    // except those that add a base of their own: there these numbers are other calls, so a build
+    // for one stops here rather than call the wrong one (Fable's review F-24)
+    #[cfg(any(target_arch = "mips", target_arch = "mips64", target_arch = "mips32r6", target_arch = "mips64r6"))]
+    compile_error!("phai-beneath: openat2/faccessat2 are numbered from a base on MIPS: add its numbers");
     const SYS_OPENAT2: c_long = 437;
     const SYS_FACCESSAT2: c_long = 439;
 
