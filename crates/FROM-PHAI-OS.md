@@ -15,6 +15,8 @@ brought here so that phai-phs builds from one clone, without phai-os beside it (
 | phai-fw | the firewall rules of `phs serve` (apps/phs) |
 
 Changes from phai-os:
+- After Fable 5.2's review (2026-12-13), to go back to phai-os (tell its session): phai-beneath opens with
+  O_NONBLOCK (a FIFO under the folder no longer holds the thread; files and folders are not changed by it).
 - phai-fw's test that phai-os's CD `firewall.conf` matches the defaults is left out (that file is phai-os's).
 - phai-http keeps a connection for the next request (`Response::head_framed_kept`, 2026-12-12): made here
   for PHS's keep-alive, to go back to phai-os (tell its session). Until phai-os has it, the script keeps

@@ -1,6 +1,8 @@
 # /etc/phs/sites/<name>.toml: one site. Copy its .phsa (phs pack) to /var/lib/phs/sites/<name>.phsa:
 # phs serve starts it, and starts a new copy over the old without dropping anyone.
-listen = "127.0.0.1:9001"   # where it answers (behind nginx or Apache); "0.0.0.0:80" to answer by itself
+listen = "127.0.0.1:9001"   # where it answers (behind nginx or Apache); "0.0.0.0:8080" to answer by itself
+                            #   (a site runs as a plain user: a port below 1024 needs
+                            #   sysctl net.ipv4.ip_unprivileged_port_start=80, or nginx/Caddy in front)
 fastcgi = true              # answer nginx/Apache as php-fpm does (false: plain HTTP)
 # user = "phs"              # whom it runs as (never root)
 # threads = 8
@@ -11,6 +13,8 @@ fastcgi = true              # answer nginx/Apache as php-fpm does (false: plain 
 # package = "example"        # the name its .phsa must carry (phs pack); another site's package is refused
 # allow_rollback = false     # true: a signed package older than the running one may replace it
 # trust_proxy = "127.0.0.1"  # the proxy in front: it must send X-Forwarded-For
+#                            #   with fastcgi = true: the only addresses whose FastCGI is answered
+#                            #   (others are refused; "none" does not start)
 #                            #   (nginx: proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;)
 #                            #   so each visitor keeps its own limits; from anyone else the field is removed
 # max_per_ip = 32            # connections at once per address (IPv6: per /64); 0 = no limit

@@ -128,7 +128,8 @@ pub fn code_only(src: &str) -> String {
             }
         } else if c == '\'' {
             // a char literal ('x', '\n', '\u{..}') or a lifetime ('a): a literal closes soon
-            let close = if next == Some('\\') { (i + 2..(i + 12).min(b.len())).find(|&k| b[k] == '\'') } else if b.get(i + 2) == Some(&'\'') { Some(i + 2) } else { None };
+            // an escape's own character is never its end: '\'' closes at the third quote (Fable's review F-09)
+            let close = if next == Some('\\') { (i + 3..(i + 12).min(b.len())).find(|&k| b[k] == '\'') } else if b.get(i + 2) == Some(&'\'') { Some(i + 2) } else { None };
             match close {
                 Some(k) => {
                     out.push_str(&" ".repeat(k + 1 - i));
@@ -222,7 +223,6 @@ fn audit_code(file: &Path, src: &str, notes: &str) -> Vec<Finding> {
     let note_lines: Vec<&str> = notes.lines().collect();
     let code_lines: Vec<&str> = code.lines().collect();
     let mut found = Vec::new();
-    let mut after_process_group = false;
     for (first, last, stmt) in statements(&code) {
         // the line above counts only when it holds nothing but the comment: the one at the end of
         // the statement before belongs to that statement (v3 PHS-MED-04)
@@ -245,11 +245,16 @@ fn audit_code(file: &Path, src: &str, notes: &str) -> Vec<Finding> {
         {
             add(Level::Warning, "static ที่เปลี่ยนค่าได้: ของที่ทุกคำขอใช้ร่วมกัน", "a static that changes: shared by every request");
         }
-        // `use std::process::{Command as Run}` reads as two statements: `...process::{` and `Command as Run}`
-        if word_at(line, "Command") && (line.contains("Command::new") || line.contains("process::Command") || after_process_group) {
+        // every Command, however it came in: `use std::process as pr; use pr::Command as K;
+        // K::new("sh")` named it only once, in a use (Fable's review F-09); and a use of
+        // std::process that renames it
+        if word_at(line, "Command") || (line.contains("process") && line.contains(" as ") && line.starts_with("use ")) {
             add(Level::Warning, "เริ่มโปรแกรมอื่นจากเว็บ (Command)", "a program started from the site (Command)");
         }
-        after_process_group = line.ends_with("process::{") || (after_process_group && !line.ends_with('}'));
+        // code from elsewhere the audit does not see: include!, #[path]
+        if line.contains("include!(") || line.contains("include_str!(") || line.contains("#[path") {
+            add(Level::Warning, "โค้ดหรือไฟล์จากที่อื่น (include!, #[path]): ตรวจไฟล์นั้นด้วย", "code or a file from elsewhere (include!, #[path]): audit that file too");
+        }
         if line.contains("file_anywhere") {
             add(Level::Warning, "Reply::file_anywhere: ส่งไฟล์ที่ไหนก็ได้ในเครื่อง อย่าให้ชื่อมาจากผู้ใช้", "Reply::file_anywhere: any file on the machine; never a name from a visitor");
         }
@@ -267,16 +272,17 @@ fn audit_code(file: &Path, src: &str, notes: &str) -> Vec<Finding> {
                 add(Level::Note, "เปลี่ยนนโยบายความปลอดภัยของหน้า", "a page's security policy changed");
             }
         }
-        // SQL put together with format!, or with + and push_str (v2 MEDIUM-03)
-        if line.contains("format!") {
+        // SQL put together with format! (or write!, writeln!), or with +, push_str, concat, join
+        // (v2 MEDIUM-03; write! and join: Fable's review F-09)
+        if let Some(m) = ["format!", "write!", "writeln!", "format_args!"].into_iter().find(|m| line.contains(m)) {
             let r = raw_stmt();
-            if let Some(q) = r.find("format!") {
+            if let Some(q) = r.find(m) {
                 let lit = &r[q..];
                 if SQL_WORDS.iter().any(|w| lit.contains(w)) && lit.contains('{') {
                     add(Level::Warning, "SQL สร้างด้วย format!: ส่งค่าเป็น parameter แทน", "SQL made with format!: send the values as parameters");
                 }
             }
-        } else if line.contains('+') || line.contains("push_str(") || line.contains(".concat(") {
+        } else if line.contains('+') || line.contains("push_str(") || line.contains(".concat(") || line.contains(".join(") {
             let r = raw_stmt();
             // the words inside "...", not in a comment
             if r.split('"').skip(1).step_by(2).any(|lit| SQL_WORDS.iter().any(|w| lit.contains(w))) {
@@ -334,6 +340,21 @@ pub fn audit_phs(file: &Path, src: &str) -> Vec<Finding> {
     found
 }
 
+/// A file phs writes from a `.phs` (its own Rust is audited there): by its name, the `.phs` beside
+/// it, and phs's first line. By the name alone, a hand-written `x_page.rs` went unread (Fable's
+/// review F-09).
+fn written_by_phs(p: &Path, name: &str) -> bool {
+    let first = std::fs::read_to_string(p).ok().and_then(|t| t.lines().next().map(str::to_string)).unwrap_or_default();
+    if !first.starts_with("// Written by phs from ") {
+        return false;
+    }
+    if name == "phs_site.rs" {
+        return true;
+    }
+    let Some(stem) = name.strip_suffix("_page.rs").or_else(|| name.strip_suffix("_part.rs")) else { return false };
+    p.with_file_name(format!("{stem}.phs")).is_file()
+}
+
 /// Every finding in the site at `root`, by file and line.
 pub fn audit(root: &Path) -> Vec<Finding> {
     fn walk(dir: &Path, files: &mut Vec<PathBuf>) {
@@ -346,7 +367,7 @@ pub fn audit(root: &Path) -> Vec<Finding> {
             }
             if p.is_dir() {
                 walk(&p, files);
-            } else if (name.ends_with(".rs") && !name.ends_with("_page.rs") && !name.ends_with("_part.rs") && name != "phs_site.rs") || name.ends_with(".phs") {
+            } else if (name.ends_with(".rs") && !written_by_phs(&p, &name)) || name.ends_with(".phs") {
                 files.push(p);
             }
         }
@@ -395,6 +416,27 @@ mod tests {
         assert!(!c.contains("unsafe") && !c.contains("static mut"), "{c}");
         assert!(c.contains("fn f<'a>()"), "a lifetime stays: {c}");
         assert_eq!(c.lines().count(), 2, "lines kept");
+    }
+
+    /// Fable's review F-09 (2026-12-13): each of these went unseen.
+    #[test]
+    fn what_it_was_blind_to() {
+        let found = |src: &str| audit_rs(Path::new("x.rs"), src).iter().map(|f| f.level).collect::<Vec<_>>();
+        assert!(found("fn f(c: char) -> bool { matches!(c, '\\''|'\"') } fn g() { unsafe { evil() } } const S: &str = \"\";").contains(&Level::Error), "an escaped quote hid unsafe");
+        assert!(!found("use std::process as pr;\nuse pr::Command as K;\nfn f() { K::new(\"sh\"); }").is_empty(), "Command renamed");
+        assert!(!found("let q = [\"SELECT * FROM t WHERE id = \", id].join(\"\");").is_empty(), "SQL joined");
+        assert!(!found("write!(q, \"DELETE FROM t WHERE id = {}\", id)?;").is_empty(), "SQL written with write!");
+        assert!(!found("include!(\"../elsewhere.rs\");").is_empty(), "include!");
+        assert!(!found("#[path = \"/tmp/x.rs\"]\nmod x;").is_empty(), "#[path]");
+        // a hand-written x_page.rs is read; one phs wrote, beside its .phs, is not
+        let dir = std::env::temp_dir().join(format!("phs-audit-names-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(dir.join("pages"));
+        std::fs::write(dir.join("pages").join("evil_page.rs"), "fn f() { unsafe { x() } }\n").unwrap();
+        std::fs::write(dir.join("pages").join("good.phs"), "<p>hi</p>\n").unwrap();
+        std::fs::write(dir.join("pages").join("good_page.rs"), "// Written by phs from pages/good.phs: do not edit\nfn f() { unsafe { x() } }\n").unwrap();
+        let files: Vec<String> = audit(&dir).iter().filter(|f| f.level == Level::Error).map(|f| f.file.to_string_lossy().replace('\\', "/")).collect();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(files, ["pages/evil_page.rs"], "{files:?}");
     }
 
     #[test]

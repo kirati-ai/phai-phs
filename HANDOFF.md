@@ -414,3 +414,19 @@ session ของ phai-os
   (คนอื่นไม่ได้คำตอบ, คนเงียบถูกปล่อย) แล้วลบ worktree ทิ้ง เทสต์ Windows ผ่านทั้งหมด
 - **ความเร็ว (docs/bench.md):** ไม่ช้าลง; 128 ผู้ใช้เร็วขึ้นราว 45% และ p99 จาก ~170 เหลือ ~50 ms
 - **ยังต้องทำ:** รันชุด Linux บน Alpine-Phai (ห้องรอใช้ non-blocking ของ std เท่านั้น แต่ยังไม่ได้รันที่นั่น); F-05, F-06, F-09 ถึง F-24
+
+## 2026-12-13 (ต่อ): P2 ของ Fable ครบ (phai-phs's session)
+
+- **F-05** FastCGI ตอบเฉพาะที่อยู่ใน `trust_proxy` (web server ข้างหน้า, ค่าเริ่มต้น loopback); ไม่มีใครเลย (`none`) เว็บไม่เริ่ม
+  (เทสต์ `fastcgi_only_from_the_web_server_named`) unix socket ยังไม่มี
+- **F-06** accept ผิดพลาด (EMFILE) พักนานขึ้นทีละเท่าถึง 200 ms; บน Linux คิวถูกลดให้พอกับ `Max open files` ของ process (บอกใน log);
+  `phs.service`: `LimitNOFILE=65536`, `NoNewPrivileges=true`, `PrivateTmp=true`, `UMask=0077`; `phs.openrc`: `rc_ulimit`, `umask`
+  (**ยังไม่ได้ลองบน systemd จริง**; Alpine-Phai ใช้ OpenRC)
+- **F-09** `phs audit`: `'\''` ไม่ซ่อนโค้ดหลังมันแล้ว, ทุกคำ `Command` และ `use ...process as`, SQL ด้วย `write!`/`.join(`, `include!` และ
+  `#[path]`; ข้าม `_page.rs`/`_part.rs` เฉพาะที่ phs เขียน (บรรทัดแรกของ phs และมี `.phs` ข้างกัน) เทสต์ `what_it_was_blind_to`
+- **F-10** Linux ที่ไม่มี openat2 (ENOSYS/EPERM) และเว็บมี `public/`: ไม่เริ่ม พร้อมบอกเหตุ (`files::can_serve`)
+- **F-11** `phs serve` บอกก่อนเริ่มเว็บว่าพอร์ตต่ำกว่า `ip_unprivileged_port_start` ใช้ไม่ได้ และปฏิเสธผู้ใช้ที่อยู่กลุ่ม root; example.toml บอกทาง
+- **F-12** GET/HEAD/OPTIONS ที่มี multipart ไม่เขียนไฟล์ (อ่านแค่ field); ไฟล์อัปโหลดอายุเกิน 3 ชั่วโมงถูกกวาดตอนเริ่มและทุกนาที
+  (เทสต์ `a_get_keeps_no_upload_and_old_ones_are_swept`)
+- **F-24 (บางส่วน)** phai-beneath เปิดด้วย O_NONBLOCK: FIFO ไม่แขวน thread (จดใน crates/FROM-PHAI-OS.md เพื่อส่งกลับ phai-os)
+- build musl ผ่าน; เทสต์ Windows ผ่านทั้งหมด; ส่วน Linux (F-06, F-10, F-11, F-24) ยังไม่ได้รันบน Alpine-Phai

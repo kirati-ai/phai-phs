@@ -561,7 +561,25 @@ struct Shared<D: 'static> {
 }
 
 /// Starts serving `site` and returns at once.
-pub fn serve<D: 'static>(site: Site<D>, cfg: Config) -> io::Result<Server> {
+pub fn serve<D: 'static>(site: Site<D>, mut cfg: Config) -> io::Result<Server> {
+    // FastCGI believes what the web server says of the visitor (its address, HTTPS): only the
+    // web servers in --trust-proxy may speak it (Fable's review F-05)
+    if cfg.fastcgi && cfg.trust_proxy.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "FastCGI ต้องบอกที่อยู่ของ web server ข้างหน้าใน --trust-proxy (trust_proxy) / FastCGI needs the web server in front named in --trust-proxy",
+        ));
+    }
+    // every connection waiting holds a file (two in the lobby's and the queue's worth, two for each
+    // thread, the closer's): past the process's limit the site could open nothing, not even its
+    // database (Fable's review F-06)
+    if let Some(files) = open_files_limit() {
+        let room = files.saturating_sub(4 * cfg.threads + 300) / 2;
+        if room < cfg.queue {
+            eprintln!("phs: เปิดไฟล์ได้ {files} ตัว: คิวลดจาก {} เหลือ {} (ตั้ง LimitNOFILE / ulimit -n ให้สูงขึ้น) / open files limited to {files}: queue {} cut to {}", cfg.queue, room.max(1), cfg.queue, room.max(1));
+            cfg.queue = room.max(1);
+        }
+    }
     // the site's data (sessions, uploads, its database) must never be a file the world can ask for
     let public = cfg.root.join("public");
     let data = std::env::var_os("PHS_DATA").map(PathBuf::from);
@@ -573,6 +591,10 @@ pub fn serve<D: 'static>(site: Site<D>, cfg: Config) -> io::Result<Server> {
             ));
         }
     }
+    // files a process killed while reading an upload left behind (F-12)
+    crate::upload::sweep_left(UPLOAD_LEFT);
+    // a site whose public/ files could never be served does not start silently (F-10)
+    crate::files::can_serve(&cfg.root).map_err(|why| io::Error::new(io::ErrorKind::Unsupported, why))?;
     let listener = bind(&cfg.listen, cfg.bind_wait)?;
     let addr = listener.local_addr()?;
     let (tx, rx) = sync_channel::<Visit>(cfg.queue);
@@ -628,7 +650,8 @@ pub fn serve<D: 'static>(site: Site<D>, cfg: Config) -> io::Result<Server> {
         let waiting = waiting.clone();
         let closer = shared.closer.clone();
         let head_timeout = cfg.head_timeout;
-        std::thread::Builder::new().name("phs-accept".into()).spawn(move || accept(listener, tx, stop, fastcgi, waiting, door, closer, head_timeout))?;
+        let web_servers = cfg.trust_proxy.clone();
+        std::thread::Builder::new().name("phs-accept".into()).spawn(move || accept(listener, tx, stop, fastcgi, waiting, door, closer, head_timeout, web_servers))?;
     }
     Ok(Server { addr, stop, served, replaced, waiting, busy })
 }
@@ -676,6 +699,18 @@ pub fn run<D: 'static>(site: Site<D>) {
     }
 }
 
+/// An upload file this old is left from a process that ended mid-upload (the slowest a 64 MiB
+/// upload may come is about 70 minutes): swept at the start and every minute after.
+const UPLOAD_LEFT: Duration = Duration::from_secs(3 * 3600);
+
+/// The most files this process may have open (its soft limit), where the system says
+/// (`/proc/self/limits` on Linux).
+fn open_files_limit() -> Option<usize> {
+    let text = std::fs::read_to_string("/proc/self/limits").ok()?;
+    let line = text.lines().find(|l| l.starts_with("Max open files"))?;
+    line["Max open files".len()..].split_whitespace().next()?.parse().ok()
+}
+
 /// Binds, trying again while the address is held, for at most `wait`.
 fn bind(addr: &str, wait: Duration) -> io::Result<TcpListener> {
     let until = Instant::now() + wait;
@@ -717,15 +752,27 @@ fn closer() -> SyncSender<(TcpStream, u16)> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn accept(listener: TcpListener, tx: SyncSender<Visit>, stop: Arc<AtomicBool>, fastcgi: bool, waiting: Arc<AtomicUsize>, door: Arc<crate::guard::Door>, turned_away: SyncSender<(TcpStream, u16)>, head_timeout: Duration) {
+fn accept(listener: TcpListener, tx: SyncSender<Visit>, stop: Arc<AtomicBool>, fastcgi: bool, waiting: Arc<AtomicUsize>, door: Arc<crate::guard::Door>, turned_away: SyncSender<(TcpStream, u16)>, head_timeout: Duration, web_servers: Vec<std::net::IpAddr>) {
+    let mut nap = Duration::from_millis(1);
     for conn in listener.incoming() {
         let stopping = stop.load(Ordering::SeqCst);
         let Ok(conn) = conn else {
             if stopping {
                 break;
             }
+            // out of files (EMFILE) or memory: the same error at once, again and again, would keep
+            // a core busy for nothing; a pause, longer each time, lets connections end (F-06)
+            std::thread::sleep(nap);
+            nap = (nap * 2).min(Duration::from_millis(200));
             continue;
         };
+        nap = Duration::from_millis(1);
+        // FastCGI from anyone but the web servers named: refused, as it says who the visitor is (F-05)
+        if fastcgi && !stopping && !conn.peer_addr().is_ok_and(|a| web_servers.contains(&a.ip().to_canonical())) {
+            crate::log::refused(0, "FastCGI from an address not in trust_proxy", conn.peer_addr().ok().map(|a| a.ip()), "");
+            drop(conn);
+            continue;
+        }
         if stopping {
             // a real one taken just as the stop came (or the stop's own wake-up): answer it
             waiting.fetch_add(1, Ordering::SeqCst);
@@ -890,6 +937,7 @@ fn watch<D: 'static>(shared: Arc<Shared<D>>, stop: Arc<AtomicBool>) {
         std::thread::sleep(Duration::from_millis(500));
         if last_sweep.elapsed() >= Duration::from_secs(60) {
             shared.sessions.sweep();
+            crate::upload::sweep_left(UPLOAD_LEFT);
             last_sweep = Instant::now();
         }
         let now = shared.epoch.elapsed().as_millis() as u64;
@@ -1641,7 +1689,10 @@ fn upload_gate<D: 'static>(shared: &Shared<D>, http: &phai_http::Request) -> std
     let r = &shared.site.routes[i];
     match http.method.as_str() {
         "POST" | "PUT" | "PATCH" | "DELETE" if !r.open => {}
-        "GET" | "HEAD" | "OPTIONS" | "POST" | "PUT" | "PATCH" | "DELETE" => return Ok(Gate::Open),
+        "POST" | "PUT" | "PATCH" | "DELETE" => return Ok(Gate::Open),
+        // a request that changes nothing has no files to keep: anyone's GET with a multipart body
+        // wrote them to disk (Fable's review F-12); its fields are still read
+        "GET" | "HEAD" | "OPTIONS" => return Ok(Gate::Shut),
         _ => return Ok(Gate::Shut), // 501
     }
     match crate::secure::check_origin(http) {

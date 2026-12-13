@@ -12,9 +12,15 @@ Restart=always
 RestartSec=2
 # the sites are this service's children: stopping it stops them
 KillMode=control-group
-# phs serve starts as root only to run each site as its own user
-NoNewPrivileges=false
+# phs serve starts as root only to run each site as its own user (setuid needs no new
+# privileges: what is shut is a set-uid program or file capability gaining more)
+NoNewPrivileges=true
 ProtectSystem=full
+PrivateTmp=true
+# files made by phs and its sites: for their own user only
+UMask=0077
+# every connection waiting is an open file: past this the sites shorten their queues (F-06)
+LimitNOFILE=65536
 ReadWritePaths=/var/lib/phs /var/log/phs
 
 [Install]

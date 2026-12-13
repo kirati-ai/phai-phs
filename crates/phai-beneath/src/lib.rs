@@ -161,6 +161,7 @@ mod sys {
     const O_TRUNC: u64 = 0o1000;
     const O_DIRECTORY: u64 = 0o200000;
     const O_CLOEXEC: u64 = 0o2000000;
+    const O_NONBLOCK: u64 = 0o4000;
     const O_PATH: u64 = 0o10000000;
     const AT_FDCWD: c_long = -100;
     const AT_REMOVEDIR: c_int = 0x200;
@@ -226,7 +227,10 @@ mod sys {
             flags |= O_CREAT | O_EXCL;
         }
         let mode = if how.create_new { (how.mode & 0o7777) as u64 } else { 0 };
-        let how = OpenHow { flags: flags | O_CLOEXEC, mode, resolve: RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS };
+        // O_NONBLOCK: opening a FIFO put under the folder would wait for a writer for ever and hold
+        // the caller's thread (Fable's review F-24); on a file or a folder it changes nothing
+        let nonblock = if how.path_only { 0 } else { O_NONBLOCK };
+        let how = OpenHow { flags: flags | O_CLOEXEC | nonblock, mode, resolve: RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS };
         openat2(r.as_raw_fd() as c_long, &c(rel.as_os_str())?, &how)
     }
 

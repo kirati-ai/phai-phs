@@ -1306,3 +1306,46 @@ fn an_upload_that_cannot_be_stored_answers_500() {
     assert_eq!(String::from_utf8_lossy(&r.body), "|1|f:f.bin:200000");
     s.stop();
 }
+
+/// Fable's review F-05: FastCGI says who the visitor is (REMOTE_ADDR, HTTPS), so only the web
+/// servers named in trust_proxy may speak it; none named, the site does not start.
+#[test]
+fn fastcgi_only_from_the_web_server_named() {
+    use std::io::{Read, Write};
+    let cfg = Config { listen: "127.0.0.1:0".into(), root: std::env::temp_dir(), fastcgi: true, trust_proxy: Vec::new(), ..Config::default() };
+    assert!(phs::serve(site(), cfg).is_err(), "FastCGI with no web server named");
+    let (s, addr) = start(Config { fastcgi: true, trust_proxy: vec!["10.9.9.9".parse().unwrap()], ..Config::default() });
+    let mut c = std::net::TcpStream::connect(&addr).unwrap();
+    let _ = c.set_read_timeout(Some(Duration::from_secs(3)));
+    let _ = c.write_all(&phs::fastcgi::request_bytes(1, false, &[("REQUEST_METHOD", "GET"), ("SCRIPT_NAME", "/"), ("REMOTE_ADDR", "1.2.3.4")], b""));
+    let mut got = Vec::new();
+    let _ = c.read_to_end(&mut got);
+    assert!(got.is_empty(), "loopback is not the web server named: {} bytes came back", got.len());
+    s.stop();
+}
+
+/// Fable's review F-12: a GET (anyone's, no cookie, no token) with a multipart body wrote its
+/// files to disk; a request that changes nothing keeps no file. And files left by a process killed
+/// mid-upload are swept by their age.
+#[test]
+fn a_get_keeps_no_upload_and_old_ones_are_swept() {
+    let (s, a) = start(Config::default());
+    let body = multipart(&[("Content-Disposition: form-data; name=\"note\"", b"x"), (&file_part("pic"), &[7u8; 300_000])]);
+    let head = format!("GET /upload HTTP/1.1\r\nHost: t\r\nContent-Type: multipart/form-data; boundary=B0und\r\nContent-Length: {}\r\n\r\n", body.len());
+    let r = send_raw(&a, head, body).unwrap();
+    assert_eq!(String::from_utf8_lossy(&r.body), "x|0", "the field read, no file kept");
+    s.stop();
+    let folder = phs::upload::folder();
+    std::fs::create_dir_all(&folder).unwrap();
+    let left = folder.join(format!("left-{}", std::process::id()));
+    let fresh = folder.join(format!("fresh-{}", std::process::id()));
+    std::fs::write(&left, b"half an upload").unwrap();
+    std::fs::write(&fresh, b"being written").unwrap();
+    let f = std::fs::File::options().write(true).open(&left).unwrap();
+    f.set_modified(std::time::SystemTime::now() - Duration::from_secs(4 * 3600)).unwrap();
+    drop(f);
+    phs::upload::sweep_left(Duration::from_secs(3 * 3600));
+    assert!(!left.exists(), "a file left by a killed process is swept");
+    assert!(fresh.exists(), "one being written stays");
+    let _ = std::fs::remove_file(&fresh);
+}

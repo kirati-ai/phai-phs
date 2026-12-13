@@ -60,6 +60,28 @@ pub fn public_file(public: &Path, path: &str) -> Option<(std::fs::File, PathBuf)
     f.metadata().ok()?.is_file().then(|| (f, public.join(rel)))
 }
 
+/// Whether files under `public/` can be served here: on Linux they are opened only with
+/// openat2(RESOLVE_BENEATH) (Linux 5.6 and later), never a weaker way; where it is missing (an
+/// older kernel, a container's seccomp) every file would be 404 without a word (Fable's review
+/// F-10). `Err(why)` then, for the server to say at its start.
+pub fn can_serve(root: &Path) -> std::result::Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        if !root.join("public").is_dir() {
+            return Ok(());
+        }
+        if let Err(e) = phai_beneath::open(root, Path::new("public"), phai_beneath::How { dir: true, ..phai_beneath::How::READ }) {
+            if e.raw_os_error() == Some(38) || e.raw_os_error() == Some(1) {
+                return Err(format!(
+                    "openat2 ใช้ไม่ได้ ({e}): ไฟล์ใน public/ จะส่งไม่ได้เลย ต้องใช้ Linux 5.6 ขึ้นไป และ seccomp ของ container ต้องยอม openat2 / openat2 is missing ({e}): no file in public/ could be served; Linux 5.6 or later is needed, and a container's seccomp must allow openat2"
+                ));
+            }
+        }
+    }
+    let _ = root;
+    Ok(())
+}
+
 #[cfg(target_os = "linux")]
 fn open_beneath(public: &Path, rel: &Path) -> Option<std::fs::File> {
     phai_beneath::open(public, rel, phai_beneath::How::READ).ok()

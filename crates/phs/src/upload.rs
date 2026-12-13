@@ -81,6 +81,22 @@ pub fn folder() -> PathBuf {
     }
 }
 
+/// Deletes the files in [`folder`] older than `age`: each upload's file is deleted when its
+/// request ends, but not when the process is killed in the middle (Fable's review F-12). Only plain
+/// files, by their own age, so a newer version of the site, sharing the folder while the old one
+/// finishes, keeps the ones it is writing.
+pub fn sweep_left(age: std::time::Duration) {
+    let Ok(rd) = fs::read_dir(folder()) else { return };
+    let now = std::time::SystemTime::now();
+    for e in rd.flatten() {
+        let Ok(m) = e.metadata() else { continue };
+        let old = m.modified().ok().and_then(|t| now.duration_since(t).ok()).is_some_and(|d| d > age);
+        if m.is_file() && old {
+            let _ = fs::remove_file(e.path());
+        }
+    }
+}
+
 /// The boundary of a `multipart/form-data` body, from its Content-Type.
 pub fn boundary(content_type: &str) -> Option<String> {
     let mut parts = content_type.split(';');

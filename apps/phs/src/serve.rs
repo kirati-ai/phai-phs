@@ -349,6 +349,22 @@ fn runs_as_root() -> Result<bool, String> {
     })
 }
 
+/// A site binds its own port after it runs as its user, who may not bind below the kernel's
+/// `ip_unprivileged_port_start` (1024 unless set): say so before starting it, not as EACCES in its
+/// log (Fable's review F-11).
+#[cfg(unix)]
+fn low_port_allowed(listen: &str) -> Result<(), String> {
+    let Ok(addr) = listen.parse::<std::net::SocketAddr>() else { return Ok(()) };
+    let start = fs::read_to_string("/proc/sys/net/ipv4/ip_unprivileged_port_start").ok().and_then(|t| t.trim().parse::<u16>().ok()).unwrap_or(1024);
+    if addr.port() < start {
+        return Err(format!(
+            "{listen}: เว็บรันเป็นผู้ใช้ธรรมดา bind พอร์ตต่ำกว่า {start} ไม่ได้ ใช้ nginx/Caddy ข้างหน้า (listen = \"127.0.0.1:8080\") หรือตั้ง sysctl net.ipv4.ip_unprivileged_port_start={} / a site runs as a plain user and cannot bind below port {start}: put nginx or Caddy in front, or set that sysctl",
+            addr.port()
+        ));
+    }
+    Ok(())
+}
+
 /// The whole environment a site starts with. On Unix the engine's own is cleared first, and
 /// everything the site needs is set after that: PHS_WALL set before the clear never reached the
 /// site, so its wall never went up (Fable's review F-01).
@@ -422,6 +438,10 @@ impl Site {
                     if uid == 0 {
                         return Err("ไม่รันเว็บด้วย root: ตั้ง user ของเว็บ / a site never runs as root".into());
                     }
+                    if gid == 0 {
+                        return Err(format!("ผู้ใช้ {user} อยู่กลุ่ม root (gid 0): ใช้ผู้ใช้ที่มีกลุ่มของตัวเอง / {user}'s group is root (gid 0): use a user with a group of its own"));
+                    }
+                    low_port_allowed(listen)?;
                     // chown follows a link: a data folder swapped for a link to /etc/shadow would
                     // hand that file to the site's user (the audit of 2026-12-12); and the folders
                     // above, now all there, again: none of them changed by anyone but root

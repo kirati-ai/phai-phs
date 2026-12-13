@@ -8,6 +8,10 @@ output_log="/var/log/phs/phs.log"
 error_log="/var/log/phs/phs.log"
 supervisor=supervise-daemon
 respawn_delay=2
+# every connection waiting is an open file: past this the sites shorten their queues (F-06)
+rc_ulimit="-n 65536"
+# files made by phs and its sites: for their own user only
+umask=0077
 
 depend() {
     need net
