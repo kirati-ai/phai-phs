@@ -37,7 +37,7 @@ const USAGE: &str = "ภาษาไผ่ · PHS (Phai Hypertext Server)
   phs bench URL [--conns N] [--seconds S] [--keep]   วัดคำขอต่อวินาที (--keep: ถือการเชื่อมต่อไว้แบบเบราว์เซอร์) / requests per second (--keep: connections kept, as a browser does)
   phs export [DIR] [--out OUT]    ทุกหน้าเป็นไฟล์ .html เปิดได้โดยไม่ต้องมีเซิร์ฟเวอร์ / every page as plain .html files
   phs pack [DIR] [--target T] [--program FILE] [--out FILE] [--sign NAME.key]   เว็บทั้งเว็บเป็นไฟล์ .phsa / the site as one .phsa
-  phs deploy [DIR] [--dry-run]   build ลงนาม ส่งขึ้นเซิร์ฟเวอร์ที่ Cargo.toml บอก แล้วรอจนรันหรือถูกปฏิเสธ
+  phs deploy [DIR] [--to NAME] [--dry-run]   build ลงนาม ส่งขึ้นเซิร์ฟเวอร์ที่ Cargo.toml บอก แล้วรอจนรันหรือถูกปฏิเสธ
                                  / build, sign, send to the server Cargo.toml names, wait until it runs or is refused
   phs put SITE [FILE | -] [--wait S]   (บนเซิร์ฟเวอร์) วางรุ่นใหม่แล้วรอ phs serve / (on the server) put a version in and wait
   phs serve stop [--config /etc/phs]     ให้ทุกเว็บตอบที่ค้างให้จบแล้วหยุด / every site finishes its answers, then stops
@@ -47,7 +47,7 @@ const USAGE: &str = "ภาษาไผ่ · PHS (Phai Hypertext Server)
   phs firewall [--config /etc/phs]       บรรทัดสำหรับ /etc/phai/firewall.conf / the lines for phai-fw
   phs key new NAME [DIR]          กุญแจลงนาม .phsa (NAME.key เก็บไว้เอง, NAME.pub ไปไว้ที่ /etc/phs/keys/) / a signing key
   phs verify FILE.phsa [KEYS_DIR] ใครลงนาม / who signed it
-  phs serve [--config /etc/phs] [--state /var/lib/phs] [--log /var/log/phs]   รันทุกเว็บของเครื่อง / run every site
+  phs serve [--config /etc/phs] [--state /var/lib/phs] [--log /var/log/phs] [--until-stdin-closes]   รันทุกเว็บของเครื่อง / run every site
 ";
 
 fn main() -> ExitCode {
@@ -138,7 +138,7 @@ fn main() -> ExitCode {
             status::versions(&e.state)?;
             status::status(&e.log)
         }),
-        "deploy" => deploy::deploy(&dir(&[]), flag("--dry-run")),
+        "deploy" => deploy::deploy(&dir(&["--to"]), value("--to").as_deref(), flag("--dry-run")),
         "put" => deploy::put(rest),
         "status" => serve::Engine::from_args(rest).and_then(|e| {
             status::versions(&e.state)?;
@@ -152,9 +152,39 @@ fn main() -> ExitCode {
             Ok(())
         }),
         "serve" => serve::Engine::from_args(rest).and_then(|e| {
+            use std::sync::atomic::{AtomicBool, Ordering};
             // SIGTERM/SIGINT stop every site gently, as `phs serve stop` does (Fable's review F-21)
             phai_sys::signal::catch_term();
-            serve::serve(&e, &std::sync::atomic::AtomicBool::new(false))
+            let stop = std::sync::Arc::new(AtomicBool::new(false));
+            let until_stdin = flag("--until-stdin-closes");
+            if until_stdin {
+                // started by a program that holds a pipe to it (Apache's piped log): its end, or
+                // an error of the pipe, stops every site gently, so they start and stop with it
+                let s = stop.clone();
+                std::thread::spawn(move || {
+                    let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+                    s.store(true, Ordering::SeqCst);
+                });
+            }
+            let mut said = false;
+            let _lock = loop {
+                match serve::engine_lock(&e)? {
+                    Some(l) => break l,
+                    None if !until_stdin => return Err(format!("phs serve อีกตัวใช้ {} อยู่ / another phs serve runs on {}", e.state.display(), e.state.display())),
+                    None => {
+                        // the second copy Apache starts: waits, and takes over if the first ends
+                        if !said {
+                            eprintln!("phs: phs serve อีกตัวใช้ {} อยู่ รอจนกว่าจะว่าง / another engine has it: waiting", e.state.display());
+                            said = true;
+                        }
+                        if stop.load(Ordering::SeqCst) {
+                            return Ok(());
+                        }
+                        std::thread::sleep(Duration::from_secs(1));
+                    }
+                }
+            };
+            serve::serve(&e, &stop)
         }),
         "--help" | "-h" | "help" => {
             print!("{USAGE}");

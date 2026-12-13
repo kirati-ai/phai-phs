@@ -612,6 +612,9 @@ impl Site {
         }
         let program = phsa::program(dir);
         let mut cmd = Command::new(&program);
+        // Windows: no console window for a site (phs serve itself may have none, under Apache)
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000); // CREATE_NO_WINDOW
         cmd.arg("--listen").arg(listen).arg("--root").arg(dir).arg("--stop-file").arg(dir.join("stop"));
         if !probe {
             cmd.arg("--bind-wait").arg("15");
@@ -997,6 +1000,22 @@ fn phai_get(addr: &str, path: &str) -> std::io::Result<u16> {
 }
 
 /// Serves every site in `config/sites/` until `stop` is set (the program: until it is ended).
+/// One engine for a state folder: the lock on `run/.engine`, held as long as the file is open and
+/// let go by the system when the engine ends, however it ends. None: another engine has it.
+/// Apache on Windows starts a piped log twice (it reads its settings in two processes): the
+/// second engine must not take the sites of the first (it would tell them to stop).
+pub fn engine_lock(eng: &Engine) -> Result<Option<fs::File>, String> {
+    let run = eng.state.join("run");
+    fs::create_dir_all(&run).map_err(|e| format!("{}: {e}", run.display()))?;
+    let f = run.join(".engine");
+    let file = fs::OpenOptions::new().create(true).write(true).truncate(false).open(&f).map_err(|e| format!("{}: {e}", f.display()))?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(fs::TryLockError::WouldBlock) => Ok(None),
+        Err(fs::TryLockError::Error(e)) => Err(format!("{}: {e}", f.display())),
+    }
+}
+
 pub fn serve(eng: &Engine, stop: &std::sync::atomic::AtomicBool) -> Result<(), String> {
     for d in [eng.state.join("run"), eng.state.join("sites"), eng.state.join("data"), eng.log.clone()] {
         fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;

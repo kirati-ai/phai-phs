@@ -646,5 +646,11 @@ Commit 59eaf59 (F-13 ถึง F-19) และ commit นี้ (F-20 ถึง 
   รับไม่ได้ ไม่มีอะไรส่งมา เว็บไม่มี ชื่อแปลก. phs ใหม่ติดตั้งบน VPS แล้ว; website/Cargo.toml มีที่ขึ้นของ phai-phs.monrak.net:
   `cd website && phs deploy` (ครั้งแรก build 185f5def2153, 26 หน้า, 11 วินาที). ที่เครื่อง: exe ใหม่ (no-window) อยู่ใน
   D:\DesktopServer\phs\phai-phs แล้ว รอเจ้านาย restart Apache แล้วลบ phai-phs-website.old2.exe
-  ช่องที่ยังเปิด: รหัสรุ่นเว็บ (BUILD) นับแค่ไฟล์ในโฟลเดอร์เว็บ ไฟล์นอกโฟลเดอร์ที่เว็บอ่านด้วย include_str! (website อ่าน ../CHANGELOG.md)
-  เปลี่ยนแล้วหน้าเปลี่ยนแต่รหัสไม่เปลี่ยน (deploy ครั้งที่สองวันนี้) ทางแก้: phs-compile/phsa::build_id นับไฟล์ที่ include_str! ชี้ออกไปด้วย
+  รหัสรุ่นเว็บนับไฟล์ include_str!/include_bytes! นอกโฟลเดอร์ และ crate ผ่าน path แล้ว (phsa.rs build_id, ปิดช่องที่ deploy ครั้งที่สองเจอ)
+- ที่เครื่อง (DesktopServer) ใช้ phs serve แล้ว ไม่ต้อง restart Apache อีก (2026-12-13, เจ้านาย: "restart Apache นี่แหละปัญหา"):
+  Apache `CustomLog "|D:/DesktopServer/phs/phs.exe serve --config D:/DesktopServer/phs/etc --until-stdin-closes"`; phs.exe นั้น build
+  แบบไม่มีหน้าต่าง (RUSTFLAGS /SUBSYSTEM:WINDOWS, CARGO_TARGET_DIR=target/no-window), etc/phs.toml (state lib/, log log/),
+  etc/sites/phai-phs-website.toml (listen 127.0.0.1:8090), etc/keys/*.pub. รุ่นใหม่: `cd website && phs deploy --to local`.
+  phs serve: ล็อก run/.engine (std File::try_lock) ตัวที่สองถูกปฏิเสธ, --until-stdin-closes รอแล้วจบตามท่อ; เว็บที่เปิดบน Windows
+  ใช้ CREATE_NO_WINDOW. ลองแล้วบนพอร์ตสำรอง: เริ่ม 2 วินาที, put สลับรุ่นได้, ท่อปิดแล้วทุกอย่างหยุด. conf เดิม: D:/DesktopServer/phs/phai-phs.conf.before-serve
+  โฟลเดอร์เก่า D:/DesktopServer/phs/phai-phs (exe ที่ Apache รันอยู่ตอนนี้) เลิกใช้หลัง restart Apache ครั้งสุดท้าย ลบได้เมื่อเจ้านายว่า

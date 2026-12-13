@@ -108,6 +108,16 @@ fn serve_keeps_a_site_running_through_crashes_and_new_versions() {
     until("a new process", 30, || std::fs::read_to_string(run.join("pid")).is_ok_and(|p| p.trim() != pid));
     until("back after a crash", 30, || get(&addr, "/version.txt").as_deref() == Some("1"));
 
+    // a second engine on the same folders never takes the first one's sites: refused at once, or
+    // (a second piped log of Apache, --until-stdin-closes) waits, and ends with its pipe
+    let again = Command::new(PHS).arg("serve").arg("--config").arg(&conf).arg("--state").arg(&state).arg("--log").arg(&log).stdin(Stdio::null()).output().unwrap();
+    assert!(!again.status.success() && String::from_utf8_lossy(&again.stderr).contains("another phs serve"), "{again:?}");
+    let t = Instant::now();
+    let piped = Command::new(PHS).arg("serve").arg("--config").arg(&conf).arg("--state").arg(&state).arg("--log").arg(&log).arg("--until-stdin-closes").stdin(Stdio::null()).output().unwrap();
+    assert!(piped.status.success() && t.elapsed() < Duration::from_secs(10), "{piped:?}");
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(get(&addr, "/version.txt").as_deref(), Some("1"), "the first engine's site was stopped");
+
     // a new version while being asked all the time
     let stop = Arc::new(AtomicBool::new(false));
     let (ok, failed) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));

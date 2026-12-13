@@ -158,16 +158,20 @@ fn same_owner(f: &Path, like: &Path) -> Result<(), String> {
 /// Where and how a site goes up: `[package.metadata.phs.deploy]`.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Settings {
+    /// The server, as ssh takes it; empty when `config` is given.
     pub to: String,
+    /// phs serve's settings folder on this machine (`phs deploy --to local`): no ssh.
+    pub config: Option<PathBuf>,
     pub port: Option<u16>,
     pub identity: Option<PathBuf>,
     pub sign: Option<PathBuf>,
     pub site: String,
-    pub target: String,
+    /// None: this machine's own (for `config`)
+    pub target: Option<String>,
     pub sudo: bool,
 }
 
-const KEYS: [&str; 7] = ["to", "port", "identity", "sign", "site", "target", "sudo"];
+const KEYS: [&str; 8] = ["to", "config", "port", "identity", "sign", "site", "target", "sudo"];
 
 /// `~/` at the start of a path: the user's home.
 fn home_path(p: &str, home: Option<&Path>) -> PathBuf {
@@ -177,28 +181,42 @@ fn home_path(p: &str, home: Option<&Path>) -> PathBuf {
     }
 }
 
-/// The settings from a `Cargo.toml`'s text, `package` its `[package] name`.
-pub fn settings(cargo: &str, package: &str, home: Option<&Path>) -> Result<Settings, String> {
+/// The settings from a `Cargo.toml`'s text, `package` its `[package] name`: the section
+/// `[package.metadata.phs.deploy]`, or `[package.metadata.phs.deploy.NAME]` for `--to NAME`.
+pub fn settings(cargo: &str, package: &str, home: Option<&Path>, name: Option<&str>) -> Result<Settings, String> {
+    if name.is_some_and(|n| !name_ok(n)) {
+        return Err(format!("--to {:?} ใช้ไม่ได้ / bad name", name.unwrap_or_default()));
+    }
+    let head = match name {
+        Some(n) => format!("[package.metadata.phs.deploy.{n}]"),
+        None => "[package.metadata.phs.deploy]".to_string(),
+    };
     let mut lines = Vec::new();
     let mut inside = false;
     for l in cargo.lines() {
         let t = l.trim();
         if t.starts_with('[') {
-            inside = t == "[package.metadata.phs.deploy]";
+            inside = t == head;
             continue;
         }
         lines.push(if inside { l } else { "" });
     }
-    if !cargo.lines().any(|l| l.trim() == "[package.metadata.phs.deploy]") {
-        return Err("Cargo.toml ยังไม่บอกว่าจะเอาขึ้นที่ไหน ใส่ [package.metadata.phs.deploy] to = \"user@server\" / Cargo.toml has no [package.metadata.phs.deploy]".into());
+    if !cargo.lines().any(|l| l.trim() == head) {
+        return Err(format!("Cargo.toml ยังไม่บอกว่าจะเอาขึ้นที่ไหน ใส่ {head} to = \"user@server\" / Cargo.toml has no {head}"));
     }
-    let c = Conf::parse(&lines.join("\n"), "Cargo.toml [package.metadata.phs.deploy]")?;
+    let c = Conf::parse(&lines.join("\n"), &format!("Cargo.toml {head}"))?;
     if let Some(k) = c.unknown(&KEYS).first() {
-        return Err(format!("Cargo.toml [package.metadata.phs.deploy]: ไม่รู้จัก {k} / unknown setting {k}"));
+        return Err(format!("Cargo.toml {head}: ไม่รู้จัก {k} / unknown setting {k}"));
     }
-    let to = c.str("to")?.ok_or("Cargo.toml [package.metadata.phs.deploy]: ต้องมี to = \"user@server\" / to is needed")?;
+    let config = c.str("config")?.map(|p| home_path(&p, home));
+    let to = match (c.str("to")?, &config) {
+        (Some(_), Some(_)) => return Err(format!("Cargo.toml {head}: to หรือ config อย่างใดอย่างหนึ่ง / to or config, not both")),
+        (Some(t), None) => t,
+        (None, Some(_)) => String::new(),
+        (None, None) => return Err(format!("Cargo.toml {head}: ต้องมี to = \"user@server\" (หรือ config = \"โฟลเดอร์ตั้งค่าของ phs serve ในเครื่องนี้\") / to (or config) is needed")),
+    };
     // what ssh would take as an option, or a second word: never
-    if to.is_empty() || to.starts_with('-') || to.chars().any(|ch| ch.is_whitespace() || ch.is_control()) {
+    if config.is_none() && (to.is_empty() || to.starts_with('-') || to.chars().any(|ch| ch.is_whitespace() || ch.is_control())) {
         return Err(format!("to = {to:?} ใช้ไม่ได้ / bad server"));
     }
     let port = match c.int("port")? {
@@ -210,15 +228,17 @@ pub fn settings(cargo: &str, package: &str, home: Option<&Path>) -> Result<Setti
     if !name_ok(&site) {
         return Err(format!("site = {site:?} ใช้ไม่ได้ (a-z 0-9 - _) / bad site name"));
     }
-    let target = c.str("target")?.unwrap_or_else(|| "x86_64-unknown-linux-musl".into());
-    if target.is_empty() || target.starts_with('-') || !target.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.') {
-        return Err(format!("target = {target:?} ใช้ไม่ได้ / bad target"));
+    let target = c.str("target")?.or_else(|| config.is_none().then(|| "x86_64-unknown-linux-musl".into()));
+    if let Some(target) = &target {
+        if target.is_empty() || target.starts_with('-') || !target.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.') {
+            return Err(format!("target = {target:?} ใช้ไม่ได้ / bad target"));
+        }
     }
     let identity = c.str("identity")?.map(|p| home_path(&p, home));
     if identity.as_ref().is_some_and(|p| p.to_string_lossy().starts_with('-')) {
         return Err("identity ใช้ไม่ได้ / bad identity".into());
     }
-    Ok(Settings { to, port, identity, sign: c.str("sign")?.map(|p| home_path(&p, home)), site, target, sudo: c.bool("sudo")?.unwrap_or(true) })
+    Ok(Settings { to, config, port, identity, sign: c.str("sign")?.map(|p| home_path(&p, home)), site, target, sudo: c.bool("sudo")?.unwrap_or(true) })
 }
 
 /// The ssh command that hands the file to `phs put` on the server (its input is the file).
@@ -235,12 +255,12 @@ pub fn ssh_args(s: &Settings) -> Vec<String> {
     a
 }
 
-/// `phs deploy [DIR] [--dry-run]`.
-pub fn deploy(root: &Path, dry: bool) -> Result<(), String> {
+/// `phs deploy [DIR] [--to NAME] [--dry-run]`.
+pub fn deploy(root: &Path, name: Option<&str>, dry: bool) -> Result<(), String> {
     let package = crate::package_name(root)?;
     let cargo = fs::read_to_string(root.join("Cargo.toml")).map_err(|e| format!("Cargo.toml: {e}"))?;
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
-    let s = settings(&cargo, &package, home.as_deref())?;
+    let s = settings(&cargo, &package, home.as_deref(), name)?;
     match &s.sign {
         Some(k) if !k.exists() => return Err(format!("ไม่พบกุญแจลงนาม {} / no signing key there", k.display())),
         Some(_) => {}
@@ -249,7 +269,18 @@ pub fn deploy(root: &Path, dry: bool) -> Result<(), String> {
     let out = root.join("target").join("deploy").join(format!("{}.phsa", s.site));
     fs::create_dir_all(out.parent().unwrap()).map_err(|e| e.to_string())?;
     let t = Instant::now();
-    crate::pack(root, Some(s.target.clone()), None, Some(out.to_string_lossy().into_owned()), s.sign.as_ref().map(|k| k.to_string_lossy().into_owned()))?;
+    crate::pack(root, s.target.clone(), None, Some(out.to_string_lossy().into_owned()), s.sign.as_ref().map(|k| k.to_string_lossy().into_owned()))?;
+    if let Some(config) = &s.config {
+        // this machine's own phs serve: put in here, as phs put on a server would
+        let args: Vec<String> = vec![s.site.clone(), out.to_string_lossy().into_owned(), "--config".into(), config.to_string_lossy().into_owned()];
+        if dry {
+            println!("phs put {}", args.join(" "));
+            return Ok(());
+        }
+        put(&args)?;
+        eprintln!("phs: เสร็จใน {:.0} วินาที / done in {:.0} s", t.elapsed().as_secs_f64(), t.elapsed().as_secs_f64());
+        return Ok(());
+    }
     let args = ssh_args(&s);
     if dry {
         println!("ssh {} < {}", args.join(" "), out.display());
@@ -284,18 +315,26 @@ mod tests {
     #[test]
     fn the_settings_and_what_ssh_is_told() {
         let home = Path::new("/home/me");
-        let s = settings(&format!("{BASE}[package.metadata.phs.deploy]\nto = \"ubuntu@203.0.113.7\"\nport = 2222\nidentity = \"~/.ssh/k\"\nsign = \"~/.phs/shop.key\"\n\n[dependencies]\nto = \"not this\"\n"), "shop", Some(home)).unwrap();
-        assert_eq!(s, Settings { to: "ubuntu@203.0.113.7".into(), port: Some(2222), identity: Some(home.join(".ssh/k")), sign: Some(home.join(".phs/shop.key")), site: "shop".into(), target: "x86_64-unknown-linux-musl".into(), sudo: true });
+        let s = settings(&format!("{BASE}[package.metadata.phs.deploy]\nto = \"ubuntu@203.0.113.7\"\nport = 2222\nidentity = \"~/.ssh/k\"\nsign = \"~/.phs/shop.key\"\n\n[dependencies]\nto = \"not this\"\n"), "shop", Some(home), None).unwrap();
+        assert_eq!(s, Settings { to: "ubuntu@203.0.113.7".into(), config: None, port: Some(2222), identity: Some(home.join(".ssh/k")), sign: Some(home.join(".phs/shop.key")), site: "shop".into(), target: Some("x86_64-unknown-linux-musl".into()), sudo: true });
         let a = ssh_args(&s);
         assert_eq!(&a[a.len() - 2..], ["ubuntu@203.0.113.7", "sudo -n phs put shop -"]);
         assert!(a.windows(2).any(|w| w == ["-o", "BatchMode=yes"]) && a.windows(2).any(|w| w == ["-p", "2222"]));
-        let s = settings(&format!("{BASE}[package.metadata.phs.deploy]\nto = \"root@h\"\nsudo = false\nsite = \"web_2\"\n"), "shop", None).unwrap();
+        let s = settings(&format!("{BASE}[package.metadata.phs.deploy]\nto = \"root@h\"\nsudo = false\nsite = \"web_2\"\n"), "shop", None, None).unwrap();
         assert_eq!(ssh_args(&s).last().unwrap(), "phs put web_2 -");
+        // --to local: this machine's phs serve, its own target, no ssh
+        let cargo = format!("{BASE}[package.metadata.phs.deploy]\nto = \"h\"\n[package.metadata.phs.deploy.local]\nconfig = \"~/phs/etc\"\n");
+        let s = settings(&cargo, "shop", Some(home), Some("local")).unwrap();
+        assert_eq!((s.to.as_str(), s.config, s.target), ("", Some(home.join("phs/etc")), None));
+        assert_eq!(settings(&cargo, "shop", Some(home), None).unwrap().to, "h");
+        assert!(settings(&cargo, "shop", Some(home), Some("other")).is_err());
+        assert!(settings(&cargo, "shop", Some(home), Some("a]x")).is_err());
+        assert!(settings(&format!("{BASE}[package.metadata.phs.deploy]\nto = \"h\"\nconfig = \"c\"\n"), "shop", None, None).is_err(), "both");
     }
 
     #[test]
     fn what_could_be_taken_as_more_is_refused() {
-        assert!(settings(BASE, "shop", None).unwrap_err().contains("[package.metadata.phs.deploy]"));
+        assert!(settings(BASE, "shop", None, None).unwrap_err().contains("[package.metadata.phs.deploy]"));
         for bad in [
             "to = \"-oProxyCommand=x\"",
             "to = \"a b\"",
@@ -310,9 +349,9 @@ mod tests {
             "to = \"h\"\nhost = \"y\"",
             "port = 22",
         ] {
-            assert!(settings(&format!("{BASE}[package.metadata.phs.deploy]\n{bad}\n"), "shop", None).is_err(), "{bad}");
+            assert!(settings(&format!("{BASE}[package.metadata.phs.deploy]\n{bad}\n"), "shop", None, None).is_err(), "{bad}");
         }
         // a package name that would not do as a site's name must be set by hand
-        assert!(settings(&format!("{BASE}[package.metadata.phs.deploy]\nto = \"h\"\n"), "ร้าน", None).is_err());
+        assert!(settings(&format!("{BASE}[package.metadata.phs.deploy]\nto = \"h\"\n"), "ร้าน", None, None).is_err());
     }
 }

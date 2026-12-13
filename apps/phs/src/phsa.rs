@@ -170,15 +170,57 @@ pub fn build_id(root: &Path) -> io::Result<String> {
             files.push(root.join(f));
         }
     }
-    let mut named: Vec<(String, PathBuf)> = files
-        .into_iter()
-        .map(|f| (f.strip_prefix(root).unwrap_or(&f).to_string_lossy().replace('\\', "/"), f))
-        .filter(|(n, _)| {
-            let base = n.rsplit('/').next().unwrap_or(n);
-            !(base == "phs_site.rs" || base.ends_with("_page.rs") || base.ends_with("_part.rs") || base.starts_with('.') || base.ends_with(".phs-tmp"))
-        })
-        .collect();
-    named.sort();
+    let generated = |n: &str| {
+        let base = n.rsplit('/').next().unwrap_or(n);
+        base == "phs_site.rs" || base.ends_with("_page.rs") || base.ends_with("_part.rs") || base.starts_with('.') || base.ends_with(".phs-tmp")
+    };
+    // by name, each once: a file reached two ways is counted once
+    let mut named: std::collections::BTreeMap<String, PathBuf> = std::collections::BTreeMap::new();
+    for f in files {
+        let n = f.strip_prefix(root).unwrap_or(&f).to_string_lossy().replace('\\', "/");
+        if !generated(&n) {
+            named.insert(n, f);
+        }
+    }
+    // what the program is also made of, outside the folder: files its own code takes in whole
+    // (`include_str!("../../CHANGELOG.md")`) and the crates it uses by path, with theirs (a change
+    // there changes the program, so the id; the owner, 2026-12-13, after a CHANGELOG change kept
+    // the id). Named by the path written, so the id is the same on every machine.
+    let own: Vec<(String, PathBuf)> = named.iter().filter(|(n, _)| n.ends_with(".rs")).map(|(n, f)| (n.clone(), f.clone())).collect();
+    for (n, f) in own {
+        let text = fs::read_to_string(&f).unwrap_or_default();
+        for inc in included(&text) {
+            let dir = n.rsplit_once('/').map_or("", |(d, _)| d);
+            let name = tidy(&format!("{dir}/{inc}"));
+            let file = root.join(&name);
+            if file.is_file() {
+                named.entry(name).or_insert(file);
+            }
+        }
+    }
+    let mut crates = vec![String::new()];
+    let mut seen = std::collections::BTreeSet::new();
+    while let Some(c) = crates.pop() {
+        if seen.len() >= 64 {
+            break;
+        }
+        let toml = fs::read_to_string(root.join(&c).join("Cargo.toml")).unwrap_or_default();
+        for dep in path_deps(&toml) {
+            let d = if Path::new(&dep).is_absolute() { dep } else { tidy(&if c.is_empty() { dep } else { format!("{c}/{dep}") }) };
+            if !seen.insert(d.clone()) || !root.join(&d).join("Cargo.toml").is_file() {
+                continue;
+            }
+            let mut fs_ = vec![root.join(&d).join("Cargo.toml")];
+            if root.join(&d).join("src").is_dir() {
+                walk(&root.join(&d).join("src"), &mut fs_)?;
+            }
+            for f in fs_ {
+                let rel = f.strip_prefix(root.join(&d)).unwrap_or(&f).to_string_lossy().replace('\\', "/");
+                named.entry(format!("{d}/{rel}")).or_insert(f);
+            }
+            crates.push(d);
+        }
+    }
     let mut h = phai_crypto::Sha256::new();
     h.update(concat!("phs ", env!("CARGO_PKG_VERSION")).as_bytes());
     h.update(&[0]);
@@ -190,6 +232,67 @@ pub fn build_id(root: &Path) -> io::Result<String> {
         h.update(&data);
     }
     Ok(hex(&h.finish())[..12].to_string())
+}
+
+/// The paths in `include_str!("...")` and `include_bytes!("...")` of a Rust file (plain strings).
+fn included(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for mac in ["include_str!(\"", "include_bytes!(\""] {
+        let mut rest = text;
+        while let Some(i) = rest.find(mac) {
+            rest = &rest[i + mac.len()..];
+            if let Some(end) = rest.find('"') {
+                let p = &rest[..end];
+                if !p.contains('\\') && !p.is_empty() {
+                    out.push(p.to_string());
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The `path = "..."` of a Cargo.toml's dependencies (not those only for tests).
+fn path_deps(toml: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut deps = false;
+    for l in toml.lines() {
+        let t = l.trim();
+        if t.starts_with('[') {
+            deps = t.contains("dependencies") && !t.contains("dev-dependencies");
+            continue;
+        }
+        if !deps {
+            continue;
+        }
+        let mut rest = t;
+        while let Some(i) = rest.find("path") {
+            let after = rest[i + 4..].trim_start();
+            let before_ok = i == 0 || !rest.as_bytes()[i - 1].is_ascii_alphanumeric() && rest.as_bytes()[i - 1] != b'_';
+            if let (true, Some(v)) = (before_ok, after.strip_prefix('=').map(str::trim_start).and_then(|v| v.strip_prefix('"'))) {
+                if let Some(end) = v.find('"') {
+                    out.push(v[..end].replace('\\', "/"));
+                }
+            }
+            rest = &rest[i + 4..];
+        }
+    }
+    out
+}
+
+/// A relative path with `.` and `a/..` taken out, written with `/` (`../` at the start stays).
+fn tidy(p: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for s in p.split(['/', '\\']) {
+        match s {
+            "" | "." => {}
+            ".." if parts.last().is_some_and(|l| *l != "..") => {
+                parts.pop();
+            }
+            s => parts.push(s),
+        }
+    }
+    parts.join("/")
 }
 
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
@@ -423,6 +526,28 @@ mod tests {
         assert_eq!(build_id(&d).unwrap(), a);
         fs::write(d.join("pages/index.phs"), "<p>ไผ่ไทย</p>").unwrap();
         assert_ne!(build_id(&d).unwrap(), a);
+        // what the code takes in from outside the folder, and the crates it uses by path, count too
+        let site = d.join("site");
+        let lib = d.join("lib");
+        fs::create_dir_all(site.join("src")).unwrap();
+        fs::create_dir_all(lib.join("src")).unwrap();
+        fs::write(d.join("NOTES.md"), "หนึ่ง").unwrap();
+        fs::write(site.join("src/site.rs"), "const N: &str = include_str!(\"../../NOTES.md\");").unwrap();
+        fs::write(site.join("Cargo.toml"), "[package]\nname = \"s\"\n[dependencies]\nlib = { path = \"../lib\" }\n[dev-dependencies]\nt = { path = \"../t\" }\n").unwrap();
+        fs::write(lib.join("Cargo.toml"), "[package]\nname = \"lib\"\n").unwrap();
+        fs::write(lib.join("src/lib.rs"), "pub fn f() {}").unwrap();
+        let b = build_id(&site).unwrap();
+        fs::write(d.join("NOTES.md"), "สอง").unwrap();
+        let c = build_id(&site).unwrap();
+        assert_ne!(c, b, "an included file outside the folder");
+        fs::write(lib.join("src/lib.rs"), "pub fn f() { }").unwrap();
+        let e = build_id(&site).unwrap();
+        assert_ne!(e, c, "a crate used by path");
+        fs::create_dir_all(d.join("t/src")).unwrap();
+        fs::write(d.join("t/Cargo.toml"), "[package]\nname = \"t\"\n").unwrap();
+        assert_eq!(build_id(&site).unwrap(), e, "a crate only for tests");
+        assert_eq!((tidy("pages/manual/../../../x.md"), tidy("./a//b/./c"), tidy("../../a/../b")), ("../x.md".into(), "a/b/c".into(), "../../b".into()));
+        assert_eq!(path_deps("[dependencies]\na = { path = \"../a\", version = \"1\" }\nxpath = \"no\"\n[dependencies.b]\npath = \"../b\"\n"), ["../a", "../b"]);
         let _ = fs::remove_dir_all(&d);
     }
 

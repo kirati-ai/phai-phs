@@ -18,6 +18,12 @@ identity = "~/.ssh/phaicity_vps"
 sign = "~/.phs/phai-phs-website.key"
 site = "phai-phs-website"
 
+# `phs deploy --to local`: this machine's own phs serve, which Apache starts (D:/DesktopServer)
+[package.metadata.phs.deploy.local]
+config = "D:/DesktopServer/phs/etc"
+sign = "~/.phs/phai-phs-website.key"
+site = "phai-phs-website"
+
 [dependencies]
 phs = { path = "../crates/phs" }
 
