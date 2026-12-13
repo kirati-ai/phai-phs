@@ -254,6 +254,12 @@ pub fn is_written_by_phs(path: &Path) -> bool {
     std::fs::read_to_string(path).map(|s| s.starts_with(HEADER)).unwrap_or(false)
 }
 
+/// Whether `path` is `x_ui.rs` with a form `x.phf` beside it (Phai Studio's web form).
+pub fn is_form_code(path: &Path) -> bool {
+    let Some(stem) = path.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix("_ui.rs")) else { return false };
+    path.with_file_name(format!("{stem}.phf")).is_file()
+}
+
 /// Finds the pages, parts and layouts of the site in `root`.
 pub fn scan(root: &Path) -> Result<Site> {
     let mut site = Site { root: root.to_path_buf(), ..Site::default() };
@@ -269,6 +275,11 @@ pub fn scan(root: &Path) -> Result<Site> {
             continue;
         }
         if ext == "rs" && is_written_by_phs(f) {
+            continue;
+        }
+        // a web form's code, which Phai Studio writes from x.phf beside it: put in x.rs by
+        // include!, not a page of its own
+        if ext == "rs" && is_form_code(f) {
             continue;
         }
         let r = rel(&root.join("pages"), &f.with_extension(""));
@@ -367,6 +378,39 @@ impl Built {
         let out = self.maps.iter().find(|(f, _)| file.ends_with(f.as_str()))?.1;
         out.source_of(at).map(|(f, p)| (f.to_string(), p))
     }
+}
+
+/// What a page's `.rs` declares, with what it puts in its module by `include!("x_ui.rs");`: a
+/// web form's `x_ui.rs`, which Phai Studio writes from `x.phf` (its `Page`, `load`, `post_form`).
+/// Only a file beside it, named plainly (no folder, no `..`), and one level deep.
+fn page_rs_info(root: &Path, rs: &str) -> Result<RsInfo> {
+    let src = read(root, rs)?;
+    let mut info = rs_info(&src).map_err(|e| e.in_file(rs))?;
+    for name in included(&src) {
+        let file = match rs.rsplit_once('/') {
+            Some((dir, _)) => format!("{dir}/{name}"),
+            None => name.clone(),
+        };
+        let more = read(root, &file).and_then(|s| rs_info(&s).map_err(|e| e.in_file(&file)))?;
+        info.structs.extend(more.structs);
+        info.types.extend(more.types);
+        info.fns.extend(more.fns);
+        info.consts.extend(more.consts);
+    }
+    Ok(info)
+}
+
+/// The files a `.rs` includes at its top: `include!("x_ui.rs");` on a line of its own, a plain
+/// name of a `.rs` beside it.
+fn included(src: &str) -> Vec<String> {
+    let mut out: Vec<String> = src
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("include!(\"")?.strip_suffix("\");").map(str::to_string))
+        .filter(|n| n.ends_with(".rs") && !n.contains(['/', '\\', '"']) && !n.starts_with('.'))
+        .collect();
+    out.sort();
+    out.dedup();
+    out
 }
 
 fn read(root: &Path, file: &str) -> Result<String> {
@@ -472,7 +516,7 @@ pub fn build(site: &Site, name: &str, release: bool) -> std::result::Result<Buil
             })
             .collect();
         let info = match &p.rs {
-            Some(rs) => match read(root, rs).and_then(|s| rs_info(&s).map_err(|e| e.in_file(rs))) {
+            Some(rs) => match page_rs_info(root, rs) {
                 Ok(info) => info,
                 Err(e) => {
                     routes.push_str(&format!("    phs::Route {{ segs: &[{}], file: {}, open: false }},\n", segs.join(", "), gen::literal(shown)));
@@ -669,6 +713,27 @@ fn walk_generated(dir: &Path, out: &mut Vec<PathBuf>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A web form: x.rs includes x_ui.rs (Phai Studio's), whose Page, load and post_form make
+    /// the page; x_ui.rs beside x.phf is not a page of its own; only a plain name beside it.
+    #[test]
+    fn a_web_form_s_code_is_part_of_its_page() {
+        let dir = site(&[
+            ("pages/customer.phf", "format = 1\n"),
+            ("pages/customer.phs", "<?raw form ?>"),
+            ("pages/customer.rs", "use crate::phs_site::prelude::*;\n\ninclude!(\"customer_ui.rs\");\n\n#[derive(Default)]\npub struct Customer {}\n"),
+            ("pages/customer_ui.rs", "pub struct Page { pub form: phs::Html }\npub fn load(req: &phs::Request, db: &crate::phs_site::Db) -> phs::Result<Page> { todo!() }\npub fn post_form(req: &phs::Request, db: &crate::phs_site::Db) -> phs::Result<phs::Reply> { todo!() }\n"),
+            ("pages/other_ui.rs", "pub fn get(req: &Request, db: &Db) -> Result<Reply> { todo!() }\n"),
+        ]);
+        let s = scan(&dir).unwrap();
+        let routes: Vec<String> = s.pages.iter().map(|p| p.route.join("/")).collect();
+        assert_eq!(routes, ["customer", "other_ui"], "x_ui.rs without a form beside it is still a page");
+        let b = build(&s, "t", false).unwrap_or_else(|e| panic!("{e:?}"));
+        let site_rs = &b.files.iter().find(|(f, _)| f == "src/phs_site.rs").unwrap().1;
+        assert!(site_rs.contains("::load(req, db)?;") && site_rs.contains("Some(\"form\") => { let r = "), "{site_rs}");
+        assert_eq!(included("include!(\"a_ui.rs\");\n  include!(\"a_ui.rs\");\n// include!(\"b.rs\");\ninclude!(\"../c.rs\");\ninclude!(\"d.txt\");"), ["a_ui.rs"]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn reading_a_page_rs() {

@@ -1,0 +1,574 @@
+//! เว็บฟอร์มไผ่: a form Phai Studio designs (`.phf` with `platform = "phs"`) as a page of a site of
+//! ภาษาไผ่ (Studio's docs/phs_blueprint.md พ3). Studio writes `x_ui.rs` from the form (the form as a
+//! `phai_surface::Form`, its events, the page's `load` and `post_form`) and `x.phs` (the page:
+//! `<?raw form ?>` in the site's layout); the program writes what the buttons do in `x.rs`, with
+//! the same names and properties as a form on Windows or Phai OS.
+//!
+//! How a page goes (as WebForms did, without its weight):
+//! - GET: the form as designed, the program's `load` fills it (lists, tables from the database),
+//!   then what the visitor typed before is put back over it; written as a plain HTML form
+//!   (`phai_surface::html`, made for Phai Server's admin pages: no script, any browser).
+//! - A button: the form posts to `?form` with phs's CSRF token; the page is made again as on GET,
+//!   what was typed is read into it, the button's method runs (only a button shown and usable can
+//!   be pressed), and the form as it is then (words typed, words the method set, what it hid or
+//!   turned off) is kept in the visitor's session for one showing, and the browser is sent back
+//!   to the page (303): refreshing it never posts twice, and Back works.
+//! - A table bound in the form (a grid's `bind`): read from the site's database a page at a time
+//!   (`PER_PAGE` rows), with ‹ ก่อนหน้า and ถัดไป › under it.
+//!
+//! What if: a password is never kept nor written back; the state kept is at most `MAX_STATE`
+//! bytes (more typed than that: the long words are not kept, the rest is); a crafted POST cannot
+//! press a hidden or turned-off button (phai_surface::html::post), nor turn a table's page past
+//! its last or before its first; fields kept on the page (`Ui::keep`) are at most `MAX_KEPT`, each
+//! name short; no cookies (so no session): the page still works, it only forgets what was typed;
+//! a page with a query (`/edit?id=5`) posts back to it and comes back to it, the query whole;
+//! Thai in the address is percent-encoded in the Location header.
+
+#![forbid(unsafe_code)]
+
+use std::borrow::Borrow;
+use std::fmt::Write as _;
+
+pub use phai_surface::{Control, Form, Kind, Live};
+use phs::{Html, Reply, Request, Result};
+
+/// Rows of a bound table on one page.
+pub const PER_PAGE: usize = 20;
+/// The most the state kept between a button and its page may hold.
+pub const MAX_STATE: usize = 256 * 1024;
+/// The most fields a page keeps for itself ([`Ui::keep`]).
+pub const MAX_KEPT: usize = 64;
+/// The action a form posts to: `post_form` in its `_ui.rs`.
+pub const ACTION: &str = "form";
+
+/// A bound table's page and how many pages it has.
+struct Pager {
+    id: String,
+    page: usize,
+    pages: usize,
+}
+
+/// The form of one request: what the page shows, and what the program's methods read and set.
+pub struct Ui {
+    form: &'static Form<'static>,
+    /// The form as it is now (phai_surface's state of every control).
+    pub live: Live,
+    kept: Vec<(String, String)>,
+    go: Option<String>,
+    back: bool,
+    pagers: Vec<Pager>,
+}
+
+impl Ui {
+    /// The form as designed.
+    pub fn new(form: &'static Form<'static>) -> Ui {
+        Ui { form, live: form.live(), kept: Vec::new(), go: None, back: false, pagers: Vec::new() }
+    }
+
+    /// The form's design.
+    pub fn form(&self) -> &'static Form<'static> {
+        self.form
+    }
+
+    fn control(&self, id: &str) -> Option<&'static Control<'static>> {
+        self.form.controls.iter().find(|c| c.id == id)
+    }
+
+    /// Whether the page is shown again after a button (`IsPostBack`): the words the visitor typed
+    /// are put back over what `load` sets.
+    pub fn is_post_back(&self) -> bool {
+        self.back
+    }
+
+    /// The words of control `id`: what is typed in a text box, else what the program set, else the
+    /// form's own.
+    pub fn text(&self, id: &str) -> String {
+        if let Some(e) = self.live.edits.get(id) {
+            return e.text.clone();
+        }
+        match self.control(id) {
+            Some(c) if matches!(c.kind, Kind::Edit | Kind::Text) => String::new(),
+            Some(c) => self.live.text.get(id).cloned().unwrap_or_else(|| c.text.to_string()),
+            None => self.live.text.get(id).cloned().unwrap_or_default(),
+        }
+    }
+
+    /// Sets the words of control `id` (a text box's typed words, a label's, a button's).
+    pub fn set_text(&mut self, id: &str, words: impl Into<String>) {
+        let words = words.into();
+        match self.control(id).map(|c| c.kind) {
+            Some(Kind::Edit | Kind::Text) => {
+                self.live.edits.insert(id.to_string(), phai_surface::edit::Edit::new(words));
+            }
+            _ => {
+                self.live.text.insert(id.to_string(), words);
+            }
+        }
+    }
+
+    pub fn checked(&self, id: &str) -> bool {
+        self.live.checked.contains(id)
+    }
+
+    pub fn set_checked(&mut self, id: &str, on: bool) {
+        if on {
+            self.live.checked.insert(id.to_string());
+        } else {
+            self.live.checked.remove(id);
+        }
+    }
+
+    /// Shows or hides control `id` (Visible): hidden, it is not on the page and cannot be pressed.
+    pub fn show(&mut self, id: &str, shown: bool) {
+        if shown {
+            self.live.hidden.remove(id);
+        } else {
+            self.live.hidden.insert(id.to_string());
+        }
+    }
+
+    pub fn visible(&self, id: &str) -> bool {
+        !self.live.hidden.contains(id)
+    }
+
+    /// Turns control `id` on or off (Enabled).
+    pub fn enable(&mut self, id: &str, on: bool) {
+        if on {
+            self.live.off.remove(id);
+        } else {
+            self.live.off.insert(id.to_string());
+        }
+    }
+
+    pub fn enabled(&self, id: &str) -> bool {
+        !self.live.off.contains(id)
+    }
+
+    /// A choice box's items.
+    pub fn set_items(&mut self, id: &str, items: Vec<String>) {
+        self.live.set_items(id, items);
+    }
+
+    /// The item chosen in a choice box, or the row chosen in a list.
+    pub fn chosen(&self, id: &str) -> Option<usize> {
+        match self.live.lists.get(id) {
+            Some(l) => l.chosen,
+            None => self.live.chosen_index(id),
+        }
+    }
+
+    /// The words of the item chosen in a choice box (its items, else the form's).
+    pub fn chosen_text(&self, id: &str) -> Option<String> {
+        let i = self.chosen(id)?;
+        if let Some(l) = self.live.lists.get(id) {
+            return l.rows.get(i).map(|r| r.words.clone());
+        }
+        match self.live.combos.get(id).filter(|k| !k.items.is_empty()) {
+            Some(k) => k.items.get(i).cloned(),
+            None => self.control(id).and_then(|c| c.text.lines().map(str::trim).filter(|l| !l.is_empty()).nth(i)).map(String::from),
+        }
+    }
+
+    pub fn choose(&mut self, id: &str, i: Option<usize>) {
+        match self.live.lists.get_mut(id) {
+            Some(l) => l.chosen = i.filter(|i| *i < l.rows.len()),
+            None => {
+                // a choice box with only the form's items: they are its items now (as a POST reads it)
+                if self.live.combos.get(id).is_none_or(|k| k.items.is_empty()) {
+                    if let Some(c) = self.control(id).filter(|c| c.kind == Kind::Combo) {
+                        self.live.set_items(id, c.text.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect());
+                    }
+                }
+                self.live.choose(id, i)
+            }
+        }
+    }
+
+    /// A slider's or a progress bar's value, 0 to 1.
+    pub fn value(&self, id: &str) -> f32 {
+        self.live.value.get(id).copied().unwrap_or(0.0)
+    }
+
+    pub fn set_value(&mut self, id: &str, v: f32) {
+        if v.is_finite() {
+            self.live.value.insert(id.to_string(), v.clamp(0.0, 1.0));
+        }
+    }
+
+    /// Keeps a value on the page for the next button (a hidden field; the visitor can see and
+    /// change it: never a secret nor a right, which are the session's). Names are at most 64
+    /// characters, at most [`MAX_KEPT`] of them.
+    pub fn keep(&mut self, name: &str, value: impl Into<String>) {
+        let value = value.into();
+        if name.is_empty() || name.len() > 64 {
+            return;
+        }
+        let full = self.kept.len() >= MAX_KEPT;
+        match self.kept.iter_mut().find(|(n, _)| n == name) {
+            Some(slot) => slot.1 = value,
+            None if !full => self.kept.push((name.to_string(), value)),
+            None => {}
+        }
+    }
+
+    /// A value kept on the page by [`Ui::keep`], as it came back.
+    pub fn kept(&self, name: &str) -> Option<&str> {
+        self.kept.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
+    }
+
+    /// After the button, the browser goes to `to` (a path of this site) instead of the page again.
+    pub fn go(&mut self, to: &str) {
+        self.go = Some(to.to_string());
+    }
+
+    /// A table: its columns' words and its rows (the first cell the row's heading), shown as an
+    /// HTML table.
+    pub fn table(&mut self, id: &str, columns: Vec<String>, rows: Vec<Vec<String>>) {
+        let rows = rows
+            .into_iter()
+            .enumerate()
+            .map(|(i, mut cells)| {
+                let words = if cells.is_empty() { String::new() } else { cells.remove(0) };
+                let mut r = phai_surface::list::Row::new(i.to_string(), words);
+                r.cells = cells;
+                r
+            })
+            .collect();
+        let mut list = phai_surface::list::List::new(rows);
+        list.columns = columns.into_iter().map(|w| phai_surface::list::Column::new(w, 0)).collect();
+        self.live.lists.insert(id.to_string(), list);
+        // a table is shown, not chosen in (phai_surface::html: a list turned off with cells)
+        self.live.off.insert(id.to_string());
+    }
+
+    /// The words over table `id`'s columns (the grid's headings as designed), in place of what
+    /// filled it; fewer words than columns leave the rest as they were.
+    pub fn set_headings(&mut self, id: &str, words: &[&str]) {
+        if let Some(l) = self.live.lists.get_mut(id) {
+            for (c, w) in l.columns.iter_mut().zip(words) {
+                c.words = w.to_string();
+            }
+        }
+    }
+
+    /// Table `id` bound to `table` in the site's database: `columns` of it, a page at a time
+    /// ([`PER_PAGE`] rows, or `per_page`), in the order of `keys` (else the first column), the page
+    /// kept on the page itself.
+    pub fn bind_table(&mut self, id: &str, db: &impl Borrow<phs_db::Db>, table: &str, columns: &[&str], keys: &[&str], per_page: usize) -> Result<()> {
+        let db: &phs_db::Db = db.borrow();
+        if columns.is_empty() {
+            return Ok(());
+        }
+        let per_page = per_page.clamp(1, 1000);
+        let q = |name: &str| quote(db.kind(), name);
+        let from = q(table);
+        let total = db.value::<i64>(&format!("SELECT COUNT(*) FROM {from}"), &[])?.unwrap_or(0).max(0) as usize;
+        let pages = total.div_ceil(per_page).max(1);
+        let page = self.kept(&page_field(id)).and_then(|p| p.trim().parse::<usize>().ok()).unwrap_or(1).clamp(1, pages);
+        self.keep(&page_field(id), page.to_string());
+        let cols: Vec<String> = columns.iter().map(|c| q(c)).collect();
+        let order: Vec<String> = if keys.is_empty() { vec![cols[0].clone()] } else { keys.iter().map(|k| q(k)).collect() };
+        let skip = (page - 1) * per_page;
+        let sql = page_sql(db.kind(), &cols.join(", "), &from, &order.join(", "), per_page, skip);
+        let rows = db.rows(&sql, &[])?;
+        let rows = rows.into_iter().map(|r| (0..columns.len()).map(|i| r.text(i).unwrap_or("").to_string()).collect()).collect();
+        self.table(id, columns.iter().map(|c| c.to_string()).collect(), rows);
+        self.pagers.retain(|p| p.id != id);
+        self.pagers.push(Pager { id: id.to_string(), page, pages });
+        Ok(())
+    }
+
+    /// The page's form as HTML: its controls, phs's CSRF token, the fields kept, each bound table's
+    /// pages under it.
+    pub fn html(&self, req: &Request) -> Html {
+        let token = req.csrf();
+        let kept: Vec<(String, &str)> = self.kept.iter().map(|(n, v)| (format!("k:{n}"), v.as_str())).collect();
+        let mut fields: Vec<(&str, &str)> = vec![("_csrf", token.as_str())];
+        fields.extend(kept.iter().map(|(n, v)| (n.as_str(), *v)));
+        let mut page = phai_surface::html::page(self.form, &self.live, &action(req), &fields);
+        for p in &self.pagers {
+            let start = format!("<table id=\"{}\"", phai_surface::html::escape(&p.id));
+            if let Some(at) = page.find(&start).and_then(|s| page[s..].find("</table>\n").map(|e| s + e + "</table>\n".len())) {
+                page.insert_str(at, &pager(p));
+            }
+        }
+        Html::trusted(page)
+    }
+}
+
+/// The name of the field that keeps table `id`'s page.
+fn page_field(id: &str) -> String {
+    format!("{id}.page")
+}
+
+/// The ‹ ก่อนหน้า, page, ถัดไป › row under a table.
+fn pager(p: &Pager) -> String {
+    let id = phai_surface::html::escape(&p.id);
+    let off = |yes: bool| if yes { " disabled" } else { "" };
+    format!(
+        "<nav class=\"phai-pager\" aria-label=\"หน้าของตาราง\"><button type=\"submit\" name=\"button\" value=\"{id}:prev\" class=\"phai-button flat\"{}>‹ ก่อนหน้า</button> <span>หน้า {} จาก {}</span> <button type=\"submit\" name=\"button\" value=\"{id}:next\" class=\"phai-button flat\"{}>ถัดไป ›</button></nav>\n",
+        off(p.page <= 1),
+        p.page,
+        p.pages,
+        off(p.page >= p.pages)
+    )
+}
+
+/// A table's or column's name quoted as the database takes it (a quote in it doubled).
+fn quote(kind: &str, name: &str) -> String {
+    match kind {
+        "MySQL" | "MariaDB" => format!("`{}`", name.replace('`', "``")),
+        "SQL Server" => format!("[{}]", name.replace(']', "]]")),
+        _ => format!("\"{}\"", name.replace('"', "\"\"")),
+    }
+}
+
+/// One page of rows, as each database says it.
+fn page_sql(kind: &str, cols: &str, from: &str, order: &str, n: usize, skip: usize) -> String {
+    match kind {
+        "SQL Server" | "Firebird" => format!("SELECT {cols} FROM {from} ORDER BY {order} OFFSET {skip} ROWS FETCH NEXT {n} ROWS ONLY"),
+        _ => format!("SELECT {cols} FROM {from} ORDER BY {order} LIMIT {n} OFFSET {skip}"),
+    }
+}
+
+/// `%XX` for every byte but `A-Z a-z 0-9 - . _ ~` and those in `keep`.
+fn encode(s: &str, keep: &str) -> String {
+    let mut o = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~".contains(&b) || keep.as_bytes().contains(&b) {
+            o.push(b as char);
+        } else {
+            let _ = write!(o, "%{b:02X}");
+        }
+    }
+    o
+}
+
+/// The page's own address with its query, without the form's action: `/edit?id=5`.
+fn here(req: &Request) -> String {
+    let q: Vec<String> = req.queries().iter().filter(|(n, v)| !(n == ACTION && v.is_empty())).map(|(n, v)| if v.is_empty() { encode(n, "") } else { format!("{}={}", encode(n, ""), encode(v, "")) }).collect();
+    let path = encode(req.path(), "/");
+    if q.is_empty() {
+        path
+    } else {
+        format!("{path}?{}", q.join("&"))
+    }
+}
+
+/// Where the form posts: the page itself with `form` added to its query.
+fn action(req: &Request) -> String {
+    let h = here(req);
+    if h.contains('?') {
+        format!("{h}&{ACTION}")
+    } else {
+        format!("{h}?{ACTION}")
+    }
+}
+
+/// The session's key for form `name`'s state between a button and its page.
+fn state_key(form: &Form) -> String {
+    format!("phs-form:{}", form.name)
+}
+
+fn esc(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('\t', "\\t").replace('\n', "\\n").replace('\r', "\\r")
+}
+
+fn unesc(s: &str) -> String {
+    let mut o = String::with_capacity(s.len());
+    let mut it = s.chars();
+    while let Some(c) = it.next() {
+        if c != '\\' {
+            o.push(c);
+            continue;
+        }
+        match it.next() {
+            Some('t') => o.push('\t'),
+            Some('n') => o.push('\n'),
+            Some('r') => o.push('\r'),
+            Some(other) => o.push(other),
+            None => {}
+        }
+    }
+    o
+}
+
+/// What a button leaves for its page: every control's state the visitor or the method changed,
+/// one a line (`tag \t id \t value`), passwords never.
+fn save(ui: &Ui) -> String {
+    let mut lines: Vec<(char, String, String)> = Vec::new();
+    for c in ui.form.controls {
+        match c.kind {
+            Kind::Edit | Kind::Text if !c.class.split_whitespace().any(|w| w == "password") => {
+                if let Some(e) = ui.live.edits.get(c.id) {
+                    lines.push(('e', c.id.into(), e.text.clone()));
+                }
+            }
+            Kind::Check => lines.push(('c', c.id.into(), if ui.checked(c.id) { "1" } else { "0" }.into())),
+            Kind::Combo => {
+                if let Some(i) = ui.live.chosen_index(c.id) {
+                    lines.push(('o', c.id.into(), i.to_string()));
+                }
+            }
+            Kind::List => {
+                if let Some(r) = ui.live.lists.get(c.id).and_then(|l| l.chosen.and_then(|i| l.rows.get(i))) {
+                    lines.push(('l', c.id.into(), r.id.clone()));
+                }
+            }
+            Kind::Slider | Kind::Progress => {
+                if let Some(v) = ui.live.value.get(c.id) {
+                    lines.push(('v', c.id.into(), v.to_string()));
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut texts: Vec<_> = ui.live.text.iter().collect();
+    texts.sort();
+    lines.extend(texts.into_iter().map(|(k, v)| ('t', k.clone(), v.clone())));
+    let mut hidden: Vec<_> = ui.live.hidden.iter().cloned().collect();
+    hidden.sort();
+    lines.extend(hidden.into_iter().map(|h| ('h', h, String::new())));
+    let mut off: Vec<_> = ui.live.off.iter().cloned().collect();
+    off.sort();
+    lines.extend(off.into_iter().map(|h| ('f', h, String::new())));
+    lines.extend(ui.kept.iter().map(|(n, v)| ('k', n.clone(), v.clone())));
+    let write = |lines: &[(char, String, String)]| {
+        let mut o = String::from("phs-form 1\n");
+        for (t, id, v) in lines {
+            let _ = writeln!(o, "{t}\t{}\t{}", esc(id), esc(v));
+        }
+        o
+    };
+    let mut out = write(&lines);
+    if out.len() > MAX_STATE {
+        // too much typed: the longest words are not kept, the rest is
+        lines.retain(|(t, _, v)| !(matches!(t, 'e' | 't' | 'k') && v.len() > 1024));
+        out = write(&lines);
+        if out.len() > MAX_STATE {
+            return String::new();
+        }
+    }
+    out
+}
+
+/// The state a button left, read back: the fields kept now (before `load`, which reads a table's
+/// page from them), the rest to lay over the form after `load`.
+struct Saved(Vec<(char, String, String)>);
+
+fn read_saved(s: &str) -> Option<Saved> {
+    let mut lines = s.lines();
+    if lines.next()? != "phs-form 1" {
+        return None;
+    }
+    let mut out = Vec::new();
+    for l in lines {
+        let mut p = l.splitn(3, '\t');
+        let (Some(t), Some(id), Some(v)) = (p.next(), p.next(), p.next()) else { continue };
+        let Some(t) = t.chars().next() else { continue };
+        out.push((t, unesc(id), unesc(v)));
+    }
+    Some(Saved(out))
+}
+
+impl Saved {
+    fn kept_into(&self, ui: &mut Ui) {
+        for (_, n, v) in self.0.iter().filter(|(t, _, _)| *t == 'k') {
+            ui.keep(n, v.clone());
+        }
+    }
+
+    fn over(&self, ui: &mut Ui) {
+        // what the button left hidden and turned off is the page's now, whole
+        ui.live.hidden.clear();
+        ui.live.off.clear();
+        for (t, id, v) in &self.0 {
+            let known = ui.control(id).is_some();
+            match t {
+                'e' if known => ui.set_text(id, v.clone()),
+                'c' if known => ui.set_checked(id, v == "1"),
+                'o' if known => ui.choose(id, v.parse().ok()),
+                'l' if known => {
+                    if let Some(l) = ui.live.lists.get_mut(id) {
+                        l.chosen = l.rows.iter().position(|r| r.id == *v);
+                    }
+                }
+                'v' if known => ui.set_value(id, v.parse().unwrap_or(0.0)),
+                't' => {
+                    ui.live.text.insert(id.clone(), v.clone());
+                }
+                'h' => {
+                    ui.live.hidden.insert(id.clone());
+                }
+                'f' => {
+                    ui.live.off.insert(id.clone());
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// The page on GET: the form, `load` (the program's), then what a button left for it.
+pub fn show<S>(req: &Request, form: &'static Form<'static>, me: &mut S, load: impl FnOnce(&mut S, &mut Ui) -> Result<()>) -> Result<Html> {
+    let mut ui = Ui::new(form);
+    let key = state_key(form);
+    let saved = req.session(&key).and_then(|s| read_saved(&s));
+    if saved.is_some() {
+        req.remove_session(&key);
+        ui.back = true;
+    }
+    if let Some(s) = &saved {
+        s.kept_into(&mut ui);
+    }
+    load(me, &mut ui)?;
+    if let Some(s) = &saved {
+        s.over(&mut ui);
+    }
+    Ok(ui.html(req))
+}
+
+/// A button pressed (POST to `?form`): the form made again, what was typed read into it, the
+/// button's method (`click`), then back to the page (303), its state kept for it.
+pub fn post<S>(
+    req: &Request,
+    form: &'static Form<'static>,
+    me: &mut S,
+    load: impl FnOnce(&mut S, &mut Ui) -> Result<()>,
+    click: impl FnOnce(&mut S, &mut Ui, &'static Control<'static>) -> Result<()>,
+) -> Result<Reply> {
+    let mut ui = Ui::new(form);
+    ui.back = true;
+    let body = String::from_utf8_lossy(req.body()).into_owned();
+    let fields = phai_surface::html::fields(&body);
+    for (n, v) in &fields {
+        if let Some(name) = n.strip_prefix("k:") {
+            ui.keep(name, v.clone());
+        }
+    }
+    // a table's page turned: before load, which reads it
+    let pressed = fields.iter().find(|(n, _)| n == "button").map(|(_, v)| v.as_str()).unwrap_or("");
+    if let Some((id, way)) = pressed.rsplit_once(':') {
+        if form.controls.iter().any(|c| c.id == id) {
+            let page = ui.kept(&page_field(id)).and_then(|p| p.parse::<usize>().ok()).unwrap_or(1).max(1);
+            let page = if way == "next" { page.saturating_add(1) } else { page.saturating_sub(1).max(1) };
+            // past the last page: bind_table brings it back to the last
+            ui.keep(&page_field(id), page.to_string());
+        }
+    }
+    load(me, &mut ui)?;
+    if let Some(c) = phai_surface::html::post(form, &mut ui.live, &body) {
+        click(me, &mut ui, c)?;
+    }
+    if let Some(to) = ui.go.take() {
+        return Ok(Reply::redirect(&encode(&to, "/?=&#%+:,;@!$'()*")));
+    }
+    let state = save(&ui);
+    if !state.is_empty() {
+        req.set_session(&state_key(form), state);
+    }
+    Ok(Reply::redirect(&here(req)))
+}
+
+#[cfg(test)]
+mod tests;

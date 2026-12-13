@@ -14,3 +14,4 @@ code_security_audit*.md
 SECURITY.md
 # phs-db is a workspace of its own (it needs Phai Studio's phai-data)
 /crates/phs-db/target
+/crates/phs-form/target

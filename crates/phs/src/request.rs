@@ -358,6 +358,12 @@ impl Request {
         self.params.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str()).unwrap_or("")
     }
 
+    /// Every name and value of the query, decoded, in order (`?id=5&tab=2`): a page that sends a
+    /// form back to itself keeps them (phs-form).
+    pub fn queries(&self) -> &[(String, String)] {
+        &self.query
+    }
+
     /// A value of the query (`?q=ไผ่`).
     pub fn query(&self, name: &str) -> Option<&str> {
         self.query.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())

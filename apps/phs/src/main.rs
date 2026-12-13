@@ -90,8 +90,9 @@ fn main() -> ExitCode {
         "new" => {
             let words: Vec<&String> = rest.iter().filter(|a| !a.starts_with("--")).collect();
             match words.first() {
+                Some(d) if flag("--form") => new_form_site(Path::new(d.as_str()), words.get(1).map(|s| s.as_str())),
                 Some(d) => new_site(Path::new(d.as_str()), words.get(1).map(|s| s.as_str()), !flag("--no-db")),
-                None => Err("phs new DIR [NAME] [--no-db]".into()),
+                None => Err("phs new DIR [NAME] [--no-db | --form]".into()),
             }
         }
         "build" => build(&dir(&[]), flag("--release"), flag("--no-window")).map(|_| ()),
@@ -828,6 +829,120 @@ fn phs_db_crate() -> Option<String> {
     Some(s.strip_prefix("//?/").unwrap_or(&s).to_string())
 }
 
+/// phs-form beside phs (เว็บฟอร์มไผ่), when Phai Studio is beside phai-phs (it needs phai-surface).
+fn phs_form_crate() -> Option<String> {
+    phs_db_crate()?;
+    let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/phs-form");
+    if !here.join("Cargo.toml").is_file() {
+        return None;
+    }
+    let p = here.canonicalize().unwrap_or(here);
+    let s = p.to_string_lossy().replace('\\', "/");
+    Some(s.strip_prefix("//?/").unwrap_or(&s).to_string())
+}
+
+/// The first form of a new web-form site (Studio's docs/phs_blueprint.md พ3): a name to type, a
+/// button, and the visitors in a table bound to the site's database.
+const FIRST_FORM: &str = r#"format = 1
+
+[form]
+name = "Index"
+title = "หน้าแรก"
+size = [640, 520]
+platform = "phs"
+
+[[control]]
+kind = "label"
+id = "heading"
+text = "สวัสดี"
+class = "heading"
+bounds = [24, 16, 400, 40]
+
+[[control]]
+kind = "edit"
+id = "name"
+text = "ชื่อของคุณ"
+bounds = [24, 70, 300, 32]
+
+[[control]]
+kind = "button"
+id = "greet"
+text = "ทักทาย"
+class = "primary"
+bounds = [340, 70, 120, 32]
+on_click = "greet_click"
+
+[[control]]
+kind = "label"
+id = "said"
+bounds = [24, 116, 500, 28]
+
+[[control]]
+kind = "grid"
+id = "visitors"
+bounds = [24, 160, 590, 330]
+columns = [["ลำดับ", 80], ["ชื่อ", 300]]
+bind = { table = "visitors", columns = ["id", "name"], keys = ["id"] }
+"#;
+
+/// The first form's own code: what its button does.
+const FIRST_FORM_RS: &str = r#"//! Index: what its buttons do. Phai Studio made this file once; it is yours.
+//! The page is index.phs and the form's code index_ui.rs, both written by Phai Studio from index.phf.
+
+use crate::phs_site::prelude::*;
+use phs_form::{Control, Ui};
+
+include!("index_ui.rs");
+
+#[derive(Default)]
+pub struct Index {}
+
+impl IndexEvents for Index {
+    /// Each time the page is made: the table the grid shows, made the first time.
+    fn load(&mut self, _ui: &mut Ui, db: &Db) -> Result<()> {
+        db.execute("CREATE TABLE IF NOT EXISTS visitors (id INTEGER PRIMARY KEY, name TEXT NOT NULL)", &[])?;
+        Ok(())
+    }
+
+    fn greet_click(&mut self, ui: &mut Ui, db: &Db, _sender: &Control) -> Result<()> {
+        let name = ui.text("name").trim().to_string();
+        if name.is_empty() {
+            ui.set_text("said", "พิมพ์ชื่อก่อนนะ");
+            return Ok(());
+        }
+        db.execute("INSERT INTO visitors (name) VALUES (?)", &[&name])?;
+        ui.set_text("said", format!("สวัสดี {name}"));
+        ui.set_text("name", "");
+        Ok(())
+    }
+}
+"#;
+
+/// A new web-form site (เว็บฟอร์มไผ่): a site with phs-db and phs-form whose first page is a form
+/// Phai Studio designs (`pages/index.phf`). Studio writes the form's `index_ui.rs` and `index.phs`
+/// (File > New Project > เว็บฟอร์มไผ่ does it all; or `phai-studio --gen DIR`).
+fn new_form_site(dir: &Path, name: Option<&str>) -> Result<(), String> {
+    let form = phs_form_crate().ok_or("phs new --form: ไม่พบ phs-form (ต้องมี phai-studio อยู่ข้าง phai-phs) / phs-form not found (it needs phai-studio beside phai-phs)")?;
+    new_site(dir, name, true)?;
+    let cargo = dir.join("Cargo.toml");
+    let text = std::fs::read_to_string(&cargo).map_err(|e| e.to_string())?;
+    let with = text.replacen("\n# a site is a workspace of its own", &format!("# the site's pages made from forms Phai Studio designs (เว็บฟอร์มไผ่)\nphs-form = {{ path = \"{form}\" }}\n\n# a site is a workspace of its own"), 1);
+    std::fs::write(&cargo, with).map_err(|e| e.to_string())?;
+    let pages = dir.join("pages");
+    for f in ["index.phs", "index.rs"] {
+        let _ = std::fs::remove_file(pages.join(f));
+    }
+    std::fs::write(pages.join("index.phf"), FIRST_FORM).map_err(|e| e.to_string())?;
+    std::fs::write(pages.join("index.rs"), FIRST_FORM_RS).map_err(|e| e.to_string())?;
+    let phj = std::fs::read_dir(dir).map_err(|e| e.to_string())?.filter_map(|e| e.ok()).map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "phj"));
+    if let Some(phj) = phj {
+        let t = std::fs::read_to_string(&phj).map_err(|e| e.to_string())?;
+        std::fs::write(&phj, t.replace("open = \"pages/index.phs\"", "open = \"pages/index.phf\"").replace("about = \"เว็บไซต์ไผ่\"", "about = \"เว็บฟอร์มไผ่\"")).map_err(|e| e.to_string())?;
+    }
+    eprintln!("phs: หน้าแรกเป็นฟอร์ม pages/index.phf: เปิดใน Phai Studio (หรือ phai-studio --gen) ให้เขียน index_ui.rs และ index.phs / the first page is a form: Phai Studio writes its code");
+    Ok(())
+}
+
 /// A new site in `dir`: with a database (phs-db: Phai SQL's file `site.phdb` in its data
 /// folder unless `PHS_DB` names another) when `db` and phs-db is there to use.
 fn new_site(dir: &Path, name: Option<&str>, db: bool) -> Result<(), String> {
@@ -923,6 +1038,27 @@ mod new_site_tests {
         assert!(!std::fs::read_to_string(without.join("Cargo.toml")).unwrap().contains("phs-db"));
         assert!(!std::fs::read_to_string(without.join("src/site.rs")).unwrap().contains("Db"));
         assert!(new_site(&with, None, true).is_err(), "a site is never written over");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A web-form site: phs-form named, the first page a form for Studio, the .phj opening it.
+    #[test]
+    fn a_new_web_form_site() {
+        let root = std::env::temp_dir().join(format!("phs-new-form-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("ร้าน");
+        match phs_form_crate() {
+            None => assert!(new_form_site(&dir, None).is_err()),
+            Some(_) => {
+                new_form_site(&dir, Some("ร้านไผ่")).unwrap();
+                let cargo = std::fs::read_to_string(dir.join("Cargo.toml")).unwrap();
+                assert!(cargo.contains("phs-form = { path = ") && cargo.contains("phs-db = { path = "), "{cargo}");
+                assert!(dir.join("pages/index.phf").is_file() && !dir.join("pages/index.phs").exists());
+                assert!(std::fs::read_to_string(dir.join("pages/index.rs")).unwrap().contains("include!(\"index_ui.rs\");"));
+                let phj = std::fs::read_to_string(dir.join("phai-site.phj")).unwrap();
+                assert!(phj.contains("open = \"pages/index.phf\"") && phj.contains("เว็บฟอร์มไผ่"), "{phj}");
+            }
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 }
