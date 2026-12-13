@@ -136,6 +136,19 @@ main, .foot, .top { position: relative; z-index: 2; }
 
 .what { display: grid; grid-template-columns: 1fr 1.1fr; gap: 36px; align-items: center; margin-bottom: 8px; }
 .what .btn { margin-top: 14px; }
+/* install: right under the hero, Windows and Linux side by side */
+.install { background: linear-gradient(180deg, rgb(var(--red-rgb) / .05), transparent 60%); border-top: 3px solid var(--red); }
+.os { align-items: stretch; margin-top: 18px; }
+.os-card { gap: 12px; min-width: 0; }
+.os-head { display: flex; align-items: center; gap: 10px; }
+.os-head b { font-size: 1.15rem; }
+.os-ic { width: 30px; height: 30px; flex: none; fill: none; stroke: var(--red); stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
+.os-steps { margin: 0; padding-left: 1.3em; color: var(--text); }
+.os-steps li { margin: 2px 0; }
+.os-card .code-win { box-shadow: none; }
+.os-card .code-win pre { font-size: .84rem; }
+.code-win .c { color: #8aa596; }
+.os-note { margin: 0; color: var(--muted); font-size: .92rem; }
 .learn { display: grid; grid-template-columns: 1.2fr 1fr; gap: 32px; align-items: center; }
 .card.note { border-left: 4px solid var(--red); }
 
@@ -182,7 +195,7 @@ main, .foot, .top { position: relative; z-index: 2; }
 @media (max-width: 600px) {
     .top-row { padding: 8px 18px; }
     .brand img { height: 38px; }
-    .nav { width: 100%; margin-left: 0; gap: 16px; overflow-x: auto; }
+    .nav { width: 100%; margin-left: 0; gap: 8px 16px; flex-wrap: wrap; }
     .g3, .g2, .steps { grid-template-columns: 1fr; }
     .foot-head { grid-template-columns: 1fr; }
     .foot-head img { width: 150px; }

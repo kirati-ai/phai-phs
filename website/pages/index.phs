@@ -19,6 +19,45 @@
   </div>
 </section>
 
+<section id="install" class="band install">
+  <div class="wrap">
+    <span class="label">ติดตั้ง</span>
+    <h2>ติดตั้งภาษาไผ่</h2>
+    <p class="sub">เครื่องที่เขียนเว็บใช้ Windows หรือ Linux ก็ได้ ส่วนเซิร์ฟเวอร์ที่เปิดเว็บให้คนเข้าเป็น Linux
+    รุ่นทดสอบนี้ยังไม่มีตัวติดตั้งแบบกดทีเดียว ทำตามขั้นข้างล่าง (ละเอียดใน<a href="/manual/install">หน้าติดตั้งของคู่มือ</a>)</p>
+    <div class="grid g2 os">
+      <div class="card os-card">
+        <div class="os-head"><svg class="os-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5 10.5 4.5v7H3zM12 4.3 21 3v8.5h-9zM3 12.5h7.5v7L3 18.5zM12 12.5h9V21l-9-1.3z"/></svg><b>Windows · เครื่องที่เขียน</b></div>
+        <ol class="os-steps">
+          <li>ติดตั้ง Rust จาก <b>rustup.rs</b> (ยอมให้ติดตั้ง Build Tools ของ C++ ตามที่มันเสนอ)</li>
+          <li>build ตัว <code>phs</code> จากต้นฉบับ แล้วใส่โฟลเดอร์ <code>target\release</code> ไว้ใน PATH</li>
+          <li>สร้างเว็บแรกแล้วเปิดดู</li>
+        </ol>
+        <div class="code-win"><div class="code-bar"><i></i><i></i><i></i><span>PowerShell</span></div>
+<pre><code>cargo build --release -p phs-cli
+phs new ร้าน
+cd ร้าน
+phs dev        <span class="c"># เปิด http://127.0.0.1:8080</span></code></pre></div>
+        <p class="os-note">มี XAMPP, DesktopServer หรือ Apache ตัวอื่นอยู่แล้ว: เว็บภาษาไผ่ใช้ร่วมกับเว็บ PHP เดิมได้ และ Apache เปิดปิดให้เอง <a href="/manual/windows">ดูวิธี</a></p>
+      </div>
+      <div class="card os-card">
+        <div class="os-head"><svg class="os-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v12H5zM9 20h6M12 16v4"/></svg><b>Linux · เซิร์ฟเวอร์</b></div>
+        <ol class="os-steps">
+          <li>ติดตั้ง <code>phs</code> ไฟล์เดียว: ใส่ใน /usr/bin สร้างผู้ใช้ phs และบริการให้ (systemd หรือ OpenRC)</li>
+          <li>บนเครื่องที่เขียน ห่อเว็บพร้อมลายเซ็น แล้วคัดลอกขึ้นไป</li>
+          <li>ตั้ง nginx หรือ Apache ส่งต่อมาที่เว็บ เว็บรุ่นใหม่สลับเองโดยคนใช้ไม่หลุด</li>
+        </ol>
+        <div class="code-win"><div class="code-bar"><i></i><i></i><i></i><span>bash</span></div>
+<pre><code>sudo sh install.sh
+phs pack --target x86_64-unknown-linux-musl --sign ร้าน.key
+<span class="c"># บนเซิร์ฟเวอร์</span>
+sudo cp ร้าน.phsa /var/lib/phs/sites/</code></pre></div>
+        <p class="os-note">ใช้ได้ทั้ง Debian, Ubuntu, RHEL, Alpine และ Arch เว็บนี้เองก็รันแบบนี้</p>
+      </div>
+    </div>
+  </div>
+</section>
+
 <section id="what" class="band">
   <div class="wrap">
     <span class="label">คืออะไร</span>
