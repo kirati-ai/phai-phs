@@ -56,7 +56,7 @@
   <tr><td>ฐานข้อมูลไผ่แบบเซิร์ฟเวอร์</td><td>ผ่าน</td><td>1.8 ms</td></tr>
   <tr><td>MySQL 8.0</td><td>ผ่าน รวมทั้งการเชื่อมต่อที่เซิร์ฟเวอร์ตัด (KILL) แล้วต่อใหม่เอง</td><td>1.8 ms</td></tr>
   <tr><td>SQL Server 2025 Express</td><td>ผ่าน</td><td>1.3 ms</td></tr>
-  <tr><td>PostgreSQL 18</td><td>ยังไม่ได้รันกับเว็บ</td><td></td></tr>
+  <tr><td>PostgreSQL 18</td><td>ผ่าน</td><td>1.0 ms</td></tr>
   <tr><td>Firebird</td><td>ยังไม่ได้รันกับเว็บ (ไม่มีในเครื่องที่ทดสอบ)</td><td></td></tr>
 </table>
 <p>รันเองได้: <code>cd manual/examples/shop-any</code> แล้ว <code>cargo test -- --nocapture</code> ฐานในเครื่องของคุณใส่ที่อยู่ใน <code>PHS_TEST_MYSQL</code>, <code>PHS_TEST_PG</code>, <code>PHS_TEST_MSSQL</code>, <code>PHS_TEST_FIREBIRD</code> (ที่ไม่ได้ตั้งจะข้าม)</p>

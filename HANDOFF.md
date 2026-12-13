@@ -525,6 +525,7 @@ Commit 59eaf59 (F-13 ถึง F-19) และ commit นี้ (F-20 ถึง 
   sp_executesql), login ของ phai-sql-server ใน debug build เกิน 10 วินาทีเมื่อเครื่องหนัก (shop-any ใช้ `[profile.dev.package."*"] opt-level = 3`)
 - ผู้ใช้ทดสอบ `phs_test` + ฐาน `phs_test`: MySQL (localhost และ 127.0.0.1) และ SQL Server (SQL login, db_owner, collation Thai_100_CI_AS, TCP
   พอร์ตสุ่มอ่านจาก registry) รหัสผ่านอยู่ใน environment ของผู้ใช้ Windows `PHS_TEST_PASSWORD` เท่านั้น ไม่อยู่ในไฟล์ใด
-- ต่อไป: PostgreSQL ต้องให้เจ้านายรันด้วยรหัสของ postgres:
-  `CREATE ROLE phs_test LOGIN PASSWORD '<PHS_TEST_PASSWORD>'; CREATE DATABASE phs_test OWNER phs_test ENCODING 'UTF8' TEMPLATE template0;`
-  แล้วรัน shop-any ด้วย `PHS_TEST_PG` และแก้ตาราง "ทดสอบแล้ว" ใน `/db` และ `/db-postgresql`; หน้า `/db-ssh` เมื่อ phs-db ต่อผ่าน SSH
+- PostgreSQL: ผู้ใช้ `phs_test` และฐาน `phs_test` (UTF8) สร้างโดยเจ้านายด้วย PowerShell ของเจ้านายเอง โดยเพิ่ม `trust` ให้ postgres จาก 127.0.0.1
+  ใน pg_hba.conf ชั่วคราว แล้วคืนไฟล์เดิม (เทียบกับฉบับสำรองแล้วเหมือนทุกไบต์ และ login เป็น postgres โดยไม่ใส่รหัสถูกปฏิเสธ) shop-any ผ่าน
+  หน้าแรก 1.0 ms
+- ต่อไป: `/db-ssh` เมื่อ phs-db ต่อผ่าน SSH

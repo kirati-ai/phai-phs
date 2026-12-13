@@ -82,8 +82,9 @@ CREATE DATABASE shop OWNER shop ENCODING 'UTF8' TEMPLATE template0;</code></pre>
 </table>
 
 <h2>ทดสอบแล้ว</h2>
-<div class="warn">ร้านตัวอย่างยังไม่ได้รันกับ PostgreSQL ในเครื่องทดสอบ: ต้องสร้างผู้ใช้ทดสอบด้วยรหัสของผู้ดูแลก่อน
-ตัวต่อ (phai-data) ใช้กับ PostgreSQL ทุกวันในสตูดิโอฐานข้อมูลไผ่ และมีเทสต์ของมันเองที่ต่อผ่าน SSH</div>
+<p>PostgreSQL 18.3 บนเครื่องเดียวกับเว็บ ผู้ใช้และฐานสร้างตามคำสั่งข้างบน ร้านตัวอย่าง <code>shop-any</code> ผ่านทุกข้อ: ตารางและสินค้าภาษาไทย,
+เลขใบสั่งด้วย <code>RETURNING id</code>, สั่งพร้อมกันสามชิ้น, ล้มกลางทางแล้วย้อนทั้งหมด, ค่าที่พยายามเป็น SQL และ 4 thread สั่งพร้อมกัน 100 ใบ
+อ่านหน้าแรกบนการเชื่อมต่อที่ถือไว้ 1.0 ms</p>
 <p>รันเอง: <code>PHS_TEST_PG=postgres://ผู้ใช้:รหัส@127.0.0.1:5432/ฐาน cargo test -- --nocapture</code> ใน <code>manual/examples/shop-any</code></p>
 <div class="pager"><a href="db-mysql.html">← MySQL และ MariaDB</a><a href="db-sql-server.html">SQL Server →</a></div>
 <p class="muted">ภาษาไผ่ พัฒนาด้วยภาษา Rust · คู่มือนี้เองก็เป็นเว็บภาษาไผ่</p>

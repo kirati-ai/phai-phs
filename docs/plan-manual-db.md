@@ -99,6 +99,6 @@ Redis และ MongoDB: `from_url` ของ phai-data ยังไม่รั
 
 **ทำแล้ว 2026-12-13:** หน้า `/db` และ 5 หน้าของแต่ละฐาน มีแถบให้คลิกเลือกฐานที่หัวทุกหน้า (part `dbpick`) บนตัวต่อ `phs-db`
 ของ session ของ Studio (`PHS_DB`) ตัวอย่างคือ `manual/examples/shop-any` ชุดเทสต์เดียวรันกับทุกฐาน ผลวันนี้: ไฟล์ .phdb, phai-sql-server
-(ในโปรเซสของเทสต์), MySQL 8.0.27 และ SQL Server 2025 Express ผ่าน; PostgreSQL ยังไม่มีผู้ใช้ทดสอบ; Firebird ไม่มีในเครื่อง
+(ในโปรเซสของเทสต์), MySQL 8.0.27, SQL Server 2025 Express และ PostgreSQL 18.3 ผ่าน; Firebird ไม่มีในเครื่อง
 ผู้ใช้ `phs_test` บน MySQL และ SQL Server ผมสร้างแล้ว รหัสผ่านอยู่ใน environment ของผู้ใช้ Windows `PHS_TEST_PASSWORD` เท่านั้น
-ยังเหลือ: PostgreSQL (เจ้านายรันสองคำสั่งด้วยรหัสของ postgres), `/db-ssh` เมื่อ phs-db ต่อผ่าน SSH ได้
+ยังเหลือ: `/db-ssh` เมื่อ phs-db ต่อผ่าน SSH ได้
