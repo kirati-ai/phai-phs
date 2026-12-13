@@ -212,3 +212,11 @@ main, .foot, .top { position: relative; z-index: 2; }
 /* the language button: the other language, in the header */
 .nav a.lang { border: 1px solid var(--line, #d9e2dc); border-radius: 999px; padding: 4px 12px; font-weight: 600; }
 .nav a.lang:hover { border-color: var(--red, #d71920); }
+
+/* the header's pills, one size (the owner, 2026-12-13: "ปุ่มต่างๆ เสมอกัน"): the version, the
+   manual and the language are each 34 px high, the same border, words and corners */
+.top .badge, .nav a.btn.sm, .nav a.lang { box-sizing: border-box; height: 34px; display: inline-flex; align-items: center; gap: 6px;
+    padding: 0 14px; border: 1px solid transparent; border-radius: 999px; font-size: .92rem; font-weight: 600; line-height: 1; }
+.top .badge { border-color: rgb(var(--red-rgb) / .25); }
+.nav a.btn.sm { border-color: var(--red); }
+.nav a.lang { border-color: var(--line); color: var(--text); }
