@@ -1,0 +1,8 @@
+<?phs layout "main" ?>
+<?phs let title = "สินค้า"; ?>
+<h1>สินค้าทั้งหมด <?= thai_digits(items.len()) ?> รายการ</h1>
+<ul>
+<?phs for p in items { ?>
+  <li><a href="/product/<?= p.id ?>"><?= p.name ?></a> <?= baht(p.price) ?></li>
+<?phs } ?>
+</ul>

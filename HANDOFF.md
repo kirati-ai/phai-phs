@@ -507,3 +507,24 @@ Commit 59eaf59 (F-13 ถึง F-19) และ commit นี้ (F-20 ถึง 
 - `docs/plan-manual-db.md`: ขั้น 2 ทำแล้ว; ข้อ ข4 ตัดสินแล้วตามคำตัดสินที่ 14 (phai-data)
 - ต่อไป: ขั้น 3 (phai-data ถือการเชื่อมต่อต่อ thread, เลิก native-tls ด้วย phai-tls และ phai-crypto, `phs::db`) **session ของ phai-studio
   เสนอรับไปทำเป็น ผ2 ต่อจาก ผ1** (2026-12-13): session นี้ไม่แตะ phai-data ระหว่างนั้น รอผลแล้วคัดลอกมาตามข้อ ข4 ของแผน
+
+## 2026-12-13 (ต่อ): คู่มือการต่อฐานข้อมูลทีละตัว (phai-phs's session)
+
+เจ้านาย: "ส่วน phai-data << ฉันให้แกมาทำ manual ในการต่อ database แต่ละตัว", "แกรัน แล้วเขียน อธิบายใน manual เลย",
+"มีให้คลิกเลือก database ตัวไหนก้ได้ ไม่ใช่ แสดง หน้าเดียวนะ"
+
+- หมวด "ฐานข้อมูล" ของคู่มือ: `/db` (การ์ดเลือกฐาน + วิธีใช้ phs-db ที่ทุกฐานใช้ร่วม), `/database` (ฐานข้อมูลไผ่ในตัวเว็บ + 12 เทสต์ของ shop-db),
+  `/db-phai-sql-server`, `/db-mysql`, `/db-postgresql`, `/db-sql-server`, `/db-firebird` หัวทุกหน้ามีแถบเลือกฐาน (`manual/parts/dbpick.phs`,
+  รายการใน `DBS` ของ `manual/src/site.rs`, หน้าปัจจุบัน `aria-current`) ตรวจที่ 375 px แล้ว ปุ่มไม่ตกบรรทัด หน้าไม่ล้นจอ
+- `manual/examples/shop-any`: ร้านเดียวกับ shop-db บน `phs-db` (ของ session ของ Studio) SQL เหมือนกันทุกฐาน ต่างแค่ `make_tables` (ชนิด id)
+  และเลขใบสั่ง (RETURNING / OUTPUT INSERTED.id / last_insert_id) `src/site_tests.rs` ชุดเดียวกับทุกฐาน ที่อยู่ใน `PHS_TEST_MYSQL`,
+  `PHS_TEST_PG`, `PHS_TEST_MSSQL`, `PHS_TEST_FIREBIRD` (ไม่ตั้ง = ข้าม) ผล: ไฟล์ 0.1-0.4 ms ต่อหน้าแรก, phai-sql-server 1.8-2.3 ms,
+  MySQL 1.8-2.8 ms (KILL แล้วต่อใหม่เอง), SQL Server 1.3-15 ms (เครื่องทำงานหนักตอนรัน) ผ่านทั้งหมด
+- SQL Server ผ่านได้ด้วยการแปลง `?` เป็น `@P1` ที่ session ของ Studio กำลังแก้ใน `crates/phs-db/src/lib.rs` (ยังไม่ commit ตอนนี้)
+  ผมไม่ได้แตะไฟล์นั้น ส่งสิ่งที่เจอไปให้ session นั้นแล้ว: `?` ของ SQL Server, `last_insert_id` ของ SQL Server ว่าง (SCOPE_IDENTITY หลัง
+  sp_executesql), login ของ phai-sql-server ใน debug build เกิน 10 วินาทีเมื่อเครื่องหนัก (shop-any ใช้ `[profile.dev.package."*"] opt-level = 3`)
+- ผู้ใช้ทดสอบ `phs_test` + ฐาน `phs_test`: MySQL (localhost และ 127.0.0.1) และ SQL Server (SQL login, db_owner, collation Thai_100_CI_AS, TCP
+  พอร์ตสุ่มอ่านจาก registry) รหัสผ่านอยู่ใน environment ของผู้ใช้ Windows `PHS_TEST_PASSWORD` เท่านั้น ไม่อยู่ในไฟล์ใด
+- ต่อไป: PostgreSQL ต้องให้เจ้านายรันด้วยรหัสของ postgres:
+  `CREATE ROLE phs_test LOGIN PASSWORD '<PHS_TEST_PASSWORD>'; CREATE DATABASE phs_test OWNER phs_test ENCODING 'UTF8' TEMPLATE template0;`
+  แล้วรัน shop-any ด้วย `PHS_TEST_PG` และแก้ตาราง "ทดสอบแล้ว" ใน `/db` และ `/db-postgresql`; หน้า `/db-ssh` เมื่อ phs-db ต่อผ่าน SSH

@@ -1,0 +1,31 @@
+# A site of ภาษาไผ่ · PHS (docs/phs.md). `phs dev` runs it; `phs build --release` builds it to put on a server.
+[package]
+name = "shop-any"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[package.metadata.phs]
+title = "ร้านของฉัน"
+
+[dependencies]
+# a site's database: one connection kept per thread, through phai-data (Phai Studio beside phai-phs)
+phs-db = { path = "../../../crates/phs-db" }
+phs = { path = "../../../crates/phs" }
+
+# the tests run phai-sql-server in their own process (no password of this computer's)
+[dev-dependencies]
+phai-sql = { path = "../../../../phai-sql" }
+
+# a site is a workspace of its own
+[workspace]
+
+# phs dev builds again on every change: no debug info to link makes it faster (docs/blueprint.md 7)
+[profile.dev]
+debug = 0
+
+# every library built fast even in debug builds: passwords take thousands of rounds by design (phs's
+# sessions, phai-sql-server's logins: the server in the tests gives a login 10 seconds); the site's own
+# code stays quick to build
+[profile.dev.package."*"]
+opt-level = 3

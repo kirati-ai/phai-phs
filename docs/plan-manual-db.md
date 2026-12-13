@@ -78,3 +78,27 @@
   ถ้าไม่ได้รับรหัสผ่านของ root (และจะไม่อ่าน `passwords.txt`) เจ้านายสร้างให้ หรือบอกให้ผมรันคำสั่งที่จะเขียนไว้ก็ได้
 - **ข้อ ข4 ตัดสินแล้ว** (คำตัดสินที่ 14, 2026-12-12, HANDOFF): ฐานข้อมูลของ PHS คือ phai-data ("เรื่อง database เรามี phai database studio
   อยู่แล้ว ใช้ได้เลย connect ได้ทุกอย่าง") จึงทำในบ้านแม่แล้วคัดลอกมาตามข้อ ข4
+
+## คู่มือการต่อฐานข้อมูลทีละตัว (เจ้านาย 2026-12-13: "ส่วน phai-data << ฉันให้แกมาทำ manual ในการต่อ database แต่ละตัว")
+
+แบ่งงาน: session ของ Studio ทำตัวต่อ (phai-data: `Connection::from_url`, `Session` ที่ถือการเชื่อมต่อไว้ต่อ thread, และ `phs::db`)
+session นี้เขียนคู่มือ อ่าน phai-data อย่างเดียว ไม่แก้ หน้าในหมวด "ฐานข้อมูล" ของคู่มือ (ร่างให้เจ้านายแก้):
+
+| หน้า | เนื้อหา | ทดสอบตัวอย่างกับ |
+|---|---|---|
+| `/database` ฐานข้อมูลไผ่ในตัวเว็บ | หน้าที่มีอยู่ + "ทดสอบอะไรไว้แล้ว" (12 เทสต์ของ shop-db) | ไฟล์ .phdb (มีแล้ว) |
+| `/db` เลือกฐานและต่อ | ตารางเลือก, ที่อยู่แบบ URL (`mysql://`, `postgres://`, `sqlserver://`, `firebird://`, `phai-sql:`), `Session` ต่อ thread, รหัสผ่านไม่อยู่ในโค้ด, parameter `?`, transaction, ผลเป็นข้อความหรือ NULL | ไฟล์ .phdb ผ่าน `Session` |
+| `/db-phai-sql-server` ฐานข้อมูลไผ่แบบเซิร์ฟเวอร์ | ตั้ง phai-sql-server, ผู้ใช้ของเว็บ, `mysql://` ที่พอร์ต 3307, เมื่อไรควรใช้แทนไฟล์ | phai-sql-server ในโปรเซสเดียวกับเทสต์ (ไม่ต้องใช้รหัสของเครื่อง) |
+| `/db-mysql` MySQL, MariaDB, Percona, TiDB | สร้างผู้ใช้ที่มีสิทธิ์เท่าที่เว็บต้องใช้, `AUTO_INCREMENT` และ `last_insert_id`, utf8mb4 สำหรับภาษาไทย, `wait_timeout` (Session ต่อใหม่เอง), TLS | MySQL 8 ของเครื่องนี้ (รอผู้ใช้ `phs_test`) |
+| `/db-postgresql` PostgreSQL, CockroachDB, YugabyteDB, TimescaleDB | `$1` แทน `?`, `INSERT ... RETURNING id`, ผู้ใช้และ schema ของเว็บ, SSL | PostgreSQL 18 ของเครื่องนี้ (รอผู้ใช้) |
+| `/db-sql-server` SQL Server | `sqlserver://`, `SCOPE_IDENTITY`, trust_cert กับใบรับรองของเซิร์ฟเวอร์เอง, ผู้ใช้แบบ SQL login | SQL Server Express ของเครื่องนี้ (รอผู้ใช้) |
+| `/db-firebird` Firebird | ที่อยู่ไฟล์หรือ alias ในเซิร์ฟเวอร์ | ไม่มีในเครื่อง: เขียนจากเทสต์ของ phai-data แล้วบอกว่ายังไม่ได้ลองกับเว็บ |
+| `/db-ssh` ผ่าน SSH | ฐานข้อมูลที่เปิดแค่ในเครื่องของมัน, จำกุญแจเซิร์ฟเวอร์, กุญแจ ed25519 | Alpine-Phai หรือ Phai Server ใน QEMU |
+
+Redis และ MongoDB: `from_url` ของ phai-data ยังไม่รับ (`Session` ใช้ SQL) จึงยังไม่มีหน้า จนกว่า Studio จะเพิ่ม
+
+**ทำแล้ว 2026-12-13:** หน้า `/db` และ 5 หน้าของแต่ละฐาน มีแถบให้คลิกเลือกฐานที่หัวทุกหน้า (part `dbpick`) บนตัวต่อ `phs-db`
+ของ session ของ Studio (`PHS_DB`) ตัวอย่างคือ `manual/examples/shop-any` ชุดเทสต์เดียวรันกับทุกฐาน ผลวันนี้: ไฟล์ .phdb, phai-sql-server
+(ในโปรเซสของเทสต์), MySQL 8.0.27 และ SQL Server 2025 Express ผ่าน; PostgreSQL ยังไม่มีผู้ใช้ทดสอบ; Firebird ไม่มีในเครื่อง
+ผู้ใช้ `phs_test` บน MySQL และ SQL Server ผมสร้างแล้ว รหัสผ่านอยู่ใน environment ของผู้ใช้ Windows `PHS_TEST_PASSWORD` เท่านั้น
+ยังเหลือ: PostgreSQL (เจ้านายรันสองคำสั่งด้วยรหัสของ postgres), `/db-ssh` เมื่อ phs-db ต่อผ่าน SSH ได้

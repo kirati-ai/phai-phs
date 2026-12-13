@@ -1,0 +1,33 @@
+<?phs layout "main" ?>
+<?phs let title = "ฐานข้อมูลไผ่แบบเซิร์ฟเวอร์"; ?>
+<?part "dbpick" req.path() ?>
+<h1>ฐานข้อมูลไผ่แบบเซิร์ฟเวอร์</h1>
+<p class="lead">phai-sql-server เปิดไฟล์ฐานข้อมูลไผ่ให้หลายโปรแกรมใช้ร่วมกันผ่านเครือข่าย พูดภาษาเดียวกับ MySQL จึงต่อด้วยที่อยู่ <code>mysql://</code></p>
+
+<h2>เมื่อไรใช้แบบเซิร์ฟเวอร์</h2>
+<table>
+  <tr><th></th><th>ในตัวเว็บ (ไฟล์)</th><th>แบบเซิร์ฟเวอร์</th></tr>
+  <tr><td>ใครใช้ข้อมูล</td><td>เว็บนี้เว็บเดียว</td><td>หลายเว็บ หลายโปรแกรม หรือ Phai DB Studio ขณะเว็บรัน</td></tr>
+  <tr><td>ตั้งอะไรบ้าง</td><td>ไม่ต้องตั้ง</td><td>รัน phai-sql-server และตั้งผู้ใช้</td></tr>
+  <tr><td>อ่านหน้าแรก (ร้านตัวอย่าง)</td><td>0.1 ms</td><td>1.8 ms (ผ่าน socket และ login ครั้งแรกของแต่ละ thread)</td></tr>
+</table>
+
+<h2>ตั้งเซิร์ฟเวอร์</h2>
+<pre><code># ผู้ใช้ของเว็บ (รหัสผ่านจาก PHAI_PASSWORD หรือบรรทัดแรกที่พิมพ์)
+phai-sql-server /var/lib/phai-sql --set-password shop
+
+# เปิดเซิร์ฟเวอร์ ฟังแค่เครื่องนี้
+phai-sql-server /var/lib/phai-sql --listen 127.0.0.1:3307</code></pre>
+<p>แต่ละฐานคือไฟล์ <code>ชื่อ.phdb</code> ในโฟลเดอร์นั้น สร้างฐานของเว็บด้วย <code>CREATE DATABASE shop</code> (ผ่าน Phai DB Studio หรือ <code>mysql</code> ตัวไหนก็ได้)
+phai-sql-server ฟังแค่ <code>127.0.0.1</code> ถ้าไม่สั่งเป็นอื่น และไม่มี TLS ถ้าไม่ได้ให้ใบรับรอง (<code>--tls-cert</code>/<code>--tls-key</code>): ให้อยู่เครื่องเดียวกับเว็บ หรือคุยผ่าน VPN</p>
+
+<h2>ที่อยู่</h2>
+<pre><code>PHS_DB=mysql://shop:รหัสผ่าน@127.0.0.1:3307/shop</code></pre>
+<p>ใช้ SQL แบบเดียวกับ <a href="/database">ฐานข้อมูลไผ่ในตัวเว็บ</a>: id ที่เพิ่มเองเขียน <code>BIGINT AUTO_INCREMENT PRIMARY KEY</code> แบบ MySQL หรือ <code>INTEGER PRIMARY KEY</code> ก็ได้
+เลขของแถวที่เพิ่งเพิ่มคือ <code>db.0.last_insert_id()?</code></p>
+
+<div class="note">phai-sql-server ให้เวลา login แต่ละครั้งรวม 10 วินาที (กันคนที่ส่งทีละไบต์ค้างไว้) การตรวจรหัสผ่านตั้งใจให้ช้า ถ้า build เว็บแบบ debug ให้ไลบรารีถูก optimize ด้วย
+<code>[profile.dev.package."*"] opt-level = 3</code> ใน <code>Cargo.toml</code> ไม่อย่างนั้นเครื่องที่ทำงานหนักอาจ login ไม่ทัน และเว็บได้ error "failed to fill whole buffer"</div>
+
+<h2>ทดสอบแล้ว</h2>
+<p>เทสต์ของร้านตัวอย่าง <code>shop-any</code> เปิด phai-sql-server ในโปรเซสของมันเอง สร้างผู้ใช้และฐาน แล้วรันชุดเดียวกับฐานอื่น ผ่านทุกข้อ</p>

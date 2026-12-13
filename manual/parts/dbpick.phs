@@ -1,0 +1,5 @@
+<div class="dbpick" role="navigation" aria-label="เลือกฐานข้อมูล">
+<?phs for d in DBS { ?>
+<a href="<?= d.href ?>"<?phs if part == d.href { ?> class="here" aria-current="page"<?phs } ?>><?= d.name ?></a>
+<?phs } ?>
+</div>

@@ -21,6 +21,27 @@ pub struct Group {
     pub items: &'static [Item],
 }
 
+const DB_ICON: &str = "M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3zM5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3";
+
+/// ฐานข้อมูลหนึ่งในแถบเลือกบนหน้าฐานข้อมูล (parts/dbpick.phs) และการ์ดในหน้า /db
+pub struct DbChoice {
+    pub href: &'static str,
+    pub name: &'static str,
+    /// บรรทัดเดียว: เหมาะกับอะไร
+    pub fit: &'static str,
+    /// ที่อยู่แบบที่ใส่ใน PHS_DATABASE
+    pub url: &'static str,
+}
+
+pub const DBS: &[DbChoice] = &[
+    DbChoice { href: "/database", name: "ฐานข้อมูลไผ่ในตัวเว็บ", fit: "เว็บเดียวบนเครื่องเดียว ไม่ต้องตั้งเซิร์ฟเวอร์ เร็วที่สุด", url: "phai-sql:data/shop.phdb" },
+    DbChoice { href: "/db-phai-sql-server", name: "ฐานข้อมูลไผ่แบบเซิร์ฟเวอร์", fit: "หลายเว็บหรือหลายโปรแกรมใช้ข้อมูลชุดเดียวกัน", url: "mysql://shop:รหัส@127.0.0.1:3307/shop" },
+    DbChoice { href: "/db-mysql", name: "MySQL · MariaDB", fit: "ฐานที่มีอยู่แล้วบนโฮสต์ทั่วไป, Percona, TiDB", url: "mysql://shop:รหัส@127.0.0.1:3306/shop" },
+    DbChoice { href: "/db-postgresql", name: "PostgreSQL", fit: "ฐานขององค์กร, CockroachDB, YugabyteDB, TimescaleDB", url: "postgres://shop:รหัส@127.0.0.1:5432/shop" },
+    DbChoice { href: "/db-sql-server", name: "SQL Server", fit: "ระบบเดิมบน Windows ของสำนักงาน", url: "sqlserver://shop:รหัส@127.0.0.1:1433/shop?trust_cert=1" },
+    DbChoice { href: "/db-firebird", name: "Firebird", fit: "โปรแกรมบัญชีและระบบเก่าที่ใช้ Firebird", url: "firebird://shop:รหัส@127.0.0.1:3050/shop" },
+];
+
 pub const HOME: Item = Item { href: "/", title: "หน้าแรก", icon: "M3 11.5 12 4l9 7.5M5.5 9.5V20h13V9.5M10 20v-5h4v5", num: "" };
 
 pub const MENU: &[Group] = &[
@@ -33,8 +54,16 @@ pub const MENU: &[Group] = &[
         ],
     },
     Group {
-        name: "ข้อมูล",
-        items: &[Item { href: "/database", title: "ต่อฐานข้อมูล (Phai SQL)", icon: "M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3zM5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3", num: "" }],
+        name: "ฐานข้อมูล",
+        items: &[
+            Item { href: "/db", title: "เลือกฐานข้อมูล", icon: DB_ICON, num: "" },
+            Item { href: "/database", title: "ฐานข้อมูลไผ่ในตัวเว็บ", icon: DB_ICON, num: "" },
+            Item { href: "/db-phai-sql-server", title: "ฐานข้อมูลไผ่แบบเซิร์ฟเวอร์", icon: DB_ICON, num: "" },
+            Item { href: "/db-mysql", title: "MySQL และ MariaDB", icon: DB_ICON, num: "" },
+            Item { href: "/db-postgresql", title: "PostgreSQL", icon: DB_ICON, num: "" },
+            Item { href: "/db-sql-server", title: "SQL Server", icon: DB_ICON, num: "" },
+            Item { href: "/db-firebird", title: "Firebird", icon: DB_ICON, num: "" },
+        ],
     },
     // เรียน Rust: written by apps/phs/tests/from_studio.rs from Phai Studio's lessons; do not edit here
     Group {

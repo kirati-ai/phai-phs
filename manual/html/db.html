@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>เลือกฐานข้อมูล - คู่มือภาษาไผ่</title>
+<link rel="stylesheet" href="help.css">
+<link rel="icon" href="logo.svg">
+<script>try{if(JSON.parse(localStorage.getItem('phai-help-hidden'))&&innerWidth>860)document.documentElement.classList.add('nav-hidden')}catch(e){}</script>
+<script src="help.js" defer></script>
+</head>
+<body>
+<div class="layout">
+<nav id="nav">
+<div class="nav-head"><a class="brand" href="index.html"><img src="logo.svg" alt="" width="26" height="26">คู่มือภาษาไผ่</a><button class="nav-close" type="button" title="ปิดเมนู" aria-label="ปิดเมนู"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6M20 6l-6 6 6 6"/></svg></button><input class="nav-search" type="search" placeholder="ค้นหาในเมนู…" aria-label="ค้นหาในเมนู"></div>
+<div class="nav-body">
+<a href="index.html"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h13V9.5M10 20v-5h4v5"/></svg><span>หน้าแรก</span></a>
+<details class="grp" data-key="เริ่มต้น" open><summary><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span>เริ่มต้น</span></summary><div class="grp-body">
+<a href="start.html"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg><span>ภาษาไผ่คืออะไร</span></a>
+<a href="install.html"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M4 19h16"/></svg><span>ติดตั้ง</span></a>
+<a href="tutorial.html"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></svg><span>ร้านแรก ทีละขั้น</span></a>
+</div></details>
+<details class="grp" data-key="ฐานข้อมูล" open><summary><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span>ฐานข้อมูล</span></summary><div class="grp-body">
+<a href="db.html" class="here" aria-current="page"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3zM5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></svg><span>เลือกฐานข้อมูล</span></a>
+<a href="database.html"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3zM5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></svg><span>ฐานข้อมูลไผ่ในตัวเว็บ</span></a>
+<a href="db-phai-sql-server.html"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3zM5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></svg><span>ฐานข้อมูลไผ่แบบเซิร์ฟเวอร์</span></a>
+<a href="db-mysql.html"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3zM5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></svg><span>MySQL และ MariaDB</span></a>
+<a href="db-postgresql.html"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3zM5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></svg><span>PostgreSQL</span></a>
+<a href="db-sql-server.html"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3zM5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></svg><span>SQL Server</span></a>
+<a href="db-firebird.html"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6c0-1.7 3.1-3 7-3s7 1.3 7 3-3.1 3-7 3-7-1.3-7-3zM5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3"/></svg><span>Firebird</span></a>
+</div></details>
+<details class="grp" data-key="เรียน Rust" open><summary><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span>เรียน Rust</span></summary><div class="grp-body">
+<a href="rust-01.html"><span class="num">1</span><span>เริ่มต้นกับ Rust</span></a>
+<a href="rust-02.html"><span class="num">2</span><span>ตัวแปร ชนิดข้อมูล ฟังก์ชัน</span></a>
+<a href="rust-03.html"><span class="num">3</span><span>เงื่อนไขและการวนซ้ำ</span></a>
+<a href="rust-04.html"><span class="num">4</span><span>Ownership และการยืม</span></a>
+<a href="rust-05.html"><span class="num">5</span><span>struct, enum และ match</span></a>
+<a href="rust-06.html"><span class="num">6</span><span>จัดการข้อผิดพลาด</span></a>
+<a href="rust-07.html"><span class="num">7</span><span>Vec, String, HashMap</span></a>
+<a href="rust-08.html"><span class="num">8</span><span>trait และ generic</span></a>
+<a href="rust-09.html"><span class="num">9</span><span>โมดูล crate และเทสต์</span></a>
+<a href="rust-10.html"><span class="num">10</span><span>อ่าน error ของคอมไพเลอร์</span></a>
+<a href="rust-11.html"><span class="num">11</span><span>เธรด และก้าวต่อไป</span></a>
+</div></details>
+<p class="nav-none" hidden>ไม่พบหน้าที่ตรงกัน</p></div>
+</nav>
+<div class="nav-shade"></div>
+<main>
+<button class="nav-open" type="button" title="เปิดเมนู" aria-label="เปิดเมนู"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+<h1>เลือกฐานข้อมูล</h1>
+<p class="lead">เว็บภาษาไผ่ต่อฐานข้อมูลได้หลายแบบด้วยโค้ดชุดเดียวกัน เปลี่ยนฐานด้วยที่อยู่ใน <code>PHS_DB</code> อย่างเดียว คลิกฐานที่คุณใช้</p>
+
+<div class="cards">
+  <a class="card" href="database.html"><b>ฐานข้อมูลไผ่ในตัวเว็บ</b><span>เว็บเดียวบนเครื่องเดียว ไม่ต้องตั้งเซิร์ฟเวอร์ เร็วที่สุด</span><code>phai-sql:data/shop.phdb</code></a>
+  <a class="card" href="db-phai-sql-server.html"><b>ฐานข้อมูลไผ่แบบเซิร์ฟเวอร์</b><span>หลายเว็บหรือหลายโปรแกรมใช้ข้อมูลชุดเดียวกัน</span><code>mysql://shop:รหัส@127.0.0.1:3307/shop</code></a>
+  <a class="card" href="db-mysql.html"><b>MySQL · MariaDB</b><span>ฐานที่มีอยู่แล้วบนโฮสต์ทั่วไป, Percona, TiDB</span><code>mysql://shop:รหัส@127.0.0.1:3306/shop</code></a>
+  <a class="card" href="db-postgresql.html"><b>PostgreSQL</b><span>ฐานขององค์กร, CockroachDB, YugabyteDB, TimescaleDB</span><code>postgres://shop:รหัส@127.0.0.1:5432/shop</code></a>
+  <a class="card" href="db-sql-server.html"><b>SQL Server</b><span>ระบบเดิมบน Windows ของสำนักงาน</span><code>sqlserver://shop:รหัส@127.0.0.1:1433/shop?trust_cert=1</code></a>
+  <a class="card" href="db-firebird.html"><b>Firebird</b><span>โปรแกรมบัญชีและระบบเก่าที่ใช้ Firebird</span><code>firebird://shop:รหัส@127.0.0.1:3050/shop</code></a>
+</div>
+<p>ยังไม่แน่ใจ: เริ่มที่ <a href="database.html">ฐานข้อมูลไผ่ในตัวเว็บ</a> ไม่ต้องตั้งอะไรเลย วันหลังย้ายไปฐานอื่นก็แค่เปลี่ยน <code>PHS_DB</code> (และย้ายข้อมูล)</p>
+
+<h2>ทุกฐานใช้แบบเดียวกัน</h2>
+<p>ภาษาไผ่ต่อฐานข้อมูลผ่าน <b>phs-db</b> ซึ่งใช้ตัวต่อเดียวกับ สตูดิโอฐานข้อมูลไผ่ · Phai DB Studio ฐานไหนที่สตูดิโอต่อได้ เว็บก็ต่อได้
+และแต่ละ thread ของเว็บถือการเชื่อมต่อของตัวเองไว้ใช้ทุกคำขอ ไม่เปิดปิดใหม่ทุกครั้ง</p>
+
+<h3>1. เพิ่ม phs-db ใน <code>Cargo.toml</code></h3>
+<pre><code>[dependencies]
+phs = { path = &quot;../phai-phs/crates/phs&quot; }
+phs-db = { path = &quot;../phai-phs/crates/phs-db&quot; }   # ต้องมี phai-studio วางข้าง phai-phs</code></pre>
+
+<h3>2. <code>Db</code> และ <code>open_db</code> ใน <code>src/site.rs</code></h3>
+<p>ร้านจาก <a href="tutorial.html">ร้านแรก ทีละขั้น</a> ที่ต่อฐานไหนก็ได้ ทั้งไฟล์นี้คือส่วนที่เกี่ยวกับฐานข้อมูลทั้งหมดของร้าน:</p>
+<pre><code>//! สิ่งที่ทุกหน้าของร้านเห็น: ร้านเดียวกับ shop-db แต่ต่อฐานข้อมูลไหนก็ได้ผ่าน phs-db
+//! (ฐานข้อมูลไผ่ทั้งแบบไฟล์และแบบเซิร์ฟเวอร์, MySQL, MariaDB, PostgreSQL, SQL Server, Firebird)
+//! เปลี่ยนฐานข้อมูลด้วยที่อยู่ใน PHS_DB อย่างเดียว ไม่ต้องแก้โค้ด
+use std::sync::Mutex;
+
+use phs::prelude::*;
+
+pub fn site_name() -&gt; &amp;&#39;static str {
+    &quot;ร้านของฉัน&quot;
+}
+
+/// การเชื่อมต่อที่ phs-db ถือไว้ของ thread หนึ่ง และเมธอดของร้านบนมัน
+pub struct Db(pub phs_db::Db);
+
+/// phs เรียกตอนเริ่มแต่ละ thread: ฐานข้อมูลตาม PHS_DB (ไม่ได้ตั้ง: ไฟล์ site.phdb ในโฟลเดอร์ข้อมูลของเว็บ)
+pub fn open_db() -&gt; Result&lt;Db&gt; {
+    ready(phs_db::open()?)
+}
+
+/// ที่อยู่นี้แทน PHS_DB (เทสต์ใช้)
+pub fn open_at(address: &amp;str) -&gt; Result&lt;Db&gt; {
+    ready(phs_db::open_at(address)?)
+}
+
+/// ตารางและสินค้าตั้งต้น เมื่อยังไม่มี
+fn ready(db: phs_db::Db) -&gt; Result&lt;Db&gt; {
+    let db = Db(db);
+    // phs-audit: ok ให้ thread เดียวสร้างตารางตอนเริ่ม ไม่ได้เก็บข้อมูลของคำขอใด
+    static MAKING: Mutex&lt;()&gt; = Mutex::new(());
+    let _one_at_a_time = MAKING.lock().unwrap_or_else(|e| e.into_inner());
+    if db.0.rows(&quot;SELECT id FROM product WHERE id = 0&quot;, &amp;[]).is_err() {
+        db.make_tables()?;
+    }
+    Ok(db)
+}
+
+pub struct Product {
+    pub id: i64,
+    pub name: String,
+    pub price: f64,
+}
+
+fn product_of(r: &amp;phs_db::Row) -&gt; Result&lt;Product&gt; {
+    Ok(Product { id: r.get(&quot;id&quot;)?, name: r.get(&quot;name&quot;)?, price: r.get(&quot;price&quot;)? })
+}
+
+impl Db {
+    /// ฐานข้อมูลแต่ละตัวเขียน &quot;id ที่เพิ่มเอง&quot; และข้อความยาวไม่เหมือนกัน: ที่เดียวในร้านที่ต่างกัน
+    fn make_tables(&amp;self) -&gt; Result&lt;()&gt; {
+        let (id, text) = match self.0.kind() {
+            &quot;Phai SQL file&quot; =&gt; (&quot;INTEGER PRIMARY KEY&quot;, &quot;TEXT&quot;),
+            &quot;MySQL&quot; =&gt; (&quot;BIGINT AUTO_INCREMENT PRIMARY KEY&quot;, &quot;VARCHAR(200)&quot;),
+            &quot;PostgreSQL&quot; =&gt; (&quot;BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY&quot;, &quot;VARCHAR(200)&quot;),
+            &quot;SQL Server&quot; =&gt; (&quot;BIGINT IDENTITY(1,1) PRIMARY KEY&quot;, &quot;NVARCHAR(200)&quot;),
+            &quot;Firebird&quot; =&gt; (&quot;BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY&quot;, &quot;VARCHAR(200) CHARACTER SET UTF8&quot;),
+            other =&gt; return Err(format!(&quot;{other}: ร้านนี้ใช้ SQL&quot;).into()),
+        };
+        // phs-audit: ok ชนิดของคอลัมน์มาจากตารางข้างบน ไม่ได้มาจากผู้ใช้
+        self.0.execute(&amp;format!(&quot;CREATE TABLE product (id {id}, name {text} NOT NULL, price DECIMAL(10,2) NOT NULL)&quot;), &amp;[])?;
+        // phs-audit: ok ชนิดของคอลัมน์มาจากตารางข้างบน ไม่ได้มาจากผู้ใช้
+        self.0.execute(&amp;format!(&quot;CREATE TABLE orders (id {id}, product BIGINT NOT NULL, qty INTEGER NOT NULL)&quot;), &amp;[])?;
+        for (name, price) in [(&quot;ตะกร้าไผ่&quot;, 250.0), (&quot;พัดไผ่&quot;, 89.5), (&quot;โคมไฟไผ่&quot;, 1290.0)] {
+            self.0.execute(&quot;INSERT INTO product (name, price) VALUES (?, ?)&quot;, &amp;[&amp;name, &amp;price])?;
+        }
+        Ok(())
+    }
+
+    pub fn products(&amp;self) -&gt; Result&lt;Vec&lt;Product&gt;&gt; {
+        self.0.rows(&quot;SELECT id, name, price FROM product ORDER BY id&quot;, &amp;[])?.iter().map(product_of).collect()
+    }
+
+    pub fn product(&amp;self, id: i64) -&gt; Result&lt;Option&lt;Product&gt;&gt; {
+        self.0.row(&quot;SELECT id, name, price FROM product WHERE id = ?&quot;, &amp;[&amp;id])?.as_ref().map(product_of).transpose()
+    }
+
+    /// ใบสั่งใหม่: คืนเลขของมัน PostgreSQL และ Firebird ถามด้วย RETURNING, SQL Server ด้วย OUTPUT
+    /// ฐานอื่นถามหลัง INSERT บนการเชื่อมต่อเดียวกัน
+    pub fn order(&amp;self, product: i64, qty: i64) -&gt; Result&lt;i64&gt; {
+        let returning = match self.0.kind() {
+            &quot;PostgreSQL&quot; | &quot;Firebird&quot; =&gt; Some(&quot;INSERT INTO orders (product, qty) VALUES (?, ?) RETURNING id&quot;),
+            &quot;SQL Server&quot; =&gt; Some(&quot;INSERT INTO orders (product, qty) OUTPUT INSERTED.id VALUES (?, ?)&quot;),
+            _ =&gt; None,
+        };
+        if let Some(sql) = returning {
+            return Ok(self.0.value(sql, &amp;[&amp;product, &amp;qty])?.unwrap_or_default());
+        }
+        self.0.execute(&quot;INSERT INTO orders (product, qty) VALUES (?, ?)&quot;, &amp;[&amp;product, &amp;qty])?;
+        self.0.last_insert_id()
+    }
+
+    /// สั่งหลายชิ้นพร้อมกัน: ลงทั้งหมดหรือไม่ลงเลย
+    pub fn order_all(&amp;self, items: &amp;[(i64, i64)]) -&gt; Result&lt;Vec&lt;i64&gt;&gt; {
+        self.0.transaction(|| {
+            let mut ids = Vec::new();
+            for &amp;(product, qty) in items {
+                self.product(product)?.ok_or_else(|| format!(&quot;ไม่มีสินค้าที่ {product}&quot;))?;
+                ids.push(self.order(product, qty)?);
+            }
+            Ok(ids)
+        })
+    }
+}
+</code></pre>
+<ul>
+  <li><b><code>phs_db::open()</code></b> อ่านที่อยู่จาก <code>PHS_DB</code> ถ้าไม่ได้ตั้ง ใช้ไฟล์ <code>site.phdb</code> ในโฟลเดอร์ข้อมูลของเว็บ</li>
+  <li><b><code>make_tables</code></b> คือที่เดียวที่ต่างกันตามฐาน: แต่ละฐานเขียน "id ที่เพิ่มเอง" ไม่เหมือนกัน</li>
+  <li><b><code>order</code></b> ถามเลขของแถวที่เพิ่งเพิ่ม: PostgreSQL และ Firebird ใช้ <code>RETURNING id</code>, SQL Server ใช้ <code>OUTPUT INSERTED.id</code>, ฐานอื่นใช้ <code>last_insert_id()</code></li>
+  <li>SQL ที่เหลือเหมือนกันทุกฐาน: เขียน <code>?</code> เป็นที่ของค่าเสมอ phs-db แปลงให้เป็น <code>$1</code> ของ PostgreSQL หรือ <code>@P1</code> ของ SQL Server เอง</li>
+</ul>
+
+<h3>3. คำสั่งที่ใช้บ่อย</h3>
+<pre><code>// แถวทั้งหมด: ค่าทุกตัวไปเป็น parameter (?) ไม่ต่อเข้าไปในข้อความของ SQL
+let rows = db.0.rows(&quot;SELECT id, name, price FROM product WHERE price &lt; ?&quot;, &amp;[&amp;max])?;
+for r in &amp;rows {
+    let id: i64 = r.get(&quot;id&quot;)?;            // ชนิดที่ต้องการ: i64, f64, String, bool ...
+    let note: Option&lt;String&gt; = r.get(3)?;  // NULL ได้ ต้องเป็น Option
+}
+
+// แถวเดียว / ค่าเดียว
+let p = db.0.row(&quot;SELECT * FROM product WHERE id = ?&quot;, &amp;[&amp;id])?;          // Option&lt;Row&gt;
+let n: Option&lt;i64&gt; = db.0.value(&quot;SELECT count(*) FROM orders&quot;, &amp;[])?;
+
+// เขียน: คืนจำนวนแถวที่เปลี่ยน
+db.0.execute(&quot;UPDATE product SET price = ? WHERE id = ?&quot;, &amp;[&amp;price, &amp;id])?;
+
+// หลายคำสั่งที่ต้องสำเร็จพร้อมกัน: Err ข้างใน = ย้อนทั้งหมด
+db.0.transaction(|| {
+    db.0.execute(&quot;UPDATE product SET stock = stock - ? WHERE id = ?&quot;, &amp;[&amp;qty, &amp;id])?;
+    db.0.execute(&quot;INSERT INTO orders (product, qty) VALUES (?, ?)&quot;, &amp;[&amp;id, &amp;qty])?;
+    Ok(())
+})?;</code></pre>
+
+<h3>4. ที่อยู่และรหัสผ่านไม่อยู่ในโค้ด</h3>
+<p>ที่อยู่ของฐานเขียนแบบ URL: <code>mysql://ผู้ใช้:รหัส@เครื่อง:พอร์ต/ฐาน</code> รหัสที่มีอักษรพิเศษเขียนแบบ % (<code>p%40ss</code> คือ <code>p@ss</code>)
+ต่อท้ายด้วย <code>?ssl=1</code> เพื่อใช้ TLS และ <code>&amp;trust_cert=1</code> เมื่อเซิร์ฟเวอร์ใช้ใบรับรองที่ทำเอง</p>
+<ul>
+  <li>ตอนเขียน: ตั้ง <code>PHS_DB</code> ในหน้าต่างที่รัน <code>phs dev</code></li>
+  <li>บนเซิร์ฟเวอร์: ตั้ง <code>PHS_DB</code> ใน environment ของบริการเว็บ ให้อ่านได้เฉพาะผู้ใช้ของเว็บ (ให้ <code>phs serve</code> อ่านจาก <code>db</code> ใน <code>/etc/phs/sites/ชื่อ.toml</code> เอง: กำลังทำ)</li>
+  <li>ผู้ใช้ของฐานข้อมูลที่เว็บใช้ ให้สิทธิ์แค่ฐานของเว็บนั้น หน้าของแต่ละฐานมีคำสั่งสร้างผู้ใช้แบบนี้</li>
+</ul>
+
+<h3>5. เมื่อการเชื่อมต่อหลุด</h3>
+<p>เซิร์ฟเวอร์ฐานข้อมูลปิดการเชื่อมต่อที่ไม่ได้ใช้นาน (MySQL ปิดหลัง 8 ชั่วโมง) หรือรีสตาร์ต phs-db จัดการให้:</p>
+<ul>
+  <li>การเชื่อมต่อที่ว่างเกิน 30 วินาที ถูกลองด้วย <code>SELECT 1</code> ก่อนใช้ ถ้าหลุดแล้วต่อใหม่เอง</li>
+  <li>คำสั่งที่เจอการหลุดพอดีได้ error กลับไป (ไม่ส่งซ้ำเอง เพราะการเขียนอาจลงไปแล้ว) คำสั่งถัดไปต่อใหม่เอง</li>
+  <li>หลุดกลาง <code>transaction</code>: ทั้งก้อนถูกย้อน และได้ error</li>
+</ul>
+
+<h2>ทดสอบกับฐานข้อมูลจริงแล้ว</h2>
+<p>ร้านตัวอย่าง <code>manual/examples/shop-any</code> มีเทสต์ชุดเดียวกันที่รันกับทุกฐาน: สร้างตารางและสินค้าภาษาไทย, เลขใบสั่ง, สั่งสามชิ้นพร้อมกัน, สั่งที่ล้มกลางทางแล้วย้อนทั้งหมด,
+ค่าที่พยายามเป็น SQL, 4 thread สั่งพร้อมกัน 100 ใบ และเวลาอ่านหน้าแรก 200 ครั้งบนการเชื่อมต่อที่ถือไว้ (รันบนเครื่องเดียวกับฐาน 13 ธ.ค. 2026)</p>
+<table>
+  <tr><th>ฐานข้อมูล</th><th>ผล</th><th>อ่านหน้าแรก</th></tr>
+  <tr><td>ฐานข้อมูลไผ่ในตัวเว็บ</td><td>ผ่าน</td><td>0.1 ms</td></tr>
+  <tr><td>ฐานข้อมูลไผ่แบบเซิร์ฟเวอร์</td><td>ผ่าน</td><td>1.8 ms</td></tr>
+  <tr><td>MySQL 8.0</td><td>ผ่าน รวมทั้งการเชื่อมต่อที่เซิร์ฟเวอร์ตัด (KILL) แล้วต่อใหม่เอง</td><td>1.8 ms</td></tr>
+  <tr><td>SQL Server 2025 Express</td><td>ผ่าน</td><td>1.3 ms</td></tr>
+  <tr><td>PostgreSQL 18</td><td>ยังไม่ได้รันกับเว็บ</td><td></td></tr>
+  <tr><td>Firebird</td><td>ยังไม่ได้รันกับเว็บ (ไม่มีในเครื่องที่ทดสอบ)</td><td></td></tr>
+</table>
+<p>รันเองได้: <code>cd manual/examples/shop-any</code> แล้ว <code>cargo test -- --nocapture</code> ฐานในเครื่องของคุณใส่ที่อยู่ใน <code>PHS_TEST_MYSQL</code>, <code>PHS_TEST_PG</code>, <code>PHS_TEST_MSSQL</code>, <code>PHS_TEST_FIREBIRD</code> (ที่ไม่ได้ตั้งจะข้าม)</p>
+<div class="pager"><a href="tutorial.html">← ร้านแรก ทีละขั้น</a><a href="database.html">ฐานข้อมูลไผ่ในตัวเว็บ →</a></div>
+<p class="muted">ภาษาไผ่ พัฒนาด้วยภาษา Rust · คู่มือนี้เองก็เป็นเว็บภาษาไผ่</p>
+</main>
+</div>
+</body>
+</html>

@@ -1,0 +1,13 @@
+<?phs layout "main" ?>
+<?phs let title = &p.name; ?>
+<h1><?= p.name ?></h1>
+<p>ราคา <?= baht(p.price) ?></p>
+<?phs if let Some(n) = &ordered { ?>
+  <p>สั่งแล้ว <?= n ?> ขอบคุณครับ</p>
+<?phs } ?>
+<form method="post" action="?order">
+  <label>จำนวน <input name="qty" type="number" min="1" value="1"></label>
+  <?phs if let Some(e) = req.form_error("qty") { ?><b><?= e ?></b><?phs } ?>
+  <button>สั่งซื้อ</button>
+</form>
+<p><a href="/">กลับหน้าสินค้า</a></p>
