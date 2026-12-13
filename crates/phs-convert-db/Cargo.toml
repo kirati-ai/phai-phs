@@ -1,0 +1,25 @@
+[package]
+name = "phs-convert-db"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+authors = ["Phai Family by Monrak Net (Kirati Kittikhun)"]
+description = "phs convert-db: a MySQL / MariaDB database (a running server, or a dump) made a phai-sql file, through phai-sql's own import (Phai Studio's docs/phs_blueprint.md พ4 ก2)"
+
+[[bin]]
+name = "phs-convert-db"
+path = "src/main.rs"
+
+[dependencies]
+# reading the server: the same connector as phs-db's and Phai Database Studio's; its SSH off, as
+# phs-db has it (a database server behind SSH: a tunnel made first)
+phai-data = { path = "../../../phai-studio/crates/phai-data", default-features = false }
+# writing the file: phai-sql's import, the same translation phai-sql-server makes of MySQL
+phai-sql = { path = "../../../phai-sql" }
+# a dump in TIS-620 read as Thai (phs-convert's text_of)
+phs-convert = { path = "../phs-convert" }
+
+# A workspace of its own, as phs-db: Phai Studio and phai-sql beside phai-phs; the rest of
+# phai-phs builds without them (the root Cargo.toml's exclude)
+[workspace]

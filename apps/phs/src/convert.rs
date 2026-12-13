@@ -55,10 +55,11 @@ pub fn convert(src: &Path, platform: Option<&str>, with_vendor: bool) -> Result<
     }
     let hard: usize = r.files.iter().map(|f| f.hard.len()).sum();
     if hard > 0 {
-        println!("\nแปลงเองไม่ได้ ต้องให้คนดู / for a person to convert ({hard}):");
+        println!("\nจุดนี้ต้องดู / to look at ({hard}):");
         for f in r.files.iter().filter(|f| !f.hard.is_empty()) {
             for h in &f.hard {
                 println!("  {}:{}: {}", shown(&f.path), h.line, h.what);
+                println!("      {}", h.code);
             }
         }
     }
@@ -67,5 +68,24 @@ pub fn convert(src: &Path, platform: Option<&str>, with_vendor: bool) -> Result<
         Ok(())
     } else {
         Err(format!("{} ไฟล์อ่านไม่ได้ / files not read", bad.len()))
+    }
+}
+
+/// `phs convert-db`: runs `phs-convert-db` (crates/phs-convert-db), found beside this program or
+/// on PATH. It is a program of its own: it reads MySQL through Phai Studio's phai-data and writes
+/// through phai-sql, which phai-phs's own workspace builds without (as phs-db).
+pub fn convert_db(args: &[String]) -> Result<(), String> {
+    let name = format!("phs-convert-db{}", std::env::consts::EXE_SUFFIX);
+    let beside = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join(&name))).filter(|p| p.is_file());
+    let program = beside.unwrap_or_else(|| std::path::PathBuf::from(&name));
+    let status = std::process::Command::new(&program).args(args).status().map_err(|e| {
+        format!(
+            "{name}: {e}\nphs convert-db ต้องมี phs-convert-db อยู่ข้าง phs หรือใน PATH / needs phs-convert-db beside phs or on PATH:\n  cargo build --release --manifest-path crates/phs-convert-db/Cargo.toml"
+        )
+    })?;
+    match status.code() {
+        Some(0) => Ok(()),
+        Some(1) => Err("phs convert-db: ไม่ครบ ดูด้านบน / not whole: see above".into()),
+        _ => Err(format!("phs convert-db: {status}")),
     }
 }

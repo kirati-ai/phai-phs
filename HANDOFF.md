@@ -701,3 +701,23 @@ Commit 59eaf59 (F-13 ถึง F-19) และ commit นี้ (F-20 ถึง 
   ที่อยู่ไม่มี `?v=` ยังไม่ได้ 304 ผ่าน nginx: `proxy_cache cache_one` ใน `/www/server/nginx/conf/proxy.conf` (ของทุกเว็บในเครื่อง) ทำให้ nginx
   ไม่ส่ง If-None-Match ต่อ; ไฟล์ของเว็บเราใช้ `?v=` ทุกตัวแล้ว จึงไม่กระทบ ถ้าจะให้ได้ใส่ `proxy_cache off;` ใน proxy ของเว็บนี้ (รอคำเจ้านาย)
 
+
+## 2026-12-13 (ต่อ): พ4 ก2 `phs convert-db` และ "จุดนี้ต้องดู" พร้อม code (Phai Studio's session)
+
+- **จุดที่แปลงเองไม่ได้** (เจ้านาย: "เราก็แจ้งเขาไปว่า จุดนี้ต้องดูนะ เอา code มาแสดง เท่านั้นก็พอ"): `phs convert` แสดงแต่ละจุด
+  เป็น "จุดนี้ต้องดู / to look at" ไฟล์ บรรทัด ว่าเป็นอะไร และ code PHP ของบรรทัดนั้น (`Hard::code`, ตัดที่ 200 ตัวอักษร).
+- **`crates/phs-convert-db`** (workspace ของตัวเอง เหมือน phs-db: ใช้ phai-data ของ Studio อ่าน MySQL และ phai-sql เขียนไฟล์;
+  build ด้วย `cargo build --release --manifest-path crates/phs-convert-db/Cargo.toml`, target ใช้ร่วมกับ phs-db ได้ด้วย
+  `CARGO_TARGET_DIR=../phs-db/target`). `phs convert-db SOURCE FILE.phdb [--time-zone +07:00] [--replace]` เรียกโปรแกรม
+  `phs-convert-db` ที่อยู่ข้าง phs หรือใน PATH. SOURCE: `mysql://user@host/db` (รหัสผ่านใน `PHS_DB_PASSWORD`; ใส่ในที่อยู่ ปฏิเสธ)
+  หรือ dump `.sql`. `PHS_DB_KEY` ตั้งไว้ ไฟล์เข้ารหัส. แปลภาษา SQL ด้วย `phai_sql::server::import_mysql` อย่างเดียว.
+  จากเซิร์ฟเวอร์: snapshot เดียว, ทีละแถว เป็นส่วนละ 8 MB, BLOB เป็น hex, BIT เป็นตัวเลข, TIMESTAMP ในเขตเวลาของไฟล์, คอลัมน์
+  generated (`VIRTUAL`/`STORED`/`PERSISTENT`; ไม่ใช่ `DEFAULT_GENERATED` ของ MySQL 8) ให้ phai-sql คำนวณ, view ตามลำดับที่ทำได้,
+  trigger, procedure / function / event แสดงพร้อม code. เขียนเป็น `.part` แล้วค่อยตั้งชื่อ; นับแถวเทียบ ไม่ตรงจบด้วย 1.
+- Tests (3): `values_written_as_mysql_takes_them`, `a_dump_made_a_file` (ไทย, quote, TIMESTAMP จาก UTC เป็น +07:00, procedure ถูก
+  ปฏิเสธไม่เหลือไฟล์, `--replace`, เข้ารหัส), `a_server_made_a_file` (ต้องมี `PHS_TEST_PASSWORD`: DECIMAL, TIMESTAMP, BIT, BLOB,
+  ENUM, generated, FK, 1,234 แถว, view ซ้อน view; ลบตาราง pcdb_* ของมันเองหลังจบ).
+- **ลองกับบัญชีไผ่:** schema + seed 5 ไฟล์ลง phs_test ของ MySQL 8.0.27 แล้วแปลง: จากเซิร์ฟเวอร์ 3.9 วินาที, จาก mysqldump 3.6 วินาที;
+  125 ตาราง 8,957 แถว 68,840 ค่า เทียบกับ MySQL ทีละค่า (sqlite3 ของ Python อ่านไฟล์): ต่าง 0. ลบตารางออกจาก phs_test แล้ว (ว่างเหมือนก่อน).
+- ที่แก้ที่อื่น: Studio phai-data `Session::text` (MySQL ไม่ยอม prepare `START TRANSACTION WITH CONSISTENT SNAPSHOT`, 1295);
+  phai-sql รับ `b'0101'`. ต่อไป: ก3 หน้าจอ `views/*.php` เป็น `.phs`.

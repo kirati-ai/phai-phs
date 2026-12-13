@@ -82,6 +82,8 @@ pub fn php_files(root: &Path, with_vendor: bool) -> Vec<PathBuf> {
 pub struct Hard {
     pub line: u32,
     pub what: String,
+    /// The PHP on that line, as written (trimmed, at most 200 characters), to show the person.
+    pub code: String,
 }
 
 /// One file read.
@@ -141,6 +143,15 @@ pub fn read_file(path: &Path) -> FileReport {
             let mut v = Look { hard: Vec::new(), classes: 0, functions: 0 };
             v.stmts(&stmts);
             r.hard = v.hard;
+            // the code itself beside each, for the person who looks
+            let lines: Vec<&str> = text.lines().collect();
+            for h in &mut r.hard {
+                let at = lines.get((h.line as usize).saturating_sub(1)).map(|l| l.trim()).unwrap_or("");
+                h.code = match at.char_indices().nth(200) {
+                    Some((cut, _)) => format!("{}…", &at[..cut]),
+                    None => at.to_string(),
+                };
+            }
             r.classes = v.classes;
             r.functions = v.functions;
         }
@@ -180,7 +191,7 @@ const HARD_CALLS: &[(&str, &str)] = &[
 
 impl Look {
     fn say(&mut self, line: u32, what: impl Into<String>) {
-        self.hard.push(Hard { line, what: what.into() });
+        self.hard.push(Hard { line, what: what.into(), code: String::new() });
     }
 
     fn stmts(&mut self, list: &[Stmt]) {

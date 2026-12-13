@@ -181,6 +181,7 @@ fn what_is_hard_is_found() {
     let a = &r.files[0];
     let lines: Vec<u32> = a.hard.iter().map(|h| h.line).collect();
     assert_eq!(lines, vec![3, 4, 5, 7, 8], "$f() is not hard: {:?}", a.hard);
+    assert_eq!(a.hard[0].code, "eval($code);", "the code shown with it");
     let t = &r.files[1];
     assert!(t.tis620 && t.template && t.error.is_none());
     assert_eq!(text_of(&[0xe4, 0xb7, 0xc2]).0, "ไทย");
