@@ -594,3 +594,7 @@ Commit 59eaf59 (F-13 ถึง F-19) และ commit นี้ (F-20 ถึง 
 - บั๊กที่เจอ: Apache บน Windows อ่าน config สองครั้ง (ตัวหลักและตัวลูก) จึงเปิด piped log สองตัว ตัวที่สองจองพอร์ตไม่ได้ ปิดตัว Apache เปิดซ้ำวนไป
   จน Apache ล้ม แก้ใน `crates/phs/src/server.rs`: ใน `--until-stdin-closes` ถ้าพอร์ตถูกจอง ตัวนั้นรอ (อ่านท่อทิ้ง) และรับพอร์ตต่อเมื่อตัวแรกหยุด
   ลองแล้ว: สองตัวพร้อมกัน ตัวแรกหยุด ตัวที่สองรับต่อ; Apache จริง: localhost และ phai-phs.localhost ได้ 200, ปิด Apache แล้วไม่เหลือ process
+- หน้าต่างดำ: เว็บที่ Apache เปิดเป็นโปรแกรม console Windows จึงเปิดหน้าต่างให้ (ปิดหน้าต่าง = เว็บหยุด) ตัวที่ใช้กับ Apache build แบบไม่มีหน้าต่าง
+  `RUSTFLAGS="-C link-arg=/SUBSYSTEM:WINDOWS -C link-arg=/ENTRY:mainCRTStartup" CARGO_TARGET_DIR=target/no-window cargo build --release`
+  (ใน website/ ไม่ต้องแก้โค้ด stderr ยังไปลง error.log ของ Apache ลองผ่านท่อแล้ว: 200 และหยุดเมื่อท่อปิด) วิธีอยู่ในหัว `extra/phai-phs.conf`
+  ควรให้ `phs` ทำเองในวันหน้า (เช่น `phs build --release --no-window`) จะได้ไม่ต้องจำ RUSTFLAGS
