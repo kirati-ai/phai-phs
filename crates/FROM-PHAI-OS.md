@@ -24,6 +24,9 @@ Changes from phai-os:
   each site to stop gently); phai-beneath refuses Windows names with `:` or a short name (`ENV~1`) and stops the build
   on MIPS, where openat2 has another number; phai-crypto's AES key expansion takes its room at once (no copies of the
   key left behind) and HKDF-Expand panics past 255 blocks instead of giving fewer bytes.
+- 2026-12-13: taken again at phai-os `12e32aa` (its VPN วพ1): `blake2s.rs` new, and its XChaCha20-Poly1305 and
+  `pub mod blake2s` applied by hand onto PHS's own `chacha.rs` and `lib.rs` (both kept by the script); phai-crypto's
+  tests 56 to 61, all pass. phai-sys's `lib.rs` and `signal.rs` are now on the script's list too.
 - phai-fw's test that phai-os's CD `firewall.conf` matches the defaults is left out (that file is phai-os's).
 - phai-http keeps a connection for the next request (`Response::head_framed_kept`, 2026-12-12): made here
   for PHS's keep-alive, to go back to phai-os (tell its session). Until phai-os has it, the script keeps

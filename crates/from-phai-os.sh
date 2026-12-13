@@ -27,7 +27,8 @@ for f in phai-http/src/lib.rs \
          phai-crypto/src/aes.rs phai-crypto/src/bignum.rs phai-crypto/src/ecdsa.rs phai-crypto/src/lib.rs phai-crypto/src/rsa.rs phai-crypto/src/x25519.rs \
          phai-crypto/src/chacha.rs phai-crypto/src/cmac.rs phai-crypto/src/ed25519.rs phai-crypto/src/mac.rs phai-crypto/src/p256.rs phai-crypto/src/sha512.rs phai-crypto/src/shacrypt.rs \
          phai-box/src/seccomp.rs phai-box/src/landlock.rs phai-box/src/windows.rs \
-         phai-beneath/src/lib.rs phai-beneath/src/tests.rs; do
+         phai-beneath/src/lib.rs phai-beneath/src/tests.rs \
+         phai-sys/src/lib.rs phai-sys/src/signal.rs; do
     if ! git diff --quiet HEAD -- "crates/$f"; then
         git checkout HEAD -- "crates/$f"
         echo "crates/$f: PHS's own kept (waiting for phai-os); compare with phai-os's by hand"
