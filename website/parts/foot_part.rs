@@ -6,78 +6,78 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     out.text("<footer class=\"foot\">\n  <div class=\"wrap\">\n    <div class=\"foot-head\">\n      <img src=\"")?;
     out.url(&( BUILD.asset("/logo-3d.svg") ))?;
     out.text("\" alt=\"")?;
-    out.value(&(req.tr("ภาษาไผ่ · PHS", "PHS")))?;
+    phs_put!(out, (req.tr("ภาษาไผ่ · PHS", "PHS")))?;
     out.text("\" width=\"180\" height=\"97\">\n      <div>\n")?;
     if req.lang() == "th" {
     out.text("        <p class=\"foot-lead\">ภาษาไผ่ · PHS เป็นวิทยาทาน: ใช้ฟรีทุกงาน เรียนได้ ต่อยอดได้ (MIT) พัฒนาโดยครอบครัวไผ่ของ <a href=\"https://www.monrak.net/\">Monrak Net</a>\n        เราได้เรียนรู้มากมายจากซอฟต์แวร์ของคนอื่น จึงให้ซอฟต์แวร์ตระกูลไผ่คืนกลับไป</p>\n        <p class=\"foot-note\">ตอนนี้เป็น<b>รุ่นทดสอบ ")?;
-    out.value(&( version().0 ))?;
+    phs_put!(out, ( version().0 ))?;
     out.text("</b> ยังไม่ออกรุ่นจริง ทุกการเปลี่ยนแปลงและการแก้บั๊กบันทึกพร้อมวันที่ใน <a href=\"/changes\">ความเปลี่ยนแปลง</a></p>\n")?;
     } else if req.lang() == "en" {
     out.text("        <p class=\"foot-lead\">PHS is given as a gift: free for any work, to learn from and to build on (MIT), made by the Phai family of <a href=\"https://www.monrak.net/\">Monrak Net</a>.\n        We have learned so much from other people's software; the Phai family of software is our way of giving back.</p>\n        <p class=\"foot-note\">This is <b>test version ")?;
-    out.value(&( version().0 ))?;
+    phs_put!(out, ( version().0 ))?;
     out.text("</b>, not released yet. Every change and every fix is written down with its date in <a href=\"/changes\">Changes</a>.</p>\n")?;
     }
     out.text("      </div>\n    </div>\n    <div class=\"foot-cols\">\n      <div>\n        <h4>")?;
-    out.value(&(req.tr("ภาษาไผ่", "PHS")))?;
+    phs_put!(out, (req.tr("ภาษาไผ่", "PHS")))?;
     out.text("</h4>\n        <a href=\"/#install\">")?;
-    out.value(&(req.tr("ติดตั้ง", "Install")))?;
+    phs_put!(out, (req.tr("ติดตั้ง", "Install")))?;
     out.text("</a>\n        <a href=\"/#what\">")?;
-    out.value(&(req.tr("คืออะไร", "What it is")))?;
+    phs_put!(out, (req.tr("คืออะไร", "What it is")))?;
     out.text("</a>\n        <a href=\"/#safe\">")?;
-    out.value(&(req.tr("ความปลอดภัย", "Safety")))?;
+    phs_put!(out, (req.tr("ความปลอดภัย", "Safety")))?;
     out.text("</a>\n        <a href=\"/#db\">")?;
-    out.value(&(req.tr("ฐานข้อมูล", "Databases")))?;
+    phs_put!(out, (req.tr("ฐานข้อมูล", "Databases")))?;
     out.text("</a>\n        <a href=\"/speed\">")?;
-    out.value(&(req.tr("ความเร็ว", "Speed")))?;
+    phs_put!(out, (req.tr("ความเร็ว", "Speed")))?;
     out.text("</a>\n        <a href=\"/changes\">")?;
-    out.value(&(req.tr("ความเปลี่ยนแปลง", "Changes")))?;
+    phs_put!(out, (req.tr("ความเปลี่ยนแปลง", "Changes")))?;
     out.text("</a>\n      </div>\n      <div>\n        <h4>")?;
-    out.value(&(req.tr("เรียน", "Learn")))?;
+    phs_put!(out, (req.tr("เรียน", "Learn")))?;
     out.text("</h4>\n        <a href=\"/manual/start\">")?;
-    out.value(&(req.tr("ภาษาไผ่คืออะไร", "What PHS is")))?;
+    phs_put!(out, (req.tr("ภาษาไผ่คืออะไร", "What PHS is")))?;
     out.text("</a>\n        <a href=\"/manual/install\">")?;
-    out.value(&(req.tr("ติดตั้ง", "Install")))?;
+    phs_put!(out, (req.tr("ติดตั้ง", "Install")))?;
     out.text("</a>\n        <a href=\"/manual/tutorial\">")?;
-    out.value(&(req.tr("ร้านแรก ทีละขั้น", "A first shop")))?;
+    phs_put!(out, (req.tr("ร้านแรก ทีละขั้น", "A first shop")))?;
     out.text("</a>\n        <a href=\"/manual/rust-01\">")?;
-    out.value(&(req.tr("เรียน Rust 11 บท", "Rust in 11 lessons")))?;
+    phs_put!(out, (req.tr("เรียน Rust 11 บท", "Rust in 11 lessons")))?;
     out.text("</a>\n      </div>\n      <div>\n        <h4>")?;
-    out.value(&(req.tr("ตระกูลไผ่", "The Phai family")))?;
+    phs_put!(out, (req.tr("ตระกูลไผ่", "The Phai family")))?;
     out.text("</h4>\n")?;
      for k in FAMILY { 
     out.text("        <a href=\"")?;
     out.url(&( k.href ))?;
     out.text("\">")?;
-    out.value(&( kin_name_in(k, req.lang()) ))?;
+    phs_put!(out, ( kin_name_in(k, req.lang()) ))?;
     out.text("</a>\n")?;
      } 
     out.text("      </div>\n      <div>\n        <h4>")?;
-    out.value(&(req.tr("สิทธิ์", "Rights")))?;
+    phs_put!(out, (req.tr("สิทธิ์", "Rights")))?;
     out.text("</h4>\n        <span>MIT License</span>\n        <span>")?;
-    out.value(&(req.tr("ชื่อและโลโก้ภาษาไผ่ เป็นของ Monrak Net", "The PHS name and logo belong to Monrak Net")))?;
+    phs_put!(out, (req.tr("ชื่อและโลโก้ภาษาไผ่ เป็นของ Monrak Net", "The PHS name and logo belong to Monrak Net")))?;
     out.text("</span>\n      </div>\n    </div>\n    <p class=\"copy\">Copyright © 2026 Phai Family by Monrak Net (")?;
-    out.value(&(req.tr("กีรติ กิจติคุณ", "Kirati Kittikhun")))?;
+    phs_put!(out, (req.tr("กีรติ กิจติคุณ", "Kirati Kittikhun")))?;
     out.text(") · ")?;
-    out.value(&(req.tr("ภาษาไผ่ พัฒนาด้วยภาษา Rust · เว็บนี้เขียนด้วยภาษาไผ่", "PHS is made in Rust · this site is written in PHS")))?;
+    phs_put!(out, (req.tr("ภาษาไผ่ พัฒนาด้วยภาษา Rust · เว็บนี้เขียนด้วยภาษาไผ่", "PHS is made in Rust · this site is written in PHS")))?;
     out.text("</p>\n    <p class=\"copy took\" id=\"took\" hidden>")?;
-    out.value(&(req.tr("หน้านี้ phs สร้างใน", "phs made this page in")))?;
+    phs_put!(out, (req.tr("หน้านี้ phs สร้างใน", "phs made this page in")))?;
     out.text(" <b class=\"took-n\"></b> ")?;
-    out.value(&(req.tr("มิลลิวินาที", "ms")))?;
+    phs_put!(out, (req.tr("มิลลิวินาที", "ms")))?;
     out.text(" · <a href=\"/speed\">")?;
-    out.value(&(req.tr("วัดอย่างไร", "how it is measured")))?;
+    phs_put!(out, (req.tr("วัดอย่างไร", "how it is measured")))?;
     out.text("</a></p>\n    <p class=\"copy build\" title=\"")?;
-    out.value(&(req.tr("รหัสรุ่นคำนวณจากทุกไฟล์ของเว็บ เปลี่ยนเมื่อเว็บเปลี่ยน", "The build id comes from every file of the site and changes whenever the site does")))?;
+    phs_put!(out, (req.tr("รหัสรุ่นคำนวณจากทุกไฟล์ของเว็บ เปลี่ยนเมื่อเว็บเปลี่ยน", "The build id comes from every file of the site and changes whenever the site does")))?;
     out.text("\">")?;
-    out.value(&(req.tr("รุ่นเว็บ", "Site build")))?;
+    phs_put!(out, (req.tr("รุ่นเว็บ", "Site build")))?;
     out.text(" <code>")?;
-    out.value(&( BUILD.id ))?;
+    phs_put!(out, ( BUILD.id ))?;
     out.text("</code> · ")?;
-    out.value(&(req.tr("build เมื่อ", "built")))?;
+    phs_put!(out, (req.tr("build เมื่อ", "built")))?;
     out.text(" ")?;
      if req.lang() == "en" { 
-    out.value(&( BUILD.utc() ))?;
+    phs_put!(out, ( BUILD.utc() ))?;
      } else { 
-    out.value(&( BUILD.thai() ))?;
+    phs_put!(out, ( BUILD.thai() ))?;
      } 
     out.text("</p>\n  </div>\n</footer>")?;
     Ok(())

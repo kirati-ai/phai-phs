@@ -7,20 +7,20 @@ pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
     let Page { items, .. } = page;
      let title = "สินค้า"; 
     out.text("<!DOCTYPE html>\n<html lang=\"th\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>")?;
-    out.value(&( title ))?;
+    phs_put!(out, ( title ))?;
     out.text(" · ")?;
-    out.value(&( site_name() ))?;
+    phs_put!(out, ( site_name() ))?;
     out.text("</title>\n<link rel=\"stylesheet\" href=\"/site.css\">\n</head>\n<body>\n<main>\n")?;
     out.text("<h1>สินค้าทั้งหมด ")?;
-    out.value(&( thai_digits(items.len()) ))?;
+    phs_put!(out, ( thai_digits(items.len()) ))?;
     out.text(" รายการ</h1>\n<ul>\n")?;
      for p in items { 
     out.text("  <li><a href=\"/product/")?;
     out.url_part(&( p.id ))?;
     out.text("\">")?;
-    out.value(&( p.name ))?;
+    phs_put!(out, ( p.name ))?;
     out.text("</a> ")?;
-    out.value(&( baht(p.price) ))?;
+    phs_put!(out, ( baht(p.price) ))?;
     out.text("</li>\n")?;
      } 
     out.text("</ul>\n")?;

@@ -43,6 +43,89 @@ pub trait Wire {
     }
 }
 
+/// `<?= x ?>` in text or an attribute, as a page writes it: `phs_put!(out, x)`. Numbers and
+/// strings take a short way ([`Out::value_int`], [`Out::value_str`]); everything else is written by
+/// its `Display`, as [`Out::value`] does. The way is chosen when the page is compiled, from the
+/// value's type, by which trait's method Rust finds first ([`PutFast`] on `Put`, before
+/// [`PutAny`] on `&Put`): nothing is decided while the page runs, and the bytes are the same.
+#[macro_export]
+#[doc(hidden)]
+macro_rules! phs_put {
+    ($out:expr, $v:expr) => {{
+        #[allow(unused_imports)]
+        use $crate::out::{PutAny as _, PutFast as _};
+        (&$crate::out::Put(&$v)).put($out)
+    }};
+}
+
+#[doc(hidden)]
+pub struct Put<'a, T: ?Sized>(pub &'a T);
+
+/// The short way, for the types it knows.
+#[doc(hidden)]
+pub trait PutFast {
+    fn put(&self, out: &mut Out<'_>) -> io::Result<()>;
+}
+
+/// Every other value: by `Display`.
+#[doc(hidden)]
+pub trait PutAny {
+    fn put(&self, out: &mut Out<'_>) -> io::Result<()>;
+}
+
+impl<T: fmt::Display + ?Sized> PutAny for &Put<'_, T> {
+    #[inline]
+    fn put(&self, out: &mut Out<'_>) -> io::Result<()> {
+        out.value(self.0)
+    }
+}
+
+macro_rules! put_str {
+    ($($t:ty)*) => {$(
+        impl PutFast for Put<'_, $t> {
+            #[inline]
+            fn put(&self, out: &mut Out<'_>) -> io::Result<()> {
+                out.value_str(self.0)
+            }
+        }
+    )*};
+}
+put_str!(str String &str &String &&str);
+
+macro_rules! put_int {
+    ($($t:ty)*) => {$(
+        impl PutFast for Put<'_, $t> {
+            #[inline]
+            fn put(&self, out: &mut Out<'_>) -> io::Result<()> {
+                #[allow(unused_comparisons)]
+                let negative = *self.0 < 0;
+                out.value_int(negative, (*self.0 as i128).unsigned_abs())
+            }
+        }
+        impl PutFast for Put<'_, &$t> {
+            #[inline]
+            fn put(&self, out: &mut Out<'_>) -> io::Result<()> {
+                Put(*self.0).put(out)
+            }
+        }
+    )*};
+}
+put_int!(i8 i16 i32 i64 isize u8 u16 u32 u64 usize);
+
+// u128 and i128: their own, as `as i128` would wrap the largest u128
+impl PutFast for Put<'_, u128> {
+    #[inline]
+    fn put(&self, out: &mut Out<'_>) -> io::Result<()> {
+        out.value_int(false, *self.0)
+    }
+}
+impl PutFast for Put<'_, i128> {
+    #[inline]
+    fn put(&self, out: &mut Out<'_>) -> io::Result<()> {
+        out.value_int(*self.0 < 0, self.0.unsigned_abs())
+    }
+}
+
 /// The `Server-Timing` value of an answer that took `took` (W3C Server Timing): `phs;dur=0.213`,
 /// milliseconds with three decimals. Every answer carries it, so a page can show how long it took
 /// (the browser gives it to scripts of the same site: `performance.getEntriesByType("navigation")
@@ -128,6 +211,48 @@ impl<'a> Out<'a> {
     #[inline]
     pub fn text(&mut self, s: &str) -> io::Result<()> {
         self.buf.extend_from_slice(s.as_bytes());
+        self.check()
+    }
+
+    /// `<?= ?>` of a string in text or a quoted attribute: escaped straight, no formatting.
+    #[inline]
+    pub fn value_str(&mut self, s: &str) -> io::Result<()> {
+        esc::text_into(s, &mut self.buf);
+        self.check()
+    }
+
+    /// `<?= ?>` of a whole number: its digits, written as they are (a digit and `-` never need
+    /// escaping), no formatting.
+    #[inline]
+    pub fn value_int(&mut self, negative: bool, n: u128) -> io::Result<()> {
+        let mut digits = [0u8; 40];
+        let mut at = digits.len();
+        let mut n = n;
+        // u64 division is one instruction, u128 a call: most numbers fit
+        if let Ok(mut m) = u64::try_from(n) {
+            loop {
+                at -= 1;
+                digits[at] = b'0' + (m % 10) as u8;
+                m /= 10;
+                if m == 0 {
+                    break;
+                }
+            }
+        } else {
+            loop {
+                at -= 1;
+                digits[at] = b'0' + (n % 10) as u8;
+                n /= 10;
+                if n == 0 {
+                    break;
+                }
+            }
+        }
+        if negative {
+            at -= 1;
+            digits[at] = b'-';
+        }
+        self.buf.extend_from_slice(&digits[at..]);
         self.check()
     }
 
@@ -359,6 +484,41 @@ mod tests {
         assert!(w.pieces > 5, "{}", w.pieces); // about 230 KB in pieces of PIECE (32 KB)
         assert!(w.ended);
         assert!(String::from_utf8(w.body).unwrap().ends_with("<tr><td>9999</td></tr>\n"));
+    }
+
+    /// `phs_put!` writes the very bytes `value` writes, whatever the type: the short ways for
+    /// numbers and strings, `Display` for the rest (an `Html` is escaped too: only `<?raw ?>`
+    /// keeps it as it is).
+    #[test]
+    fn the_short_way_writes_the_same() {
+        struct Mine;
+        impl fmt::Display for Mine {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("<mine & 'yours'>")
+            }
+        }
+        fn both(f: impl Fn(&mut Out<'static>) -> io::Result<()>, g: impl Fn(&mut Out<'static>) -> io::Result<()>) {
+            let (mut a, mut b) = (Out::memory(), Out::memory());
+            f(&mut a).unwrap();
+            g(&mut b).unwrap();
+            let (a, b) = (a.into_string(), b.into_string());
+            assert_eq!(a, b);
+        }
+        macro_rules! same {
+            ($($v:expr),*) => {$(
+                both(|o| crate::phs_put!(o, ($v)), |o| o.value(&($v)));
+            )*};
+        }
+        same!(0i8, i8::MIN, i8::MAX, u8::MAX, i16::MIN, u16::MAX, i32::MIN, -1i32, u32::MAX, i64::MIN, i64::MAX, u64::MAX);
+        same!(isize::MIN, usize::MAX, i128::MIN, i128::MAX, u128::MAX, 0u128, -7i128);
+        same!(5, -5, 1_000_000);
+        let (n, r) = (42i64, &-42i64);
+        same!(n, r, &n, *r);
+        let s = String::from("ไผ่ <b> & \"x\" 'y'\0");
+        let st: &str = &s;
+        same!(s, st, &s, &st, "<i>", "");
+        same!(1.5f64, -0.0f32, f64::NAN, 'c', '<', true, Mine, Html::trusted("<b>raw</b>"));
+        same!(format_args!("{}<{}", 1, 2), std::path::Path::new("a<b").display());
     }
 
     #[test]

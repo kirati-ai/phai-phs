@@ -8,24 +8,79 @@ pub(crate) struct Text<'a>(pub &'a mut Vec<u8>);
 
 impl fmt::Write for Text<'_> {
     fn write_str(&mut self, s: &str) -> fmt::Result {
-        let mut from = 0;
-        for (i, b) in s.bytes().enumerate() {
-            let e: &[u8] = match b {
-                b'&' => b"&amp;",
-                b'<' => b"&lt;",
-                b'>' => b"&gt;",
-                b'"' => b"&quot;",
-                b'\'' => b"&#39;",
-                0 => b"\xef\xbf\xbd", // U+FFFD, as the tokenizer would make it
-                _ => continue,
-            };
-            self.0.extend_from_slice(&s.as_bytes()[from..i]);
-            self.0.extend_from_slice(e);
-            from = i + 1;
-        }
-        self.0.extend_from_slice(&s.as_bytes()[from..]);
+        text_into(s, self.0);
         Ok(())
     }
+}
+
+/// The bytes HTML text must not carry as they are (`&` `<` `>` `"` `'`, and NUL), by byte.
+const NEEDS: [bool; 256] = {
+    let mut t = [false; 256];
+    t[b'&' as usize] = true;
+    t[b'<' as usize] = true;
+    t[b'>' as usize] = true;
+    t[b'"' as usize] = true;
+    t[b'\'' as usize] = true;
+    t[0] = true;
+    t
+};
+
+const ONES: u64 = 0x0101_0101_0101_0101;
+const HIGHS: u64 = 0x8080_8080_8080_8080;
+
+/// Whether any of the 8 bytes of `w` may be one of [`NEEDS`]: never a false "no". Two looks, each a
+/// few instructions for 8 bytes at once: a byte of 0x40 or more is never one (Thai text is all
+/// 0x80 and up), then a byte equal to each of the six. A "yes" may be wrong (a borrow between
+/// bytes); the bytes are then looked at one by one.
+#[inline]
+fn may_need(w: u64) -> bool {
+    // a byte below 0x40 (n <= 128: exact enough, never a missed one)
+    if w.wrapping_sub(ONES * 0x40) & !w & HIGHS == 0 {
+        return false;
+    }
+    let zero = |v: u64| v.wrapping_sub(ONES) & !v & HIGHS != 0;
+    zero(w ^ (ONES * b'&' as u64)) || zero(w ^ (ONES * b'<' as u64)) || zero(w ^ (ONES * b'>' as u64)) || zero(w ^ (ONES * b'"' as u64)) || zero(w ^ (ONES * b'\'' as u64)) || zero(w)
+}
+
+#[inline]
+fn replacement(b: u8) -> &'static [u8] {
+    match b {
+        b'&' => b"&amp;",
+        b'<' => b"&lt;",
+        b'>' => b"&gt;",
+        b'"' => b"&quot;",
+        b'\'' => b"&#39;",
+        _ => b"\xef\xbf\xbd", // NUL: U+FFFD, as the tokenizer would make it
+    }
+}
+
+/// `s` as HTML text onto the end of `out`: 8 bytes at a time while none needs escaping, and the
+/// clean runs copied whole (escape was 10 % of a page of 100 rows, perf 2026-12-13).
+pub fn text_into(s: &str, out: &mut Vec<u8>) {
+    let b = s.as_bytes();
+    let mut from = 0;
+    let mut i = 0;
+    let one = |i: usize, from: &mut usize, out: &mut Vec<u8>| {
+        let c = b[i];
+        if NEEDS[c as usize] {
+            out.extend_from_slice(&b[*from..i]);
+            out.extend_from_slice(replacement(c));
+            *from = i + 1;
+        }
+    };
+    while let Some(chunk) = b.get(i..i + 8) {
+        let w = u64::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7]]);
+        if may_need(w) {
+            for j in i..i + 8 {
+                one(j, &mut from, out);
+            }
+        }
+        i += 8;
+    }
+    for j in i..b.len() {
+        one(j, &mut from, out);
+    }
+    out.extend_from_slice(&b[from..]);
 }
 
 /// A value as HTML text, in a `String` (for code outside pages).
@@ -275,6 +330,46 @@ macro_rules! impl_json {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The 8-at-a-time escape writes exactly what one byte at a time writes: every length up to
+    /// 40, each special byte at every place, Thai, and pseudo-random mixes.
+    #[test]
+    fn eight_at_a_time_is_the_same() {
+        fn slow(s: &str) -> Vec<u8> {
+            let mut o = Vec::new();
+            for &c in s.as_bytes() {
+                if NEEDS[c as usize] { o.extend_from_slice(replacement(c)) } else { o.push(c) }
+            }
+            o
+        }
+        let check = |s: &str| {
+            let mut o = Vec::new();
+            text_into(s, &mut o);
+            assert_eq!(o, slow(s), "{s:?}");
+        };
+        for n in 0..40 {
+            let base = "a".repeat(n);
+            check(&base);
+            for at in 0..=n {
+                for sp in ["&", "<", ">", "\"", "'", "\0", " ", "?", "@", "\u{7f}", "ไ"] {
+                    check(&format!("{}{sp}{}", &base[..at], &base[at..]));
+                }
+            }
+        }
+        check("ไผ่ <b>ไทย</b> & 'เดียว' \"คู่\" ๑๒๓ 1,234.50 บาท");
+        let mut seed = 7u32;
+        let pick = ["a", "ก", "<", "&", "\"", "'", ">", "\0", " ", "9", "?", "~", "\u{80}", "€", "😀"];
+        for _ in 0..2000 {
+            let mut s = String::new();
+            for _ in 0..(seed % 50) {
+                seed ^= seed << 13;
+                seed ^= seed >> 17;
+                seed ^= seed << 5;
+                s.push_str(pick[seed as usize % pick.len()]);
+            }
+            check(&s);
+        }
+    }
 
     /// Known attack strings (OWASP's XSS filter evasion list, the parts that matter to
     /// escaping): none may leave the place it was put in.

@@ -42,6 +42,6 @@ pub use upload::Upload;
 
 /// What every page and its `.rs` see (docs/phs.md 4).
 pub mod prelude {
-    pub use crate::{baht, money, not_found, t, thai_date, thai_date_of, thai_date_short, thai_digits};
+    pub use crate::{baht, money, not_found, phs_put, t, thai_date, thai_date_of, thai_date_short, thai_digits};
     pub use crate::{form, impl_json, FromForm, Html, Out, Reply, Request, Result, ToJson, Upload};
 }

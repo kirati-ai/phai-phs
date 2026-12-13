@@ -249,7 +249,13 @@ fn value(w: &mut W, file: &str, code: &Code, at: At, debug: bool) {
             At::Script => "script",
         }
     };
-    w.push(&format!("    out.{f}(&("));
+    // text and attributes: by phs_put!, which takes a short way for numbers and strings, chosen
+    // from the value's type when the page is compiled (crates/phs/src/out.rs)
+    if f == "value" {
+        w.push("    phs_put!(out, (");
+    } else {
+        w.push(&format!("    out.{f}(&("));
+    }
     w.code(file, code);
     // after a line comment, on a line of its own: `<?= a // note ?>` ended the call inside the
     // comment (Fable's review F-17)
@@ -283,7 +289,7 @@ mod tests {
     fn a_page_as_rust() {
         let o = gen("<h1><?= user.name ?></h1>\n<?phs for p in products { ?>\n<a href=\"<?= p.url ?>\"><?part \"card\" p ?></a>\n<?phs } ?>\n", None);
         assert!(o.code.contains("let Page { user, products, .. } = page;"), "{}", o.code);
-        assert!(o.code.contains("out.value(&( user.name ))?;"));
+        assert!(o.code.contains("phs_put!(out, ( user.name ))?;"));
         assert!(o.code.contains("out.url(&( p.url ))?;"));
         assert!(o.code.contains("{ let part: &super::part_card::Part = &( p ); super::part_card_part::render(part, req, out)?; }"));
         assert!(o.code.contains("out.text(\"</h1>\\n\")?;"));
@@ -300,12 +306,13 @@ mod tests {
     fn layouts_take_the_page_and_its_lets() {
         let o = gen("<?phs layout \"main\" ?>\n<?phs let title = \"ร้าน\"; ?>\n<p>x</p>\n", Some("<title><?= title ?></title><body><?slot ?></body>"));
         let let_at = o.code.find("let title").unwrap();
-        let title_at = o.code.find("out.value(&( title ))").unwrap();
+        let title_at = o.code.find("phs_put!(out, ( title ))").unwrap();
         let body_at = o.code.find("<p>x</p>").unwrap();
         assert!(let_at < title_at && title_at < body_at, "{}", o.code);
         assert_eq!(o.code.matches("let title").count(), 1);
         let line = o.code[..title_at].lines().count() as u32;
-        assert_eq!(o.source_of(Pos::new(line, 18)).unwrap().0, "layouts/main.phs");
+        // `    phs_put!(out, (` is 19 wide: column 21 is inside ` title `
+        assert_eq!(o.source_of(Pos::new(line, 21)).unwrap().0, "layouts/main.phs");
     }
 
     #[test]

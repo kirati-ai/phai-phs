@@ -768,3 +768,16 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
   (ทำตามที่เทสบอก: `sh crates/from-phai-os.sh` แล้วจดใน FROM-PHAI-OS.md); `website/src/phs_site.rs` เปลี่ยนรหัสรุ่นเป็น 9b2cfb6bc834
   ไม่ได้ commit ในงานนี้ (ตรงกับรุ่นที่ phai-phs's session ขึ้นเว็บ)
 - ต่อไป: ก4 ฟังก์ชันและ class ของ ERP เป็น Rust (`src/app.rs`, ส่วนที่ทำงานเองของ 45 view), ก5 เทียบหน้ากับหน้า
+
+## 2026-12-13 (ต่อ): เร่งความเร็วรอบสาม: ตัวเลขและ escape (phai-phs's session)
+
+เจ้านาย: "ทำรอบต่อไปเลย ตัวเลขกับ escape"; ผลและรายละเอียดใน docs/bench.md "รอบสาม": /products +24% (19,200), หน้าฐานข้อมูลไม่เปลี่ยน
+- out.rs `phs_put!`, `Put`, `PutFast`, `PutAny`, `Out::value_int`, `Out::value_str`; esc.rs `text_into`, `may_need`; phs-compile gen.rs เขียน `phs_put!`
+  (prefix ยาว 19 ตัว: เทสคอลัมน์ของ layout ใช้ 21); prelude ของ phs มี `phs_put`
+- ต้นไม้หลัก build phs ไม่ผ่านตอนทำ (งานของ Studio ใน `crates/phs/src/php*` กำลังแก้อยู่ 11 error): ทดสอบและ build ใน git worktree ที่ scratchpad
+  (HEAD + 4 ไฟล์ของเรา, `core.autocrlf false` ให้ .phs เป็น LF เหมือนต้นไม้หลัก) แล้วเอาไฟล์ที่ phs build เขียนกลับมา
+  commit นี้จึงมีเฉพาะไฟล์ของเรา; `crates/phs/src/lib.rs` มีเฉพาะบรรทัด prelude (บรรทัดอื่นของ Studio ไม่แตะ)
+- ทดสอบใน worktree: phs 77 + 40, phs-compile 57, เว็บ (หลัง phs build) ตามข้างล่าง
+- HEAD 9be5fc3 วัดได้ต่ำกว่า 656e2c9 ราว 5% (p99 สูงกว่า) โค้ดที่เพิ่มไม่อยู่ในทางของคำขอ: ยังไม่รู้สาเหตุ ดูต่อถ้าด่านตรวจความเร็วมาถึง
+- /speed: รอบที่ 4 ของหน้า 100 แถว 19,200; ยังไม่ขึ้นเว็บจริง
+
