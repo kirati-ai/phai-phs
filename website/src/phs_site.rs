@@ -5,11 +5,15 @@
 pub mod site;
 pub type Db = ();
 
+/// Which build of the site this is (phs build writes it from what the site is made of).
+pub const BUILD: phs::Build = phs::Build { id: "6004c2b1c236", at: 1797153887 };
+
 /// What every page and `.rs` of this site sees.
 pub mod prelude {
     pub use phs::prelude::*;
     pub use super::Db;
     pub use super::site::*;
+    pub use super::BUILD;
 }
 
 #[path = "../parts/dbpick.rs"]

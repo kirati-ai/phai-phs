@@ -5,11 +5,15 @@
 pub mod site;
 pub type Db = ();
 
+/// Which build of the site this is (phs build writes it from what the site is made of).
+pub const BUILD: phs::Build = phs::Build { id: "8070ca5019b8", at: 1797153909 };
+
 /// What every page and `.rs` of this site sees.
 pub mod prelude {
     pub use phs::prelude::*;
     pub use super::Db;
     pub use super::site::*;
+    pub use super::BUILD;
 }
 
 #[path = "../pages/products.rs"]

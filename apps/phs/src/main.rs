@@ -37,7 +37,9 @@ const USAGE: &str = "ภาษาไผ่ · PHS (Phai Hypertext Server)
   phs export [DIR] [--out OUT]    ทุกหน้าเป็นไฟล์ .html เปิดได้โดยไม่ต้องมีเซิร์ฟเวอร์ / every page as plain .html files
   phs pack [DIR] [--target T] [--program FILE] [--out FILE] [--sign NAME.key]   เว็บทั้งเว็บเป็นไฟล์ .phsa / the site as one .phsa
   phs serve stop [--config /etc/phs]     ให้ทุกเว็บตอบที่ค้างให้จบแล้วหยุด / every site finishes its answers, then stops
-  phs serve status [--config /etc/phs]   ใครถูกปฏิเสธ ใครยิงหนัก ถูกสแกนหาอะไร / refusals, who presses hardest, what is scanned for
+  phs status [--config /etc/phs]  แต่ละเว็บรันรุ่นไหน รุ่นล่าสุดที่วางถูกรับหรือไม่ เพราะอะไร แล้วใครถูกปฏิเสธ ใครยิงหนัก
+                                  (phs serve status เหมือนกัน) / each site's version running, the last one put in and
+                                  what became of it, then refusals, who presses hardest, what is scanned for
   phs firewall [--config /etc/phs]       บรรทัดสำหรับ /etc/phai/firewall.conf / the lines for phai-fw
   phs key new NAME [DIR]          กุญแจลงนาม .phsa (NAME.key เก็บไว้เอง, NAME.pub ไปไว้ที่ /etc/phs/keys/) / a signing key
   phs verify FILE.phsa [KEYS_DIR] ใครลงนาม / who signed it
@@ -50,10 +52,17 @@ fn main() -> ExitCode {
     // (in a debug build only: an installed phs never acts as a site, whatever its environment;
     // Fable's review F-21)
     if cfg!(debug_assertions) && std::env::var_os("PHS_TEST_SITE").is_some() && args.first().is_some_and(|a| a == "--listen") {
-        fn none(_: usize, _: &mut phs::Request, _: &(), _: &mut phs::Answer) -> phs::Result<()> {
+        // /boom answers 500 while public/boom.txt is there: a version phs serve must refuse
+        fn boom(_: usize, _: &mut phs::Request, _: &(), ans: &mut phs::Answer) -> phs::Result<()> {
+            let args: Vec<String> = std::env::args().collect();
+            let root = args.iter().position(|a| a == "--root").and_then(|i| args.get(i + 1)).map(PathBuf::from).unwrap_or_default();
+            if root.join("public/boom.txt").exists() {
+                return ans.reply(phs::Reply::status(500));
+            }
             Err(phs::not_found())
         }
-        phs::run(phs::Site { name: "test-site", routes: &[], call: none, open_db: || Ok(()) });
+        static ROUTES: &[phs::Route] = &[phs::Route { segs: &[phs::Seg::Lit("boom")], file: "pages/boom.phs", open: false }];
+        phs::run(phs::Site { name: "test-site", routes: ROUTES, call: boom, open_db: || Ok(()) });
         return ExitCode::SUCCESS;
     }
     let Some(cmd) = args.first() else {
@@ -120,7 +129,14 @@ fn main() -> ExitCode {
             None => Err("phs verify FILE.phsa [KEYS_DIR]".into()),
         },
         "serve" if rest.first().map(String::as_str) == Some("stop") => serve::Engine::from_args(rest).and_then(|e| serve::ask_to_stop(&e, Duration::from_secs(30))),
-        "serve" if rest.first().map(String::as_str) == Some("status") => serve::Engine::from_args(rest).and_then(|e| status::status(&e.log)),
+        "serve" if rest.first().map(String::as_str) == Some("status") => serve::Engine::from_args(rest).and_then(|e| {
+            status::versions(&e.state)?;
+            status::status(&e.log)
+        }),
+        "status" => serve::Engine::from_args(rest).and_then(|e| {
+            status::versions(&e.state)?;
+            status::status(&e.log)
+        }),
         "firewall" => serve::Engine::from_args(rest).and_then(|e| {
             let mut files: Vec<PathBuf> = std::fs::read_dir(e.config.join("sites")).map_err(|er| format!("{}: {er}", e.config.join("sites").display()))?.flatten().map(|d| d.path()).filter(|p| p.extension().is_some_and(|x| x == "toml")).collect();
             files.sort();
@@ -171,10 +187,31 @@ fn package_name(root: &Path) -> Result<String, String> {
     Err("Cargo.toml ไม่มี [package] name / no [package] name".into())
 }
 
+/// The site's `BUILD`: its id from what it is made of, and when that id was first built. The time
+/// is kept from `src/phs_site.rs` while the id stays the same, so a build after no change writes
+/// nothing, builds nothing, and `phs check` agrees; a change gives a new id and now.
+fn build_stamp(root: &Path) -> Result<(String, i64), String> {
+    let id = phsa::build_id(root).map_err(|e| format!("phs: {}: {e}", root.display()))?;
+    let at = std::fs::read_to_string(root.join("src").join("phs_site.rs")).ok().and_then(|t| stamp_at(&t, &id));
+    let now = SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    Ok((id.clone(), at.unwrap_or(now)))
+}
+
+/// The `at` of `BUILD` in a `phs_site.rs`, when its id is `id`.
+fn stamp_at(text: &str, id: &str) -> Option<i64> {
+    let line = text.lines().find(|l| l.starts_with("pub const BUILD: phs::Build"))?;
+    if !line.contains(&format!("id: \"{id}\",")) {
+        return None;
+    }
+    let rest = &line[line.find("at: ")? + 4..];
+    rest[..rest.find(|c: char| !c.is_ascii_digit())?].parse().ok()
+}
+
 /// Checks and writes the pages: the errors, Thai then English, if any.
 fn generate(root: &Path, release: bool) -> Result<Built, String> {
     let name = package_name(root)?;
-    let s = site::scan(root).map_err(|e| e.to_string())?;
+    let mut s = site::scan(root).map_err(|e| e.to_string())?;
+    s.build = Some(build_stamp(root)?);
     for w in &s.warnings {
         eprintln!("phs: เตือน / warning: {w}");
     }
@@ -264,10 +301,24 @@ fn build(root: &Path, release: bool, no_window: bool) -> Result<Built, String> {
 fn pack(root: &Path, target: Option<String>, program: Option<String>, out: Option<String>, key: Option<String>) -> Result<(), String> {
     let name = package_name(root)?;
     let target_dir = root.join("target");
+    // the build is known only for a program built here; one given as it is (--program) has none.
+    // The pages are the folder's: phs serve asks a new version for each before the swap (a page
+    // the program does not have answers 404, which passes; none at all: / alone)
+    let pages = |root: &Path| -> Result<Vec<String>, String> {
+        let s = site::scan(root).map_err(|e| e.to_string())?;
+        Ok(s.pages.iter().filter(|p| p.phs.is_some() && !p.route.iter().any(|r| r.starts_with('['))).map(|p| phsa::page_path(&p.route)).take(phsa::PAGES_MOST).collect())
+    };
+    let mut stamp = (String::new(), Vec::new());
     let (program, triple) = match program {
-        Some(p) => (PathBuf::from(p), target.clone()),
+        Some(p) => {
+            if root.join("pages").is_dir() {
+                stamp.1 = pages(root)?;
+            }
+            (PathBuf::from(p), target.clone())
+        }
         None => {
             let built = generate(root, true)?;
+            stamp = (build_stamp(root)?.0, pages(root)?);
             let mut cmd = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
             cmd.args(["build", "--offline", "--release", "--color=never"]).current_dir(root).stdout(Stdio::null()).stderr(Stdio::piped());
             if let Some(t) = &target {
@@ -291,7 +342,7 @@ fn pack(root: &Path, target: Option<String>, program: Option<String>, out: Optio
         None => (std::env::consts::ARCH.to_string(), std::env::consts::OS.to_string()),
     };
     let built = SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-    let info = phsa::Info { name: name.clone(), arch: arch.clone(), os: os.clone(), built };
+    let info = phsa::Info { name: name.clone(), arch: arch.clone(), os: os.clone(), built, build: stamp.0, pages: stamp.1 };
     let out = out.map(PathBuf::from).unwrap_or_else(|| target_dir.join(format!("{name}.phsa")));
     let size = phsa::pack(root, &program, &info, &out)?;
     if let Some(k) = key {
@@ -300,12 +351,16 @@ fn pack(root: &Path, target: Option<String>, program: Option<String>, out: Optio
     }
     phsa::read_info(&out)?; // read back: what was written opens
     eprintln!("phs: {} ({:.1} MB, {arch}-{os})", out.display(), size as f64 / 1e6);
+    if !info.build.is_empty() {
+        eprintln!("phs: รุ่นเว็บ / build {} · {} หน้าที่ phs serve จะตรวจก่อนสลับ / pages checked before the swap", info.build, info.pages.len());
+    }
     Ok(())
 }
 
 fn check(root: &Path) -> Result<(), String> {
     let name = package_name(root)?;
-    let s = site::scan(root).map_err(|e| e.to_string())?;
+    let mut s = site::scan(root).map_err(|e| e.to_string())?;
+    s.build = Some(build_stamp(root)?);
     let built = site::build(&s, &name, false).map_err(|errs| errs.iter().map(|e| format!("{e}\n")).collect::<String>() + &format!("phs: ผิด {} ที่ / {} error(s)", errs.len(), errs.len()))?;
     let mut stale = Vec::new();
     for (f, code) in &built.files {
@@ -917,5 +972,16 @@ mod bench_tests {
             super::read_answer(&mut Endless(a, 0), &mut buf).unwrap();
             assert_eq!(buf, a);
         }
+    }
+}
+
+#[cfg(test)]
+mod build_stamp_tests {
+    #[test]
+    fn the_time_of_a_build_kept_while_its_id_stays() {
+        let text = "// Written by phs\npub const BUILD: phs::Build = phs::Build { id: \"a1b2c3d4e5f6\", at: 1797152700 };\n";
+        assert_eq!(super::stamp_at(text, "a1b2c3d4e5f6"), Some(1_797_152_700));
+        assert_eq!(super::stamp_at(text, "000000000000"), None);
+        assert_eq!(super::stamp_at("pub mod prelude {}", "a1b2c3d4e5f6"), None);
     }
 }

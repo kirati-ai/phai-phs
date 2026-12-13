@@ -204,3 +204,7 @@ main, .foot, .top { position: relative; z-index: 2; }
     .band { padding: 46px 0; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
+
+/* the site's build, under the copyright: which version this is */
+.foot .copy.build { margin-top: 4px; opacity: .8; }
+.foot .copy.build code { font-size: .95em; background: none; padding: 0; color: inherit; }

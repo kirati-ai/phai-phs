@@ -68,6 +68,10 @@ fn serve_keeps_a_site_running_through_crashes_and_new_versions() {
         std::fs::create_dir_all(d).unwrap();
     }
     std::fs::write(site.join("Cargo.toml"), "[package]\nname = \"t\"\n").unwrap();
+    // two pages, asked for by phs serve before each swap: / and /boom
+    std::fs::create_dir_all(site.join("pages")).unwrap();
+    std::fs::write(site.join("pages/index.phs"), "<p>หน้าแรก</p>\n").unwrap();
+    std::fs::write(site.join("pages/boom.phs"), "<p>boom</p>\n").unwrap();
     let phsa = state.join("sites/t.phsa");
     pack(&site, "1", &phsa);
     let addr = free_port();
@@ -133,6 +137,21 @@ fn serve_keeps_a_site_running_through_crashes_and_new_versions() {
     let (ok, failed) = (ok.load(Ordering::SeqCst), failed.load(Ordering::SeqCst));
     eprintln!("swap: {took:?}, {ok} answered, {failed} not answered while swapping");
     assert!(ok > 50);
+
+    // the version running and the last one put in, as phs status shows them
+    let st = Command::new(PHS).arg("status").arg("--config").arg(&conf).arg("--state").arg(&state).arg("--log").arg(&log).output().unwrap();
+    let said = String::from_utf8_lossy(&st.stdout).into_owned();
+    assert!(st.status.success() && said.contains("t: รันรุ่นเว็บ") && said.contains("ตรวจ 2 หน้าก่อนเริ่ม") && said.contains("the last one put in is this one"), "{said}");
+
+    // a version one of whose pages answers 500: refused with that page named, version 2 goes on
+    std::fs::write(site.join("public/boom.txt"), "boom").unwrap();
+    pack(&site, "2b", &phsa);
+    until("the page that answers 500 named", 30, || std::fs::read_to_string(log.join("t.log")).unwrap_or_default().contains("page /boom answered 500"));
+    assert_eq!(get(&addr, "/version.txt").as_deref(), Some("2"), "a version whose page answers 500 ran");
+    let st = Command::new(PHS).arg("status").arg("--config").arg(&conf).arg("--state").arg(&state).arg("--log").arg(&log).output().unwrap();
+    let said = String::from_utf8_lossy(&st.stdout).into_owned();
+    assert!(said.contains("ถูกปฏิเสธ") && said.contains("/boom"), "{said}");
+    std::fs::remove_file(site.join("public/boom.txt")).unwrap();
 
     // a broken version: refused, version 2 goes on
     std::fs::write(&phsa, b"not an archive").unwrap();

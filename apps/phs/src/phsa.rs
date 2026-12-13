@@ -1,7 +1,8 @@
 //! `site.phsa`: a whole site in one file, to copy to the machine that runs it (docs/blueprint.md
 //! 3.1). A ustar archive (POSIX, phai-tar), so any `tar tf` can look inside:
 //!
-//! - `phsa.toml`: `format = 1`, `name`, `arch` and `os` it runs on, `built` (seconds since 1970)
+//! - `phsa.toml`: `format = 1`, `name`, `arch` and `os` it runs on, `built` (seconds since 1970),
+//!   `build` (the site's BUILD id) and `pages` (its pages, percent-encoded, a space between)
 //! - `site`: the site's program (`site.exe` when unpacked on Windows)
 //! - `public/...`: the site's files as they are
 //!
@@ -24,6 +25,11 @@ pub struct Info {
     pub arch: String,
     pub os: String,
     pub built: i64,
+    /// The site's `BUILD` id (phs::Build), empty in a `.phsa` made before it was written.
+    pub build: String,
+    /// The pages that take no part from the path (`/`, `/manual/install`), percent-encoded: what
+    /// `phs serve` asks a new version for before it swaps. Empty in an older `.phsa`: `/` alone.
+    pub pages: Vec<String>,
 }
 
 impl Info {
@@ -80,11 +86,13 @@ pub fn pack(root: &Path, program: &Path, info: &Info, out: &Path) -> Result<u64,
         let bin = fs::read(program)?;
         // what it was made from and what was made, so a build again can be compared (p4)
         let toml = format!(
-            "# ภาษาไผ่ · PHS site archive\nformat = {FORMAT}\nname = {}\narch = {}\nos = {}\nbuilt = {}\nsource_sha256 = {}\nprogram_sha256 = {}\n",
+            "# ภาษาไผ่ · PHS site archive\nformat = {FORMAT}\nname = {}\narch = {}\nos = {}\nbuilt = {}\nbuild = {}\npages = {}\nsource_sha256 = {}\nprogram_sha256 = {}\n",
             quote(&info.name),
             quote(&info.arch),
             quote(&info.os),
             info.built,
+            quote(&info.build),
+            quote(&info.pages.join(" ")),
             quote(&source_hash(root)?),
             quote(&hex(&phai_crypto::Sha256::digest(&bin)))
         );
@@ -145,6 +153,45 @@ pub fn source_hash(root: &Path) -> io::Result<String> {
     Ok(hex(&h.finish()))
 }
 
+/// The id `phs build` writes as the site's `BUILD` (phs::Build): the first 12 hex of SHA-256 over
+/// what the site is made of, as [`source_hash`], without the files phs writes from it (they hold
+/// the id: `phs_site.rs`, `*_page.rs`, `*_part.rs`) and with phs's own version (a new phs makes
+/// another program from the same pages). The same files give the same id on any machine.
+pub fn build_id(root: &Path) -> io::Result<String> {
+    let mut files = Vec::new();
+    for top in ["src", "pages", "layouts", "parts", "public"] {
+        let d = root.join(top);
+        if d.is_dir() {
+            walk(&d, &mut files)?;
+        }
+    }
+    for f in ["Cargo.toml", "Cargo.lock"] {
+        if root.join(f).is_file() {
+            files.push(root.join(f));
+        }
+    }
+    let mut named: Vec<(String, PathBuf)> = files
+        .into_iter()
+        .map(|f| (f.strip_prefix(root).unwrap_or(&f).to_string_lossy().replace('\\', "/"), f))
+        .filter(|(n, _)| {
+            let base = n.rsplit('/').next().unwrap_or(n);
+            !(base == "phs_site.rs" || base.ends_with("_page.rs") || base.ends_with("_part.rs") || base.starts_with('.') || base.ends_with(".phs-tmp"))
+        })
+        .collect();
+    named.sort();
+    let mut h = phai_crypto::Sha256::new();
+    h.update(concat!("phs ", env!("CARGO_PKG_VERSION")).as_bytes());
+    h.update(&[0]);
+    for (name, f) in named {
+        let data = fs::read(&f)?;
+        h.update(name.as_bytes());
+        h.update(&[0]);
+        h.update(&(data.len() as u64).to_be_bytes());
+        h.update(&data);
+    }
+    Ok(hex(&h.finish())[..12].to_string())
+}
+
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
     for e in fs::read_dir(dir)? {
         let e = e?;
@@ -198,7 +245,37 @@ fn info_of(text: &str, file: &str) -> Result<Info, String> {
         return Err(format!("{file}: .phsa รุ่น {format} ใหม่กว่า phs นี้ (รู้จักถึงรุ่น {FORMAT}): อัปเดต phs / format {format} is newer than this phs"));
     }
     let need = |k: &str| c.str(k).and_then(|v| v.ok_or(format!("{file}: ไม่มี {k} / no {k}")));
-    Ok(Info { name: need("name")?, arch: need("arch")?, os: need("os")?, built: c.int("built")?.unwrap_or(0) })
+    // a page is a path, percent-encoded by pack: anything else is left out, never asked for
+    let pages = c.str("pages")?.unwrap_or_default().split(' ').filter(|p| page_path_ok(p)).take(PAGES_MOST).map(String::from).collect();
+    Ok(Info { name: need("name")?, arch: need("arch")?, os: need("os")?, built: c.int("built")?.unwrap_or(0), build: c.str("build")?.unwrap_or_default(), pages })
+}
+
+/// The most pages a `.phsa` lists: a new version is asked for each before it swaps.
+pub const PAGES_MOST: usize = 2000;
+
+/// A page as `pages` holds it: `/` then only what a URL path may hold unescaped (`%XX` for the
+/// rest), so it goes into a request line as it is.
+pub fn page_path_ok(p: &str) -> bool {
+    p.starts_with('/') && p.len() <= 2048 && p.bytes().all(|b| b.is_ascii_alphanumeric() || b"/-._~%".contains(&b)) && !p.split('/').any(|s| s == "." || s == "..")
+}
+
+/// A page's route as a path for `pages`: `["manual", "ติดตั้ง"]` → `/manual/%E0%B8%95...`.
+pub fn page_path(route: &[String]) -> String {
+    let mut out = String::new();
+    for part in route {
+        out.push('/');
+        for b in part.bytes() {
+            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                out.push(b as char);
+            } else {
+                out.push_str(&format!("%{b:02X}"));
+            }
+        }
+    }
+    if out.is_empty() {
+        out.push('/');
+    }
+    out
 }
 
 /// Unpacks into `dest` (which must not exist), through a folder beside it.
@@ -327,6 +404,29 @@ mod tests {
     }
 
     #[test]
+    fn pages_as_paths_and_the_build_id() {
+        assert_eq!(page_path(&[]), "/");
+        assert_eq!(page_path(&["manual".into(), "ติด ตั้ง".into()]), "/manual/%E0%B8%95%E0%B8%B4%E0%B8%94%20%E0%B8%95%E0%B8%B1%E0%B9%89%E0%B8%87");
+        assert!(page_path_ok("/") && page_path_ok("/manual/%E0%B8%95") && page_path_ok(&page_path(&["a b".into()])));
+        for bad in ["", "manual", "/a b", "/a\r\nHost: x", "/../etc", "/a/./b", "/a?x=1"] {
+            assert!(!page_path_ok(bad), "{bad:?}");
+        }
+        // the files phs writes from the pages are not counted (they hold the id); the rest are
+        let d = scratch("build-id");
+        fs::create_dir_all(d.join("pages")).unwrap();
+        fs::create_dir_all(d.join("src")).unwrap();
+        fs::write(d.join("pages/index.phs"), "<p>ไผ่</p>").unwrap();
+        let a = build_id(&d).unwrap();
+        assert_eq!(a.len(), 12);
+        fs::write(d.join("pages/index_page.rs"), "// Written by phs").unwrap();
+        fs::write(d.join("src/phs_site.rs"), "pub const BUILD").unwrap();
+        assert_eq!(build_id(&d).unwrap(), a);
+        fs::write(d.join("pages/index.phs"), "<p>ไผ่ไทย</p>").unwrap();
+        assert_ne!(build_id(&d).unwrap(), a);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn packs_and_unpacks_whole() {
         let d = scratch("whole");
         let site = d.join("site");
@@ -334,7 +434,7 @@ mod tests {
         fs::write(site.join("public/site.css"), "body{}").unwrap();
         fs::write(site.join("public/รูป/ไผ่.svg"), "<svg/>").unwrap();
         fs::write(d.join("prog"), b"\x7fELF...").unwrap();
-        let info = Info { name: "ร้านไผ่".into(), arch: std::env::consts::ARCH.into(), os: std::env::consts::OS.into(), built: 1 };
+        let info = Info { name: "ร้านไผ่".into(), arch: std::env::consts::ARCH.into(), os: std::env::consts::OS.into(), built: 1, build: "a1b2c3d4e5f6".into(), pages: vec!["/".into(), "/manual/%E0%B8%95".into()] };
         let out = d.join("shop.phsa");
         pack(&site, &d.join("prog"), &info, &out).unwrap();
         assert_eq!(read_info(&out).unwrap(), info);

@@ -614,3 +614,9 @@ Commit 59eaf59 (F-13 ถึง F-19) และ commit นี้ (F-20 ถึง 
   เทสต์ `serve::tests::port_0_is_not_a_low_port` (unix) รันบน VPS แล้ว: 33 เทสต์ของ phs ผ่าน ส่ง phs ตัวใหม่ขึ้น VPS แล้ว รุ่นใหม่ของเว็บขึ้นเอง
 - ในเครื่อง: http://localhost/phai-phs/ ส่งต่อ (302) ไป http://phai-phs.localhost/ (`RedirectMatch` ใน `extra/phai-phs.conf`)
   โฟลเดอร์ `D:\DesktopServer\www\phai-phs` (ไฟล์ .html ที่ export ไว้) ยังอยู่แต่ไม่มีใครเข้าถึงแล้ว ลบได้เมื่อเจ้านายตกลง
+- รุ่นเว็บ (2026-12-13, เจ้านาย: "เราไม่สามารถรู้เลยว่า เว็บทำงานถูกต้อง หรือได้ เวอร์ชั่นใหม่หรือยัง"):
+  `phs::Build` (crates/phs/src/build.rs), `BUILD` ใน phs_site.rs (phs-compile `Site.build`), รหัสจาก `phsa::build_id`
+  เวลาคงไว้จาก phs_site.rs เดิมเมื่อรหัสเท่าเดิม (`build_stamp` ใน main.rs: build ซ้ำไม่เปลี่ยนไฟล์ phs check ตรงกัน)
+  `.phsa` มี `build` และ `pages` (หน้าที่ไม่มี [param], percent-encoded) phs serve ถามทุกหน้า (ไม่เกิน 120 วินาทีรวม)
+  `run/<site>/.status` (0600) เขียนโดย phs serve, `phs status` (หรือ `phs serve status`) อ่าน; เทสต์ serve.rs มีรุ่นที่หน้า /boom ตอบ 500
+  ใช้ phs ใหม่แล้วไฟล์ phs_site.rs เก่าต้อง build ใหม่ (phs check บอก out of date): ทำแล้วกับทุกเว็บในที่เก็บนี้

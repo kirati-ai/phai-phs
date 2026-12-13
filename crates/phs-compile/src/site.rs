@@ -223,6 +223,9 @@ pub struct Site {
     pub site_rs: Option<String>,
     /// Warnings that do not stop the build (names only case tells apart).
     pub warnings: Vec<String>,
+    /// Which build this is, written as `BUILD` (`phs::Build`): its id and when it was first
+    /// built (phs fills it in; `None` writes an empty one).
+    pub build: Option<(String, i64)>,
 }
 
 fn rel(root: &Path, p: &Path) -> String {
@@ -580,13 +583,16 @@ pub fn build(site: &Site, name: &str, release: bool) -> std::result::Result<Buil
     }
 
     let (db_decl, open_db) = if has_db { ("pub use site::Db;\n", "site::open_db()") } else { ("pub type Db = ();\n", "Ok(())") };
+    let (build_id, build_at) = site.build.as_ref().map(|(i, a)| (i.as_str(), *a)).unwrap_or(("", 0));
     let site_mod = if site.site_rs.is_some() { "#[path = \"site.rs\"]\npub mod site;\n" } else { "pub mod site {}\n" };
     let code = format!(
         "{HEADER} from this site's pages/, parts/ and layouts/: do not edit (docs/phs.md 1).\n\
 #![allow(dead_code, unused_imports, unused_variables, non_snake_case, clippy::all)]\n\n\
 {site_mod}{db_decl}\n\
+/// Which build of the site this is (phs build writes it from what the site is made of).\n\
+pub const BUILD: phs::Build = phs::Build {{ id: {}, at: {} }};\n\n\
 /// What every page and `.rs` of this site sees.\n\
-pub mod prelude {{\n    pub use phs::prelude::*;\n    pub use super::Db;\n    pub use super::site::*;\n}}\n\n\
+pub mod prelude {{\n    pub use phs::prelude::*;\n    pub use super::Db;\n    pub use super::site::*;\n    pub use super::BUILD;\n}}\n\n\
 {decls}\n\
 pub static ROUTES: &[phs::Route] = &[\n{routes}];\n\n\
 fn open_db() -> phs::Result<Db> {{\n    {open_db}\n}}\n\n\
@@ -594,6 +600,8 @@ fn call(i: usize, req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs
 {handlers}\n\
 /// The site, for `phs::run(phs_site::SITE)`.\n\
 pub const SITE: phs::Site<Db> = phs::Site {{ name: {}, routes: ROUTES, call, open_db }};\n",
+        gen::literal(build_id),
+        build_at,
         gen::literal(name)
     );
     built.files.push(("src/phs_site.rs".into(), code));

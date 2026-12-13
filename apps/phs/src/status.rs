@@ -76,6 +76,55 @@ pub fn summary(text: &str) -> Summary {
 }
 
 /// `phs serve status`: every site's log, read from its last 4 MB.
+/// Each site's versions, from `run/<site>/.status` (phs serve writes it): Thai, then English.
+pub fn versions(state: &Path) -> Result<(), String> {
+    let run = state.join("run");
+    let Ok(dirs) = std::fs::read_dir(&run) else {
+        println!("ยังไม่มีเว็บที่ phs serve เริ่ม ({}) / no site started yet", run.display());
+        return Ok(());
+    };
+    let mut sites: Vec<_> = dirs.flatten().filter(|d| d.path().is_dir()).map(|d| d.file_name().to_string_lossy().into_owned()).collect();
+    sites.sort();
+    for site in sites {
+        let f = crate::serve::state_file(state, &site);
+        let Ok(text) = std::fs::read_to_string(&f) else {
+            println!("{site}: ยังไม่มีข้อมูลรุ่น (phs serve รุ่นก่อนไม่ได้จด) / no versions written yet");
+            continue;
+        };
+        let st = crate::serve::State::parse(&text, &f.display().to_string())?;
+        print!("{}", versions_text(&site, &st));
+    }
+    Ok(())
+}
+
+/// A moment as `2026-12-13 09:05 UTC`.
+fn when(unix: i64) -> String {
+    phs::Build { id: "", at: unix }.utc()
+}
+
+/// What [`versions`] prints for one site.
+pub fn versions_text(site: &str, st: &crate::serve::State) -> String {
+    let mut t = String::new();
+    match &st.running {
+        Some((v, b, since)) => {
+            let b = if b.is_empty() { "(ไม่มีรหัส / none)".to_string() } else { b.clone() };
+            t.push_str(&format!("{site}: รันรุ่นเว็บ {b} ตั้งแต่ {} ตรวจ {} หน้าก่อนเริ่ม / running build {b} since then, {} page(s) checked first\n", when(*since), st.pages, st.pages));
+            t.push_str(&format!("  ไฟล์ / file version {v}\n"));
+        }
+        None => t.push_str(&format!("{site}: ไม่มีรุ่นที่รันอยู่ / none running\n")),
+    }
+    if let Some((v, b, ok, why, at)) = &st.last {
+        let same = st.running.as_ref().is_some_and(|(r, _, _)| r == v);
+        if *ok && same {
+            t.push_str(&format!("  รุ่นล่าสุดที่วางคือรุ่นนี้ รับเมื่อ {} / the last one put in is this one\n", when(*at)));
+        } else if !*ok {
+            let b = if b.is_empty() { v.as_str() } else { b.as_str() };
+            t.push_str(&format!("  รุ่นล่าสุดที่วาง ({b}) ถูกปฏิเสธเมื่อ {}: {why} / the last one put in was refused\n", when(*at)));
+        }
+    }
+    t
+}
+
 pub fn status(log_dir: &Path) -> Result<(), String> {
     let mut logs: Vec<_> = std::fs::read_dir(log_dir).map_err(|e| format!("{}: {e}", log_dir.display()))?.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "log")).collect();
     logs.sort();

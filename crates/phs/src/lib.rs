@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod build;
 pub mod esc;
 pub mod fastcgi;
 pub mod files;
@@ -22,6 +23,7 @@ pub mod thai;
 pub mod upload;
 pub mod wall;
 
+pub use build::Build;
 pub use esc::ToJson;
 pub use out::{render_html, Html, IsHtml, MemoryWire, Out, Wire};
 pub use request::{not_found, Body, Error, FieldError, FromField, FromForm, Login, NotFound, Reply, Request, Result};

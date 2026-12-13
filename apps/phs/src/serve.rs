@@ -6,7 +6,8 @@
 //! - a site that dies: started again, waiting 1, 2, 4... up to 60 seconds while it keeps dying
 //!   within 10 seconds of starting;
 //! - a new `.phsa` copied over the old: the new version is first started on a port of its own and
-//!   asked for `/`; only when it answers below 500 is it started on the site's address, and the
+//!   asked for every page it lists (`pages` in its phsa.toml; `/` for an older one); only when
+//!   each answers below 500 is it started on the site's address, and the
 //!   old one is told to finish what it has and end (its stop file); the new one waits for the
 //!   address. A version that does not start is said in the log and the old one goes on.
 //! - a `.phsa` half copied: read only when its size and time have stayed the same for 2 seconds;
@@ -327,6 +328,58 @@ struct Site {
     checked: Option<(String, i64)>,
     /// The `built` of the version last started, from `.built`: an older signed one is refused.
     built: Option<i64>,
+    /// What the `.phsa` of the version checked says (its build and pages).
+    info: Option<(String, phsa::Info)>,
+    /// What `phs serve status` shows: the version running, and the last one put in and what
+    /// became of it.
+    state: State,
+}
+
+/// A site's versions as `phs serve status` shows them (`run/<site>/.status`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct State {
+    /// The version running: the `.phsa`'s version, its build, since when (seconds since 1970).
+    pub running: Option<(String, String, i64)>,
+    /// The last version put in: version, build, accepted or not, why not, when.
+    pub last: Option<(String, String, bool, String, i64)>,
+    /// How many pages the version running was checked on before it was started.
+    pub pages: usize,
+}
+
+impl State {
+    pub fn text(&self) -> String {
+        use crate::conf::quote;
+        let mut t = String::from("# phs serve: this site's versions (phs serve status)\n");
+        if let Some((v, b, since)) = &self.running {
+            t.push_str(&format!("running = {}\nrunning_build = {}\nrunning_since = {since}\nchecked_pages = {}\n", quote(v), quote(b), self.pages));
+        }
+        if let Some((v, b, ok, why, at)) = &self.last {
+            t.push_str(&format!("last = {}\nlast_build = {}\nlast_ok = {ok}\nlast_why = {}\nlast_at = {at}\n", quote(v), quote(b), quote(why)));
+        }
+        t
+    }
+
+    pub fn parse(text: &str, file: &str) -> Result<State, String> {
+        let c = Conf::parse(text, file)?;
+        let running = match c.str("running")? {
+            Some(v) => Some((v, c.str("running_build")?.unwrap_or_default(), c.int("running_since")?.unwrap_or(0))),
+            None => None,
+        };
+        let last = match c.str("last")? {
+            Some(v) => Some((v, c.str("last_build")?.unwrap_or_default(), c.bool("last_ok")?.unwrap_or(false), c.str("last_why")?.unwrap_or_default(), c.int("last_at")?.unwrap_or(0))),
+            None => None,
+        };
+        Ok(State { running, last, pages: c.int("checked_pages")?.unwrap_or(0).max(0) as usize })
+    }
+}
+
+/// Where a site's [`State`] is kept.
+pub fn state_file(state: &Path, site: &str) -> PathBuf {
+    state.join("run").join(site).join(".status")
+}
+
+fn unix_now() -> i64 {
+    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
 /// Which `.phsa` this is: its time to the nanosecond, its size and (on Unix) its inode, so a new
@@ -381,13 +434,18 @@ fn read_built(f: &Path) -> Option<i64> {
 
 /// Written beside and renamed into place: a stop half way leaves the old number, never none.
 fn write_built(f: &Path, built: i64) -> std::io::Result<()> {
+    write_whole(f, &format!("{built}\n"))
+}
+
+/// Written beside and renamed into place, root's alone (0600).
+fn write_whole(f: &Path, text: &str) -> std::io::Result<()> {
     let tmp = f.with_extension("tmp");
     let mut o = fs::OpenOptions::new();
     o.write(true).create(true).truncate(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
     let mut file = o.open(&tmp)?;
-    file.write_all(format!("{built}\n").as_bytes())?;
+    file.write_all(text.as_bytes())?;
     file.sync_all()?;
     drop(file);
     fs::rename(&tmp, f)
@@ -631,8 +689,10 @@ impl Site {
         Ok((Run { version: version.to_string(), dir: dir.to_path_buf(), child, started: Instant::now() }, Some(rx)))
     }
 
-    /// The new version on a port of its own, asked for `/`: does it start and answer?
-    fn probe(&mut self, eng: &Engine, version: &str, dir: &Path) -> Result<(), String> {
+    /// The new version on a port of its own, asked for each of its pages (`/` when it lists none):
+    /// does it start, and does every page answer below 500? At most [`PROBE_TIME`] in all: a site
+    /// whose pages take longer is started on those checked, and the log says how many.
+    fn probe(&mut self, eng: &Engine, version: &str, dir: &Path, pages: &[String]) -> Result<usize, String> {
         let (mut run, rx) = self.start(eng, version, dir, "127.0.0.1:0", true)?;
         let rx = rx.unwrap();
         let result = (|| {
@@ -648,11 +708,20 @@ impl Site {
                     return Err("ไม่บอกที่อยู่ใน 30 วินาที / did not listen in 30 s".into());
                 }
             };
-            let r = phai_get(&addr, "/").map_err(|e| format!("ถาม / ไม่ได้: {e}"))?;
-            if r >= 500 {
-                return Err(format!("/ ตอบ {r}"));
+            let root = ["/".to_string()];
+            let pages = if pages.is_empty() { &root[..] } else { pages };
+            let t = Instant::now();
+            for (n, page) in pages.iter().enumerate() {
+                if t.elapsed() > PROBE_TIME {
+                    say(&self.log, &format!("{} รุ่น {version}: ตรวจได้ {n} จาก {} หน้าใน {} วินาที / checked {n} of {} pages in time", self.conf.name, pages.len(), PROBE_TIME.as_secs(), pages.len()));
+                    return Ok(n);
+                }
+                let r = phai_get(&addr, page).map_err(|e| format!("ถาม {page} ไม่ได้ / cannot ask for {page}: {e}"))?;
+                if r >= 500 {
+                    return Err(format!("หน้า {page} ตอบ {r} / page {page} answered {r}"));
+                }
             }
-            Ok(())
+            Ok(pages.len())
         })();
         run.tell_to_stop();
         let t = Instant::now();
@@ -803,29 +872,38 @@ impl Site {
                                 ));
                             }
                         }
-                        Ok(info.built)
+                        Ok(info)
                     });
                 let _ = fs::remove_file(&copy);
                 match got {
-                    Ok(b) => {
-                        self.checked = Some((version.clone(), b));
+                    Ok(info) => {
+                        self.checked = Some((version.clone(), info.built));
+                        let b = info.built;
+                        self.info = Some((version.clone(), info));
                         b
                     }
                     Err(e) => {
                         say(&self.log, &format!("{}: {e}", self.conf.name));
                         let _ = fs::remove_dir_all(&dir);
+                        self.last_was(eng, &version, false, &e);
                         self.bad = Some(version);
                         return;
                     }
                 }
             }
         };
+        let pages = self.info.as_ref().filter(|(v, _)| *v == version).map(|(_, i)| i.pages.clone()).unwrap_or_default();
+        let mut checked_pages = 0;
         if self.current.is_some() {
-            if let Err(e) = self.probe(eng, &version, &dir) {
-                say(&self.log, &format!("{} รุ่น {version} ใช้ไม่ได้: {e} คงรุ่น {} ไว้ / version does not start, keeping the running one", self.conf.name, running.unwrap_or_default()));
-                self.bad = Some(version);
-                let _ = fs::remove_dir_all(&dir);
-                return;
+            match self.probe(eng, &version, &dir, &pages) {
+                Ok(n) => checked_pages = n,
+                Err(e) => {
+                    say(&self.log, &format!("{} รุ่น {version} ใช้ไม่ได้: {e} คงรุ่น {} ไว้ / version does not start, keeping the running one", self.conf.name, running.unwrap_or_default()));
+                    self.last_was(eng, &version, false, &e);
+                    self.bad = Some(version);
+                    let _ = fs::remove_dir_all(&dir);
+                    return;
+                }
             }
         }
         let listen = self.conf.listen.clone();
@@ -840,6 +918,14 @@ impl Site {
                 }
                 self.current = Some(run);
                 self.bad = None;
+                let build = self.build_of(&version);
+                // the same version started again (it died): what was checked for it still holds
+                let again = self.state.running.as_ref().is_some_and(|(v, _, _)| *v == version);
+                if !again {
+                    self.state.pages = checked_pages;
+                }
+                self.state.running = Some((version.clone(), build, unix_now()));
+                self.last_was(eng, &version, true, "");
                 if self.built != Some(built) {
                     self.built = Some(built);
                     if let Err(e) = write_built(&built_file(&eng.state, &self.conf.name), built) {
@@ -852,6 +938,21 @@ impl Site {
                 self.failures += 1;
                 self.next_try = Instant::now() + Duration::from_secs((1u64 << self.failures.min(6)).min(60));
             }
+        }
+    }
+
+    /// The build id the `.phsa` of `version` gave, if known.
+    fn build_of(&self, version: &str) -> String {
+        self.info.as_ref().filter(|(v, _)| v == version).map(|(_, i)| i.build.clone()).unwrap_or_default()
+    }
+
+    /// The last version put in and what became of it, written for `phs serve status`.
+    fn last_was(&mut self, eng: &Engine, version: &str, ok: bool, why: &str) {
+        let build = self.build_of(version);
+        self.state.last = Some((version.to_string(), build, ok, why.to_string(), unix_now()));
+        let f = state_file(&eng.state, &self.conf.name);
+        if let Err(e) = f.parent().map_or(Ok(()), fs::create_dir_all).and_then(|_| write_whole(&f, &self.state.text())) {
+            say(&self.log, &format!("{}: {}: {e}", self.conf.name, f.display()));
         }
     }
 
@@ -880,6 +981,9 @@ impl Site {
         }
     }
 }
+
+/// How long the check of a new version's pages may take in all.
+const PROBE_TIME: Duration = Duration::from_secs(120);
 
 /// A plain GET, for the probe: the status.
 fn phai_get(addr: &str, path: &str) -> std::io::Result<u16> {
@@ -956,7 +1060,7 @@ pub fn serve(eng: &Engine, stop: &std::sync::atomic::AtomicBool) -> Result<(), S
                 if built.is_none() && file.exists() {
                     say(&log, &format!("{}: {} อ่านไม่ได้: ไม่รู้รุ่นที่เริ่มล่าสุด / cannot be read: the last version started is not known", conf.name, file.display()));
                 }
-                Site { conf, log, current: None, stopping: Vec::new(), failures: 0, next_try: Instant::now(), seen: None, bad: None, said: String::new(), checked: None, built }
+                Site { conf, log, current: None, stopping: Vec::new(), failures: 0, next_try: Instant::now(), seen: None, bad: None, said: String::new(), checked: None, built, info: None, state: State::default() }
             });
         }
         for s in sites.values_mut() {
@@ -1011,6 +1115,21 @@ mod tests {
         assert!(super::low_port_allowed("127.0.0.1:0").is_ok());
         assert!(super::low_port_allowed("127.0.0.1:9101").is_ok());
         assert!(super::low_port_allowed("not an address").is_ok());
+    }
+
+    #[test]
+    fn a_site_s_versions_written_and_read_back() {
+        let st = State {
+            running: Some(("1797152614-1-2-3".into(), "a1b2c3d4e5f6".into(), 1_797_152_700)),
+            last: Some(("1797152700-1-2-3".into(), "ffeeddccbbaa".into(), false, "หน้า /boom ตอบ 500 / page /boom answered 500 \"quoted\"".into(), 1_797_152_760)),
+            pages: 26,
+        };
+        assert_eq!(State::parse(&st.text(), "t").unwrap(), st);
+        let shown = crate::status::versions_text("site", &st);
+        assert!(shown.contains("site: รันรุ่นเว็บ a1b2c3d4e5f6 ตั้งแต่ 2026-12-13 09:05 UTC ตรวจ 26 หน้า"), "{shown}");
+        assert!(shown.contains("(ffeeddccbbaa) ถูกปฏิเสธเมื่อ 2026-12-13 09:06 UTC: หน้า /boom ตอบ 500"), "{shown}");
+        assert_eq!(State::parse(&State::default().text(), "t").unwrap(), State::default());
+        assert!(crate::status::versions_text("site", &State::default()).contains("none running"));
     }
 
     #[test]

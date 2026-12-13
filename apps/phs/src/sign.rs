@@ -249,7 +249,7 @@ mod tests {
         let program = d.join("prog");
         fs::write(&program, b"\x7fELF program").unwrap();
         let out = d.join("x.phsa");
-        let info = crate::phsa::Info { name: "x".into(), arch: std::env::consts::ARCH.into(), os: std::env::consts::OS.into(), built: 1 };
+        let info = crate::phsa::Info { name: "x".into(), arch: std::env::consts::ARCH.into(), os: std::env::consts::OS.into(), built: 1, build: String::new(), pages: Vec::new() };
         crate::phsa::pack(&site, &program, &info, &out).unwrap();
         out
     }
