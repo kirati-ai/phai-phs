@@ -37,11 +37,11 @@ pub use out::{render_html, Html, IsHtml, MemoryWire, Out, Wire};
 pub use request::{not_found, Body, Error, FieldError, FromField, FromForm, Login, NotFound, Reply, Request, Result};
 pub use route::{Route, Seg};
 pub use server::{run, serve, Answer, Config, Server, Site};
-pub use thai::{baht, money, t, thai_date, thai_date_of, thai_date_short, thai_digits};
+pub use thai::{baht, money, t, MoneyText, thai_date, thai_date_of, thai_date_short, thai_digits};
 pub use upload::Upload;
 
 /// What every page and its `.rs` see (docs/phs.md 4).
 pub mod prelude {
-    pub use crate::{baht, money, not_found, phs_put, t, thai_date, thai_date_of, thai_date_short, thai_digits};
+    pub use crate::{baht, money, not_found, phs_put, phs_put_url, t, thai_date, thai_date_of, thai_date_short, thai_digits};
     pub use crate::{form, impl_json, FromForm, Html, Out, Reply, Request, Result, ToJson, Upload};
 }

@@ -447,22 +447,91 @@ impl HttpWire<'_> {
         if matches!(framing, phai_http::Framing::Close) {
             self.keep = false;
         }
-        let mut r = phai_http::Response::new(status);
-        r.headers = crate::out::clean_fields(fields);
-        if r.header("Server").is_none() {
-            r.headers.push(("Server".into(), "phs".into()));
-        }
-        if let Some(t) = self.began {
-            r.headers.push(("Server-Timing".into(), crate::out::server_timing(t.elapsed())));
-        }
+        // the page's fields as they are, borrowed (out::clean_fields's rules: phai-http leaves out
+        // a name that is not a token, the framing and Date, and controls in values; never
+        // `Status` or `Connection`, which only the server says), then Server unless the page set
+        // one, then how long it took: nothing copied, nothing allocated (it runs for every answer)
+        let timing = self.began.map(|t| crate::out::ServerTiming::new(t.elapsed()));
         // the watch may have given up on this page and answered 503 itself: then not a byte more
         if self.slot.is_some_and(|s| !s.claim()) {
             self.keep = false;
             return Err(io::Error::new(io::ErrorKind::TimedOut, "the page ran past its time limit"));
         }
         self.started = true;
-        r.head_framed_kept_into(now_unix(), framing, self.keep, out);
+        head_of(status, fields, timing.as_ref().map(|t| t.as_str()), now_unix(), framing, self.keep, out);
         Ok(())
+    }
+}
+
+/// The head of an answer over HTTP, written onto `out` (see [`HttpWire::head_into`]).
+fn head_of(status: u16, fields: &[(String, String)], timing: Option<&str>, now: u64, framing: phai_http::Framing, keep: bool, out: &mut Vec<u8>) {
+    let page = fields
+        .iter()
+        .filter(|(n, _)| !n.eq_ignore_ascii_case("status") && !n.eq_ignore_ascii_case("connection"))
+        .map(|(n, v)| (n.as_str(), v.as_str()));
+    let server = (!page.clone().any(|(n, _)| n.eq_ignore_ascii_case("Server"))).then_some(("Server", "phs"));
+    let all = page.chain(server).chain(timing.map(|t| ("Server-Timing", t)));
+    phai_http::head_fields_into(status, all, now, framing, keep, out);
+}
+
+#[cfg(test)]
+mod head_tests {
+    use phai_http::Framing;
+
+    /// How the head was made until 2026-12-13: the fields copied clean, then a Response.
+    fn before(status: u16, fields: &[(String, String)], timing: Option<&str>, now: u64, framing: Framing, keep: bool) -> Vec<u8> {
+        let mut r = phai_http::Response::new(status);
+        r.headers = crate::out::clean_fields(fields);
+        if r.header("Server").is_none() {
+            r.headers.push(("Server".into(), "phs".into()));
+        }
+        if let Some(t) = timing {
+            r.headers.push(("Server-Timing".into(), t.into()));
+        }
+        let mut out = Vec::new();
+        r.head_framed_kept_into(now, framing, keep, &mut out);
+        out
+    }
+
+    #[test]
+    fn the_head_is_written_as_before() {
+        let f = |v: &[(&str, &str)]| v.iter().map(|(n, v)| (n.to_string(), v.to_string())).collect::<Vec<_>>();
+        let cases = [
+            f(&[]),
+            f(&[("Content-Type", "text/html; charset=utf-8"), ("Content-Security-Policy", "default-src 'self'; script-src 'nonce-abc'")]),
+            f(&[("server", "mine"), ("X-A", "1")]),
+            f(&[("SERVER", "mine")]),
+            f(&[("Content-Length", "5"), ("transfer-encoding", "chunked"), ("Connection", "keep-alive"), ("Status", "200"), ("Date", "x"), ("STATUS", "1")]),
+            f(&[("Bad Name", "x"), ("Bad:Name", "y"), ("", "z"), ("X-Ok", "a\r\nSet-Cookie: evil\0b\tc")]),
+            f(&[("Set-Cookie", "a=1"), ("Set-Cookie", "b=2"), ("X-Thai", "ไผ่")]),
+        ];
+        for fields in &cases {
+            for status in [200u16, 204, 304, 404, 101, 999, 0] {
+                for timing in [None, Some("phs;dur=0.412")] {
+                    for framing in [Framing::Length(10), Framing::Chunked, Framing::Close, Framing::None] {
+                        for keep in [true, false] {
+                            let mut now = Vec::new();
+                            super::head_of(status, fields, timing, 1_797_000_000, framing, keep, &mut now);
+                            let was = before(status, fields, timing, 1_797_000_000, framing, keep);
+                            assert_eq!(String::from_utf8_lossy(&now), String::from_utf8_lossy(&was), "{fields:?} {status} {timing:?} {keep}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn server_timing_on_the_stack() {
+        use std::time::Duration;
+        for us in [0u64, 1, 999, 1000, 412, 1_234_567, u64::MAX] {
+            let d = Duration::from_micros(us);
+            let u = d.as_micros();
+            assert_eq!(crate::out::ServerTiming::new(d).as_str(), format!("phs;dur={}.{:03}", u / 1000, u % 1000));
+        }
+        let most = Duration::MAX;
+        let u = most.as_micros();
+        assert_eq!(crate::out::server_timing(most), format!("phs;dur={}.{:03}", u / 1000, u % 1000));
     }
 }
 

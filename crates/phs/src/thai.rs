@@ -24,7 +24,9 @@ money_int!(i8 i16 i32 i64 i128 isize u8 u16 u32 u64 usize);
 impl Money for f64 {
     fn satang(&self) -> i128 {
         if self.is_finite() {
-            (self * 100.0).round() as i128
+            let r = (self * 100.0).round();
+            // through i64 when it fits (one instruction; as i128 is a call): the same number
+            if r.abs() < 9.0e18 { r as i64 as i128 } else { r as i128 }
         } else {
             0
         }
@@ -41,56 +43,152 @@ impl<T: Money + ?Sized> Money for &T {
     }
 }
 
-/// `1,234.50 บาท`; `-5.00 บาท`.
-pub fn baht(n: impl Money) -> String {
-    let mut out = String::with_capacity(40);
-    write_money(n.satang(), &mut out);
-    out.push_str(" บาท");
-    out
+/// `1,234.50 บาท`; `-5.00 บาท`. A [`MoneyText`]: shown as a string is, made on the stack.
+#[inline]
+pub fn baht(n: impl Money) -> MoneyText {
+    MoneyText::of(n.satang(), " บาท".as_bytes())
 }
 
 /// `1,234.50`, without the word.
-pub fn money(n: impl Money) -> String {
-    let mut out = String::with_capacity(32);
-    write_money(n.satang(), &mut out);
-    out
+#[inline]
+pub fn money(n: impl Money) -> MoneyText {
+    MoneyText::of(n.satang(), b"")
 }
 
-/// Money written straight into `out`: digits made on the stack, one string, no formatting
-/// machinery (it runs for every row of every price list: 25 % of such a page's time once).
-fn write_money(satang: i128, out: &mut String) {
-    if satang < 0 {
-        out.push('-');
-    }
-    let s = satang.unsigned_abs();
-    // the most an i128 has: 39 digits and 12 commas
-    let mut buf = [0u8; 56];
-    let mut at = buf.len();
-    let (mut whole, cents) = match u64::try_from(s) {
-        // u64 division is a single instruction; u128 a call
-        Ok(v) => ((v / 100) as u128, (v % 100) as u8),
-        Err(_) => (s / 100, (s % 100) as u8),
-    };
-    at -= 3;
-    buf[at] = b'.';
-    buf[at + 1] = b'0' + cents / 10;
-    buf[at + 2] = b'0' + cents % 10;
-    let mut n = 0;
-    loop {
-        if n > 0 && n % 3 == 0 {
+/// What [`baht`] and [`money`] give: the text, made on the stack (no allocation: they run for
+/// every row of every price list). Used where a string is: `<?= baht(x) ?>`, `format!("{}", ..)`,
+/// `.to_string()`, `==` with a `&str` or `String`, every `&str` method through `Deref`;
+/// `String::from(m)` or `.into()` where a `String` is wanted.
+#[derive(Clone, Copy)]
+pub struct MoneyText {
+    // the most there can be: "-", 39 digits, 12 commas, ".00" (55) and " บาท" (10)
+    buf: [u8; 72],
+    len: u8,
+}
+
+impl MoneyText {
+    // inline, so the text is made where it is used, not copied out (72 bytes, every row)
+    #[inline]
+    fn of(satang: i128, word: &[u8]) -> MoneyText {
+        let mut m = MoneyText { buf: [0; 72], len: 0 };
+        if satang < 0 {
+            m.push(b"-");
+        }
+        let s = satang.unsigned_abs();
+        // the most an i128 has: 39 digits and 12 commas
+        let mut buf = [0u8; 56];
+        let mut at = buf.len();
+        let (mut whole, cents) = match u64::try_from(s) {
+            // u64 division is a single instruction; u128 a call
+            Ok(v) => ((v / 100) as u128, (v % 100) as u8),
+            Err(_) => (s / 100, (s % 100) as u8),
+        };
+        at -= 3;
+        buf[at] = b'.';
+        buf[at + 1] = b'0' + cents / 10;
+        buf[at + 2] = b'0' + cents % 10;
+        let mut n = 0;
+        loop {
+            if n > 0 && n % 3 == 0 {
+                at -= 1;
+                buf[at] = b',';
+            }
             at -= 1;
-            buf[at] = b',';
+            buf[at] = b'0' + (whole % 10) as u8;
+            whole /= 10;
+            n += 1;
+            if whole == 0 {
+                break;
+            }
         }
-        at -= 1;
-        buf[at] = b'0' + (whole % 10) as u8;
-        whole /= 10;
-        n += 1;
-        if whole == 0 {
-            break;
-        }
+        m.push(&buf[at..]);
+        m.push(word);
+        m
     }
-    // only ASCII digits, commas and a dot were written
-    out.push_str(std::str::from_utf8(&buf[at..]).unwrap_or_default());
+
+    #[inline]
+    fn push(&mut self, b: &[u8]) {
+        let at = self.len as usize;
+        // never past the end: the sizes above are the most there can be
+        let n = b.len().min(self.buf.len() - at);
+        self.buf[at..at + n].copy_from_slice(&b[..n]);
+        self.len = (at + n) as u8;
+    }
+
+    /// The text's bytes: ASCII digits, `-`, `,`, `.` and the word บาท, so never anything that
+    /// HTML needs escaped (the page writes them as they are: `phs_put!`).
+    #[inline]
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.buf[..self.len as usize]
+    }
+
+    pub fn as_str(&self) -> &str {
+        // only whole UTF-8 characters were pushed
+        std::str::from_utf8(self.as_bytes()).unwrap_or_default()
+    }
+}
+
+impl std::ops::Deref for MoneyText {
+    type Target = str;
+    fn deref(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl AsRef<str> for MoneyText {
+    fn as_ref(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl Display for MoneyText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.pad(self.as_str())
+    }
+}
+
+impl std::fmt::Debug for MoneyText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(self.as_str(), f)
+    }
+}
+
+impl From<MoneyText> for String {
+    fn from(m: MoneyText) -> String {
+        m.as_str().to_string()
+    }
+}
+
+impl PartialEq for MoneyText {
+    fn eq(&self, o: &MoneyText) -> bool {
+        self.as_bytes() == o.as_bytes()
+    }
+}
+impl Eq for MoneyText {}
+impl PartialEq<str> for MoneyText {
+    fn eq(&self, o: &str) -> bool {
+        self.as_str() == o
+    }
+}
+impl PartialEq<&str> for MoneyText {
+    fn eq(&self, o: &&str) -> bool {
+        self.as_str() == *o
+    }
+}
+impl PartialEq<String> for MoneyText {
+    fn eq(&self, o: &String) -> bool {
+        self.as_str() == o
+    }
+}
+impl PartialEq<MoneyText> for &str {
+    fn eq(&self, o: &MoneyText) -> bool {
+        *self == o.as_str()
+    }
+}
+impl PartialEq<MoneyText> for String {
+    fn eq(&self, o: &MoneyText) -> bool {
+        self == o.as_str()
+    }
 }
 
 /// Arabic digits written as Thai: `๑๒๓`.
@@ -166,6 +264,22 @@ mod tests {
         assert_eq!(money(u64::MAX), "18,446,744,073,709,551,615.00");
         assert_eq!(money(i128::MAX / 100), "1,701,411,834,604,692,317,316,873,037,158,841,057.00");
         assert_eq!(money(i128::MIN / 100), "-1,701,411,834,604,692,317,316,873,037,158,841,057.00");
+        // through i64 and past it, the same satang
+        for x in [0.0, -0.0, 0.005, -0.005, 1e16, -1e16, 9.1e16, 9.3e16, 1e17, 1.5e30, -1.5e30, 92_233_720_368_547_758.0, 92_233_720_368_547_759.0] {
+            let r = (x * 100.0f64).round();
+            assert_eq!(x.satang(), r as i128, "{x}");
+        }
+        // past i128 / 100 the satang saturate: the longest there is, whole, with its word
+        assert_eq!(baht(i128::MIN), "-1,701,411,834,604,692,317,316,873,037,158,841,057.28 บาท");
+        assert_eq!(baht(f64::MAX), "1,701,411,834,604,692,317,316,873,037,158,841,057.27 บาท");
+        // used as a string is
+        let s: String = baht(1234.5).into();
+        assert_eq!(s, "1,234.50 บาท");
+        assert_eq!(baht(1234.5).to_string(), s);
+        assert_eq!(format!("[{:>14}]", money(5)), "[          5.00]");
+        assert_eq!(format!("{:?}", money(5)), "\"5.00\"");
+        assert!(baht(2).ends_with("บาท") && baht(2).len() == "2.00 บาท".len());
+        assert!("3.00" == money(3) && s == baht(1234.5));
         assert_eq!(thai_digits(2569), "๒๕๖๙");
         assert_eq!(arabic_digits("๑,๒๓๔"), "1,234");
         assert_eq!(thai_date(2026, 12, 12), "12 ธันวาคม 2569");

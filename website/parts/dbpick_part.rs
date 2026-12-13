@@ -9,7 +9,7 @@ pub fn render(part: &Part, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
     out.text("\">\n")?;
      for d in DBS { 
     out.text("<a href=\"")?;
-    out.url(&( d.href ))?;
+    phs_put_url!(out, ( d.href ))?;
     out.text("\"")?;
      if part == d.href { 
     out.text(" class=\"here\" aria-current=\"page\"")?;

@@ -715,68 +715,77 @@ impl Response {
     /// [`Response::head_framed_kept`] written onto the end of `out`: the head is made in place,
     /// field by field, with nothing allocated on the way (it runs for every answer).
     pub fn head_framed_kept_into(&self, now_unix: u64, body: Framing, keep: bool, out: &mut Vec<u8>) {
-        let keep = keep && !matches!(body, Framing::Close);
-        // the `status` field may have been set after `new`: checked again (outside 100..=599: 500)
-        let status = valid_status(self.status);
-        out.extend_from_slice(b"HTTP/1.1 ");
-        push_decimal(out, status as u64);
-        out.push(b' ');
-        out.extend_from_slice(reason(status).as_bytes());
-        out.extend_from_slice(b"\r\n");
-        let no_body = status == 204 || status == 304 || (100..200).contains(&status);
-        out.extend_from_slice(b"Date: ");
-        date::push_imf_fixdate(out, now_unix);
-        out.extend_from_slice(b"\r\n");
-        if self.header("Server").is_none() {
-            out.extend_from_slice(b"Server: phaid\r\n");
-        }
-        if !no_body {
-            match body {
-                Framing::Length(n) => {
-                    out.extend_from_slice(b"Content-Length: ");
-                    push_decimal(out, n);
-                    out.extend_from_slice(b"\r\n");
-                }
-                Framing::Chunked => out.extend_from_slice(b"Transfer-Encoding: chunked\r\n"),
-                Framing::Close | Framing::None => {}
-            }
-        }
-        let writes_connection = status != 101 && !keep;
-        if writes_connection {
-            out.extend_from_slice(b"Connection: close\r\n");
-        }
-        for (n, v) in &self.headers {
-            // a name that is not a token could end the line or the head (RFC 9110 5.1): left out
-            if !is_token(n.as_bytes()) {
-                continue;
-            }
-            // The framing is the `body` argument's alone: a second Content-Length or a
-            // Transfer-Encoding beside it is how response smuggling starts (RFC 9112 6.3). Date is
-            // the server's clock (RFC 9110 6.6.1), sent once; a Connection beside our `close` would
-            // contradict it (a 101's or a kept connection's own `Connection: Upgrade` goes through).
-            let is = |w: &str| n.eq_ignore_ascii_case(w);
-            if is("content-length") || is("transfer-encoding") || is("date") || (is("connection") && writes_connection) {
-                continue;
-            }
-            out.extend_from_slice(n.as_bytes());
-            out.extend_from_slice(b": ");
-            // a value never carries a line break, NUL or other control into the message (RFC 9110
-            // 5.5); bytes of 0x80 and up are parts of UTF-8 characters, never controls
-            let v = v.as_bytes();
-            if v.iter().any(|b| is_field_ctl(*b)) {
-                out.extend(v.iter().filter(|b| !is_field_ctl(**b)));
-            } else {
-                out.extend_from_slice(v);
-            }
-            out.extend_from_slice(b"\r\n");
-        }
-        out.extend_from_slice(b"\r\n");
+        head_fields_into(self.status, self.headers.iter().map(|(n, v)| (n.as_str(), v.as_str())), now_unix, body, keep, out)
     }
 
     pub fn write_to<W: Write>(&self, w: &mut W, now_unix: u64, head: bool) -> io::Result<()> {
         w.write_all(&self.to_bytes(now_unix, head))?;
         w.flush()
     }
+}
+
+/// [`Response::head_framed_kept_into`] for fields the caller keeps (borrowed, nothing copied): the
+/// same rules, the same bytes. `fields` is walked twice (once to see whether it has a `Server`).
+pub fn head_fields_into<'f, F>(status: u16, fields: F, now_unix: u64, body: Framing, keep: bool, out: &mut Vec<u8>)
+where
+    F: Iterator<Item = (&'f str, &'f str)> + Clone,
+{
+    let keep = keep && !matches!(body, Framing::Close);
+    // the `status` field may have been set after `new`: checked again (outside 100..=599: 500)
+    let status = valid_status(status);
+    out.extend_from_slice(b"HTTP/1.1 ");
+    push_decimal(out, status as u64);
+    out.push(b' ');
+    out.extend_from_slice(reason(status).as_bytes());
+    out.extend_from_slice(b"\r\n");
+    let no_body = status == 204 || status == 304 || (100..200).contains(&status);
+    out.extend_from_slice(b"Date: ");
+    date::push_imf_fixdate(out, now_unix);
+    out.extend_from_slice(b"\r\n");
+    if !fields.clone().any(|(n, _)| n.eq_ignore_ascii_case("Server")) {
+        out.extend_from_slice(b"Server: phaid\r\n");
+    }
+    if !no_body {
+        match body {
+            Framing::Length(n) => {
+                out.extend_from_slice(b"Content-Length: ");
+                push_decimal(out, n);
+                out.extend_from_slice(b"\r\n");
+            }
+            Framing::Chunked => out.extend_from_slice(b"Transfer-Encoding: chunked\r\n"),
+            Framing::Close | Framing::None => {}
+        }
+    }
+    let writes_connection = status != 101 && !keep;
+    if writes_connection {
+        out.extend_from_slice(b"Connection: close\r\n");
+    }
+    for (n, v) in fields {
+        // a name that is not a token could end the line or the head (RFC 9110 5.1): left out
+        if !is_token(n.as_bytes()) {
+            continue;
+        }
+        // The framing is the `body` argument's alone: a second Content-Length or a
+        // Transfer-Encoding beside it is how response smuggling starts (RFC 9112 6.3). Date is
+        // the server's clock (RFC 9110 6.6.1), sent once; a Connection beside our `close` would
+        // contradict it (a 101's or a kept connection's own `Connection: Upgrade` goes through).
+        let is = |w: &str| n.eq_ignore_ascii_case(w);
+        if is("content-length") || is("transfer-encoding") || is("date") || (is("connection") && writes_connection) {
+            continue;
+        }
+        out.extend_from_slice(n.as_bytes());
+        out.extend_from_slice(b": ");
+        // a value never carries a line break, NUL or other control into the message (RFC 9110
+        // 5.5); bytes of 0x80 and up are parts of UTF-8 characters, never controls
+        let v = v.as_bytes();
+        if v.iter().any(|b| is_field_ctl(*b)) {
+            out.extend(v.iter().filter(|b| !is_field_ctl(**b)));
+        } else {
+            out.extend_from_slice(v);
+        }
+        out.extend_from_slice(b"\r\n");
+    }
+    out.extend_from_slice(b"\r\n");
 }
 
 /// The answer to a request that could not be read, if one can be sent.

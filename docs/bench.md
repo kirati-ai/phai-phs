@@ -180,3 +180,27 @@ PHS_GATE_KEY=~/.ssh/KEY sh bench/gate.sh v0.1.0 ubuntu@SERVER
 
 ก่อนออกรุ่นทุกครั้ง: `sh bench/gate.sh <tag ของรุ่นก่อน> <เครื่อง Linux>` ต้องผ่าน; ผลเขียนต่อท้ายไฟล์นี้
 
+## รอบสี่: หัวคำตอบ เงิน URL และ CR LF (2026-12-13)
+
+เจ้านาย: "ทำรอบต่อไปเลย". perf บน VPS (/products, 100 แถว) ก่อนรอบนี้: memcpy 18%, alloc+free 19%; ที่มาของ alloc: `baht()` สร้าง String ทุกแถว
+(~6%), หัวคำตอบคัดลอกฟิลด์ทั้งหมดเป็น Vec ของ String ใหม่ทุกคำตอบ (`clean_fields`, ~3%), `<?= ?>` ใน href ผ่าน fmt ลง scratch ก่อน
+
+- phai-http `head_fields_into`: เขียนหัวคำตอบจากฟิลด์ที่ยืมมา (กฎเดิม ไบต์เดิม; `Response::head_framed_kept_into` เรียกมัน);
+  phs `head_of` ใช้มัน ไม่มี Vec ไม่มี String; Server-Timing ทำบน stack (`out::ServerTiming`).
+  เทส `the_head_is_written_as_before`: 7 ชุดฟิลด์ (ฟิลด์ผิด, framing, Status, Connection, ค่าที่มี CR LF NUL, ไทย) × 7 status × timing × 4 framing × keep
+  เทียบกับวิธีเก่า ไบต์ต่อไบต์
+- `baht()`/`money()` คืน `MoneyText` (ทำบน stack, inline, ใช้ได้อย่างสตริง) และเขียนลงหน้าตรง ๆ ไม่ escape (มีแต่ตัวเลข `-,.` ช่องว่าง บาท);
+  f64 เป็นสตางค์ผ่าน i64 เมื่อพอ (ไม่เรียก `__fixdfti`)
+- `phs_put_url!`: สตริงที่ต้น URL ตรวจและ escape ตรงที่อยู่ ไม่คัดลอกก่อน (เทส: ไบต์เดียวกับ `Out::url` ทั้ง `javascript:` ที่ถูกปฏิเสธ)
+- phs build เขียน CR LF ในข้อความของหน้าเป็น LF: เบราว์เซอร์อ่าน CR LF เป็น LF ก่อนอย่างอื่นอยู่แล้ว หน้าจึงเหมือนเดิม เล็กลง
+  และไบต์เดียวกันไม่ว่า build บน Windows หรือ Linux (ที่ผ่านมา deploy จาก Windows ส่ง `\r\n` ไปทุกบรรทัด; ด่านก็เตือนว่าหน้าต่างกัน)
+
+ด่านตรวจความเร็ว (VPS, HEAD b5ee81a กับต้นไม้นี้):
+
+| | BEFORE | AFTER | |
+|---|---|---|---|
+| ครั้งแรก (หัวคำตอบ, MoneyText, URL, CR LF), 5 รอบ | 22,813 | 23,724 | +4.0% |
+| ครบ (MoneyText inline, เขียนตรง, f64 ผ่าน i64), 7 รอบ | 20,880 | 24,272 | **+16.2%** ทุกรอบของ AFTER สูงกว่าทุกรอบของ BEFORE |
+
+/speed: รอบห้า 22,300 = 19,200 × 1.162 (VPS ต่างวันต่างกันจนเทียบตัวเลขดิบไม่ได้; ด่านวัดพร้อมกันจึงใช้อัตราส่วน). หน้าฐานข้อมูล (shop-db) ไม่ได้วัดรอบนี้
+

@@ -61,22 +61,41 @@ macro_rules! phs_put {
 #[doc(hidden)]
 pub struct Put<'a, T: ?Sized>(pub &'a T);
 
+/// `<?= x ?>` at the start of a URL attribute (`href`, `src`...), as a page writes it:
+/// `phs_put_url!(out, x)`. A string is looked at as it is ([`Out::url_str`]); everything else is
+/// written by its `Display` first, as [`Out::url`] does. Chosen as [`phs_put!`] chooses.
+#[macro_export]
+#[doc(hidden)]
+macro_rules! phs_put_url {
+    ($out:expr, $v:expr) => {{
+        #[allow(unused_imports)]
+        use $crate::out::{PutAny as _, PutFast as _};
+        (&$crate::out::Put(&$v)).put_url($out)
+    }};
+}
+
 /// The short way, for the types it knows.
 #[doc(hidden)]
 pub trait PutFast {
     fn put(&self, out: &mut Out<'_>) -> io::Result<()>;
+    fn put_url(&self, out: &mut Out<'_>) -> io::Result<()>;
 }
 
 /// Every other value: by `Display`.
 #[doc(hidden)]
 pub trait PutAny {
     fn put(&self, out: &mut Out<'_>) -> io::Result<()>;
+    fn put_url(&self, out: &mut Out<'_>) -> io::Result<()>;
 }
 
 impl<T: fmt::Display + ?Sized> PutAny for &Put<'_, T> {
     #[inline]
     fn put(&self, out: &mut Out<'_>) -> io::Result<()> {
         out.value(self.0)
+    }
+    #[inline]
+    fn put_url(&self, out: &mut Out<'_>) -> io::Result<()> {
+        out.url(self.0)
     }
 }
 
@@ -87,10 +106,37 @@ macro_rules! put_str {
             fn put(&self, out: &mut Out<'_>) -> io::Result<()> {
                 out.value_str(self.0)
             }
+            #[inline]
+            fn put_url(&self, out: &mut Out<'_>) -> io::Result<()> {
+                out.url_str(self.0)
+            }
         }
     )*};
 }
 put_str!(str String &str &String &&str);
+
+// baht() and money(): text made on the stack, shown as a str is
+impl PutFast for Put<'_, crate::MoneyText> {
+    #[inline]
+    fn put(&self, out: &mut Out<'_>) -> io::Result<()> {
+        // digits, `-`, `,`, `.`, a space and บาท: nothing HTML escapes, copied as they are
+        out.value_clean(self.0.as_bytes())
+    }
+    #[inline]
+    fn put_url(&self, out: &mut Out<'_>) -> io::Result<()> {
+        out.url_str(self.0.as_str())
+    }
+}
+impl PutFast for Put<'_, &crate::MoneyText> {
+    #[inline]
+    fn put(&self, out: &mut Out<'_>) -> io::Result<()> {
+        Put(*self.0).put(out)
+    }
+    #[inline]
+    fn put_url(&self, out: &mut Out<'_>) -> io::Result<()> {
+        Put(*self.0).put_url(out)
+    }
+}
 
 macro_rules! put_int {
     ($($t:ty)*) => {$(
@@ -101,11 +147,19 @@ macro_rules! put_int {
                 let negative = *self.0 < 0;
                 out.value_int(negative, (*self.0 as i128).unsigned_abs())
             }
+            #[inline]
+            fn put_url(&self, out: &mut Out<'_>) -> io::Result<()> {
+                out.url(self.0)
+            }
         }
         impl PutFast for Put<'_, &$t> {
             #[inline]
             fn put(&self, out: &mut Out<'_>) -> io::Result<()> {
                 Put(*self.0).put(out)
+            }
+            #[inline]
+            fn put_url(&self, out: &mut Out<'_>) -> io::Result<()> {
+                Put(*self.0).put_url(out)
             }
         }
     )*};
@@ -118,11 +172,19 @@ impl PutFast for Put<'_, u128> {
     fn put(&self, out: &mut Out<'_>) -> io::Result<()> {
         out.value_int(false, *self.0)
     }
+    #[inline]
+    fn put_url(&self, out: &mut Out<'_>) -> io::Result<()> {
+        out.url(self.0)
+    }
 }
 impl PutFast for Put<'_, i128> {
     #[inline]
     fn put(&self, out: &mut Out<'_>) -> io::Result<()> {
         out.value_int(*self.0 < 0, self.0.unsigned_abs())
+    }
+    #[inline]
+    fn put_url(&self, out: &mut Out<'_>) -> io::Result<()> {
+        out.url(self.0)
     }
 }
 
@@ -131,8 +193,45 @@ impl PutFast for Put<'_, i128> {
 /// (the browser gives it to scripts of the same site: `performance.getEntriesByType("navigation")
 /// [0].serverTiming`) and anyone can check it in the browser's own tools.
 pub fn server_timing(took: std::time::Duration) -> String {
-    let us = took.as_micros();
-    format!("phs;dur={}.{:03}", us / 1000, us % 1000)
+    ServerTiming::new(took).as_str().to_string()
+}
+
+/// [`server_timing`] made on the stack (every answer carries one): `phs;dur=0.412`.
+#[derive(Clone, Copy)]
+pub struct ServerTiming {
+    buf: [u8; 48],
+    len: usize,
+}
+
+impl ServerTiming {
+    pub fn new(took: std::time::Duration) -> ServerTiming {
+        let us = took.as_micros();
+        let mut buf = [0u8; 48];
+        buf[..8].copy_from_slice(b"phs;dur=");
+        // the milliseconds (at most 39 digits: a u128), then a dot and three digits
+        let mut digits = [0u8; 40];
+        let (mut at, mut ms) = (digits.len(), us / 1000);
+        loop {
+            at -= 1;
+            digits[at] = b'0' + (ms % 10) as u8;
+            ms /= 10;
+            if ms == 0 {
+                break;
+            }
+        }
+        let whole = &digits[at..];
+        let mut len = 8 + whole.len();
+        buf[8..len].copy_from_slice(whole);
+        let frac = (us % 1000) as u16;
+        buf[len..len + 4].copy_from_slice(&[b'.', b'0' + (frac / 100) as u8, b'0' + (frac / 10 % 10) as u8, b'0' + (frac % 10) as u8]);
+        len += 4;
+        ServerTiming { buf, len }
+    }
+
+    pub fn as_str(&self) -> &str {
+        // only ASCII was written
+        std::str::from_utf8(&self.buf[..self.len]).unwrap_or("phs")
+    }
 }
 
 /// HTML that is trusted as it is: from `Html::trusted` in a `.rs` (on purpose, and easy to find),
@@ -221,6 +320,14 @@ impl<'a> Out<'a> {
         self.check()
     }
 
+    /// Bytes known to need no escaping (a [`crate::MoneyText`]'s), copied as they are.
+    #[inline]
+    pub(crate) fn value_clean(&mut self, b: &[u8]) -> io::Result<()> {
+        debug_assert!(b.iter().all(|c| !b"&<>\"'\0".contains(c)));
+        self.buf.extend_from_slice(b);
+        self.check()
+    }
+
     /// `<?= ?>` of a whole number: its digits, written as they are (a digit and `-` never need
     /// escaping), no formatting.
     #[inline]
@@ -270,6 +377,16 @@ impl<'a> Out<'a> {
             let s = std::mem::take(&mut self.scratch);
             let _ = esc::Text(&mut self.buf).write_str(&s);
             self.scratch = s;
+        } else {
+            self.buf.push(b'#');
+        }
+        self.check()
+    }
+
+    /// [`Out::url`] of a string: looked at where it is, not copied first.
+    pub fn url_str(&mut self, v: &str) -> io::Result<()> {
+        if esc::url_allowed(v) {
+            esc::text_into(v, &mut self.buf);
         } else {
             self.buf.push(b'#');
         }
@@ -519,6 +636,20 @@ mod tests {
         same!(s, st, &s, &st, "<i>", "");
         same!(1.5f64, -0.0f32, f64::NAN, 'c', '<', true, Mine, Html::trusted("<b>raw</b>"));
         same!(format_args!("{}<{}", 1, 2), std::path::Path::new("a<b").display());
+        // baht() and money(): stack text, the same bytes as their Display
+        same!(crate::baht(1234.5), crate::money(-0.5), &crate::baht(0));
+        assert_eq!({ let mut o = Out::memory(); crate::phs_put!(&mut o, (crate::baht(1234.5))).unwrap(); o.into_string() }, "1,234.50 บาท");
+        // the start of a URL: the same bytes as Out::url, refused schemes included
+        macro_rules! same_url {
+            ($($v:expr),*) => {$(
+                both(|o| crate::phs_put_url!(o, ($v)), |o| o.url(&($v)));
+            )*};
+        }
+        for u in ["/products/7?a=1&b=<2>", "javascript:alert(1)", " JaVaScRiPt:x", "java\tscript:x", "vbscript:x", "data:text/html,x", "https://ไผ่.th/a b", "", "#top", "mailto:a@b"] {
+            let owned = u.to_string();
+            same_url!(u, &u, owned, &owned);
+        }
+        same_url!(7, -7i64, u128::MAX, 1.5f64, Mine, crate::money(3));
     }
 
     #[test]

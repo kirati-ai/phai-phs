@@ -11,9 +11,9 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     out.text("</title>\n<meta name=\"description\" content=\"")?;
     phs_put!(out, (req.tr("ภาษาไผ่ · PHS: เขียนเว็บเป็นหน้า HTML ผสมโค้ด แล้วทำงานเป็นโปรแกรม Rust เร็ว ปลอดภัยตั้งแต่ต้น ฟรี ภาษาไทยก่อน", "PHS: write the web as HTML pages with code inside, run as one Rust program. Fast, safe from the start, free, Thai first.")))?;
     out.text("\">\n<link rel=\"stylesheet\" href=\"")?;
-    out.url(&( BUILD.asset("/site.css") ))?;
+    phs_put_url!(out, ( BUILD.asset("/site.css") ))?;
     out.text("\">\n<link rel=\"icon\" href=\"")?;
-    out.url(&( BUILD.asset("/logo.svg") ))?;
+    phs_put_url!(out, ( BUILD.asset("/logo.svg") ))?;
     out.text("\">\n<script src=\"")?;
     out.local_url(&( BUILD.asset("/speed.js") ))?;
     out.text("\" defer")?;
@@ -101,6 +101,10 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     phs_put!(out, (req.tr("ผู้ใช้พร้อมกัน", "At once")))?;
     out.text("</td><td>")?;
     phs_put!(out, (req.tr("8 การเชื่อมต่อ ใช้การเชื่อมต่อเดิมต่อ ครั้งละ 4 วินาที 3 รอบ (ค่ากลาง)", "8 connections kept open, 4 seconds each, 3 rounds (the median)")))?;
+    out.text("</td></tr>\n      <tr><td>")?;
+    phs_put!(out, (req.tr("รอบห้า", "Round five")))?;
+    out.text("</td><td>")?;
+    phs_put!(out, (req.tr("ด่านตรวจความเร็ว: รุ่นนี้กับรุ่นก่อนรันพร้อมกัน วัดสลับกัน 7 รอบ เร็วขึ้น 16.2% จากรอบก่อน", "The speed gate: this build and the one before run side by side, measured in turns for 7 rounds: 16.2 % faster than the round before")))?;
     out.text("</td></tr>\n      <tr><td>")?;
     phs_put!(out, (req.tr("วันที่", "Date")))?;
     out.text("</td><td>")?;

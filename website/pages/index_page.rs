@@ -11,9 +11,9 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     out.text("</title>\n<meta name=\"description\" content=\"")?;
     phs_put!(out, (req.tr("ภาษาไผ่ · PHS: เขียนเว็บเป็นหน้า HTML ผสมโค้ด แล้วทำงานเป็นโปรแกรม Rust เร็ว ปลอดภัยตั้งแต่ต้น ฟรี ภาษาไทยก่อน", "PHS: write the web as HTML pages with code inside, run as one Rust program. Fast, safe from the start, free, Thai first.")))?;
     out.text("\">\n<link rel=\"stylesheet\" href=\"")?;
-    out.url(&( BUILD.asset("/site.css") ))?;
+    phs_put_url!(out, ( BUILD.asset("/site.css") ))?;
     out.text("\">\n<link rel=\"icon\" href=\"")?;
-    out.url(&( BUILD.asset("/logo.svg") ))?;
+    phs_put_url!(out, ( BUILD.asset("/logo.svg") ))?;
     out.text("\">\n<script src=\"")?;
     out.local_url(&( BUILD.asset("/speed.js") ))?;
     out.text("\" defer")?;
@@ -46,7 +46,7 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     out.text(" · <a href=\"/changes\">")?;
     phs_put!(out, (req.tr("ดูว่าเปลี่ยนอะไรไปบ้าง", "see what has changed")))?;
     out.text("</a></p>\n    </div>\n    <div class=\"hero-art\">\n      <img class=\"hero-logo\" src=\"")?;
-    out.url(&( BUILD.asset("/logo-3d.svg") ))?;
+    phs_put_url!(out, ( BUILD.asset("/logo-3d.svg") ))?;
     out.text("\" alt=\"")?;
     phs_put!(out, (req.tr("โลโก้ภาษาไผ่ · PHS", "The PHS logo")))?;
     out.text("\" width=\"428\" height=\"230\">\n    </div>\n  </div>\n</section>\n\n<section id=\"install\" class=\"band install\">\n  <div class=\"wrap\">\n    <span class=\"label\">")?;
@@ -156,7 +156,7 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     out.text("    <div class=\"chips\">\n")?;
      for d in DBS { 
     out.text("      <a href=\"")?;
-    out.url(&( d.href ))?;
+    phs_put_url!(out, ( d.href ))?;
     out.text("\">")?;
     phs_put!(out, ( db_name_in(d, req.lang()) ))?;
     out.text("</a>\n")?;

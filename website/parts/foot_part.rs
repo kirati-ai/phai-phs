@@ -4,7 +4,7 @@ use crate::phs_site::prelude::*;
 
 pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     out.text("<footer class=\"foot\">\n  <div class=\"wrap\">\n    <div class=\"foot-head\">\n      <img src=\"")?;
-    out.url(&( BUILD.asset("/logo-3d.svg") ))?;
+    phs_put_url!(out, ( BUILD.asset("/logo-3d.svg") ))?;
     out.text("\" alt=\"")?;
     phs_put!(out, (req.tr("ภาษาไผ่ · PHS", "PHS")))?;
     out.text("\" width=\"180\" height=\"97\">\n      <div>\n")?;
@@ -46,7 +46,7 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     out.text("</h4>\n")?;
      for k in FAMILY { 
     out.text("        <a href=\"")?;
-    out.url(&( k.href ))?;
+    phs_put_url!(out, ( k.href ))?;
     out.text("\">")?;
     phs_put!(out, ( kin_name_in(k, req.lang()) ))?;
     out.text("</a>\n")?;

@@ -13,11 +13,11 @@ pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
     out.text(" - ")?;
     phs_put!(out, ( manual_name_in(req.lang()) ))?;
     out.text("</title>\n<link rel=\"stylesheet\" href=\"")?;
-    out.url(&( BUILD.asset("/site.css") ))?;
+    phs_put_url!(out, ( BUILD.asset("/site.css") ))?;
     out.text("\">\n<link rel=\"stylesheet\" href=\"")?;
-    out.url(&( BUILD.asset("/help.css") ))?;
+    phs_put_url!(out, ( BUILD.asset("/help.css") ))?;
     out.text("\">\n<link rel=\"icon\" href=\"")?;
-    out.url(&( BUILD.asset("/logo.svg") ))?;
+    phs_put_url!(out, ( BUILD.asset("/logo.svg") ))?;
     out.text("\">\n<script")?;
     out.text(&req.nonce_attr())?;
     out.text(">try{if(JSON.parse(localStorage.getItem('phai-help-hidden'))&&innerWidth>860)document.documentElement.classList.add('nav-hidden')}catch(e){}</script>\n<script src=\"")?;
@@ -57,7 +57,7 @@ pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
     out.text("</span></summary><div class=\"grp-body\">\n")?;
      for it in g.items { 
     out.text("<a href=\"")?;
-    out.url(&( it.href ))?;
+    phs_put_url!(out, ( it.href ))?;
     out.text("\"")?;
      if req.path() == it.href { 
     out.text(" class=\"here\" aria-current=\"page\"")?;
@@ -99,7 +99,7 @@ pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
     out.text("\n<div class=\"cards\">\n")?;
      for d in DBS { 
     out.text("  <a class=\"card\" href=\"")?;
-    out.url(&( d.href ))?;
+    phs_put_url!(out, ( d.href ))?;
     out.text("\"><b>")?;
     phs_put!(out, ( db_name_in(d, req.lang()) ))?;
     out.text("</b><span>")?;
@@ -211,7 +211,7 @@ pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
     out.text("<div class=\"pager\">")?;
      if let Some(p) = prev_of(req.path()) { 
     out.text("<a href=\"")?;
-    out.url(&( p.href ))?;
+    phs_put_url!(out, ( p.href ))?;
     out.text("\">← ")?;
     phs_put!(out, ( title_in(p, req.lang()) ))?;
     out.text("</a>")?;
@@ -220,7 +220,7 @@ pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
      } 
      if let Some(n) = next_of(req.path()) { 
     out.text("<a href=\"")?;
-    out.url(&( n.href ))?;
+    phs_put_url!(out, ( n.href ))?;
     out.text("\">")?;
     phs_put!(out, ( title_in(n, req.lang()) ))?;
     out.text(" →</a>")?;

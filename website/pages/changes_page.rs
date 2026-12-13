@@ -11,9 +11,9 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     out.text("</title>\n<meta name=\"description\" content=\"")?;
     phs_put!(out, (req.tr("ภาษาไผ่ · PHS: เขียนเว็บเป็นหน้า HTML ผสมโค้ด แล้วทำงานเป็นโปรแกรม Rust เร็ว ปลอดภัยตั้งแต่ต้น ฟรี ภาษาไทยก่อน", "PHS: write the web as HTML pages with code inside, run as one Rust program. Fast, safe from the start, free, Thai first.")))?;
     out.text("\">\n<link rel=\"stylesheet\" href=\"")?;
-    out.url(&( BUILD.asset("/site.css") ))?;
+    phs_put_url!(out, ( BUILD.asset("/site.css") ))?;
     out.text("\">\n<link rel=\"icon\" href=\"")?;
-    out.url(&( BUILD.asset("/logo.svg") ))?;
+    phs_put_url!(out, ( BUILD.asset("/logo.svg") ))?;
     out.text("\">\n<script src=\"")?;
     out.local_url(&( BUILD.asset("/speed.js") ))?;
     out.text("\" defer")?;

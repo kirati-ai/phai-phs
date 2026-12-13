@@ -56,6 +56,7 @@
       <tr><td><?t "เครื่อง" | "Machine" ?></td><td><?t "เซิร์ฟเวอร์ Linux 4 core (Intel Xeon Skylake) หน่วยความจำ 8 GB" | "A Linux server, 4 cores (Intel Xeon Skylake), 8 GB of memory" ?></td></tr>
       <tr><td><?t "ตัววัด" | "Load" ?></td><td><?t "รันบนเครื่องเดียวกัน แย่ง 4 core เดียวกัน (ตัวเลขจริงจึงสูงกว่านี้)" | "Run on the same machine, sharing the same 4 cores (so the real numbers are higher)" ?></td></tr>
       <tr><td><?t "ผู้ใช้พร้อมกัน" | "At once" ?></td><td><?t "8 การเชื่อมต่อ ใช้การเชื่อมต่อเดิมต่อ ครั้งละ 4 วินาที 3 รอบ (ค่ากลาง)" | "8 connections kept open, 4 seconds each, 3 rounds (the median)" ?></td></tr>
+      <tr><td><?t "รอบห้า" | "Round five" ?></td><td><?t "ด่านตรวจความเร็ว: รุ่นนี้กับรุ่นก่อนรันพร้อมกัน วัดสลับกัน 7 รอบ เร็วขึ้น 16.2% จากรอบก่อน" | "The speed gate: this build and the one before run side by side, measured in turns for 7 rounds: 16.2 % faster than the round before" ?></td></tr>
       <tr><td><?t "วันที่" | "Date" ?></td><td><?t "13 ธันวาคม 2569" | "13 December 2026" ?></td></tr>
     </table>
     <p><?t "วัดเว็บของคุณเองด้วยคำสั่งเดียวกัน:" | "Measure your own site with the same command:" ?></p>

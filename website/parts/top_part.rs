@@ -5,7 +5,7 @@ use crate::phs_site::prelude::*;
 
 pub fn render(part: &Part, req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     out.text("<header class=\"top\">\n  <div class=\"wrap top-row\">\n    <a class=\"brand\" href=\"/\"><img src=\"")?;
-    out.url(&( BUILD.asset("/logo-3d.svg") ))?;
+    phs_put_url!(out, ( BUILD.asset("/logo-3d.svg") ))?;
     out.text("\" alt=\"\" width=\"86\" height=\"46\"><span><small>PHAI HYPERTEXT SERVER</small><b>")?;
     phs_put!(out, (req.tr("ภาษาไผ่ · PHS", "PHS")))?;
     out.text("</b></span></a>\n    <span class=\"badge\" title=\"")?;
@@ -37,11 +37,11 @@ pub fn render(part: &Part, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
     out.text("</a>\n")?;
      if req.lang() == "en" { 
     out.text("      <a class=\"lang\" href=\"")?;
-    out.url(&( req.lang_href("th") ))?;
+    phs_put_url!(out, ( req.lang_href("th") ))?;
     out.text("\" hreflang=\"th\" lang=\"th\" title=\"อ่านเป็นภาษาไทย\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3.5 9h17M3.5 15h17M12 3c2.5 2.7 3.5 5.7 3.5 9s-1 6.3-3.5 9c-2.5-2.7-3.5-5.7-3.5-9s1-6.3 3.5-9z\"/></svg>ไทย</a>\n")?;
      } else { 
     out.text("      <a class=\"lang\" href=\"")?;
-    out.url(&( req.lang_href("en") ))?;
+    phs_put_url!(out, ( req.lang_href("en") ))?;
     out.text("\" hreflang=\"en\" lang=\"en\" title=\"Read in English\"><svg class=\"ni\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3.5 9h17M3.5 15h17M12 3c2.5 2.7 3.5 5.7 3.5 9s-1 6.3-3.5 9c-2.5-2.7-3.5-5.7-3.5-9s1-6.3 3.5-9z\"/></svg>EN</a>\n")?;
      } 
     out.text("    </nav>\n  </div>\n</header>")?;

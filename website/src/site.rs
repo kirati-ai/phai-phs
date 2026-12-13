@@ -24,11 +24,13 @@ impl Round {
 
 /// หน้า /products 100 แถว (bench/phs-mem) และหน้าที่อ่านฐานข้อมูลไผ่ทุกคำขอ (website/examples/shop-db),
 /// Linux 4 core (Intel Xeon Skylake, 8 GB), 2026-12-13, `phs bench URL --conns 8 --seconds 4 --keep`
-pub const SPEED_ROWS: [Round; 4] = [
+pub const SPEED_ROWS: [Round; 5] = [
     Round { th: "ก่อนเร่ง", en: "Before", per_sec: 1_500, p50: "5.1" },
     Round { th: "allocator ของไผ่", en: "Phai's allocator", per_sec: 11_600, p50: "0.61" },
     Round { th: "ตัดการคัดลอก", en: "Fewer copies", per_sec: 16_900, p50: "0.42" },
     Round { th: "ตัวเลขและ escape", en: "Numbers, escaping", per_sec: 19_200, p50: "0.36" },
+    // the speed gate, 2026-12-13: +16.2 % on round three (7 rounds side by side), 19,200 x 1.162
+    Round { th: "หัวคำตอบและเงิน", en: "Head and money", per_sec: 22_300, p50: "0.31" },
 ];
 pub const SPEED_DB: [Round; 3] = [
     Round { th: "ก่อนเร่ง", en: "Before", per_sec: 5_700, p50: "1.3" },

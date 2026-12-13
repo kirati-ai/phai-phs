@@ -24,7 +24,7 @@ pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
     out.text("\">\n  <td>")?;
     phs_put!(out, ( p.id ))?;
     out.text("</td>\n  <td><a href=\"")?;
-    out.url(&( p.url() ))?;
+    phs_put_url!(out, ( p.url() ))?;
     out.text("\">")?;
     phs_put!(out, ( p.name ))?;
     out.text("</a></td>\n  <td class=\"num\">")?;

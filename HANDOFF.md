@@ -850,3 +850,13 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
 - Tests: phs 82 + 40 + more 5 + preg 2, phs-convert 24 + run_php 1; clippy ไฟล์ของงานนี้สะอาด (เหลือ 2 ของ test เก่าใน rt.rs)
 - ยังขาด: output ของ `echo`/`ob_*` เป็น String: ส่ง byte ออก (รูป, PDF) ต้องมี Response ที่เป็น byte ใน ก4.3
 - ต่อไป: ก4.3 ชั้น pure (route, Request/Response/session/superglobals/CSRF, PDO บน phs-db), ก4.4 view ที่ทำงานเอง 45
+
+## 2026-12-13 (ต่อ): ความเร็วรอบสี่ (phai-phs's session)
+
+เจ้านาย: "ทำรอบต่อไปเลย"; รายละเอียดและตัวเลข docs/bench.md "รอบสี่". ด่านตรวจความเร็ว +16.2% (7 รอบ) ผ่าน
+- phai-http `head_fields_into` (ส่งกลับ phai-os ด้วย: FROM-PHAI-OS.md), phs `server::head_of`, `out::ServerTiming`, `MoneyText`, `phs_put_url!`,
+  `Out::url_str`, `Out::value_clean`; phs-compile: `phs_put_url!` และ CR LF -> LF ในข้อความของหน้า
+- เจ้านาย: "เรื่องเงินบาท หรือเงินสกุลอื่นๆ เราแค่ estimate ให้เท่านั้น แล้วแต่ user จะแก้ไขเอง": baht()/money() เป็นค่าเริ่มต้น
+  เขียนไว้ใน docs/phs.md; ฟังก์ชันเงินของเว็บเองที่คืน String ก็ได้ทางลัดอยู่แล้ว
+- /speed: แถวที่ห้า 22,300 และวิธีวัดของรอบห้า; ยังไม่ขึ้นเว็บจริง
+

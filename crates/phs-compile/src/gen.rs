@@ -184,7 +184,12 @@ fn node(w: &mut W, job: &Job, file: &str, n: &Node) -> Result<()> {
     match n {
         Node::Text(t) => {
             if !t.is_empty() {
-                w.push(&format!("    out.text({})?;\n", literal(t)));
+                // a page saved with Windows line ends (CR LF) is written with LF: a browser reads
+                // CR LF as LF before anything else (HTML's "normalize newlines", in <pre>,
+                // <textarea> and <script> too), so the page is the same, smaller, and the same
+                // bytes whichever system built it
+                let t = if t.contains("\r\n") { std::borrow::Cow::Owned(t.replace("\r\n", "\n")) } else { std::borrow::Cow::Borrowed(t.as_str()) };
+                w.push(&format!("    out.text({})?;\n", literal(&t)));
             }
         }
         Node::Value { code, at } => value(w, file, code, *at, false),
@@ -249,10 +254,13 @@ fn value(w: &mut W, file: &str, code: &Code, at: At, debug: bool) {
             At::Script => "script",
         }
     };
-    // text and attributes: by phs_put!, which takes a short way for numbers and strings, chosen
-    // from the value's type when the page is compiled (crates/phs/src/out.rs)
+    // text, attributes and the start of URLs: by phs_put! and phs_put_url!, which take a short way
+    // for numbers and strings, chosen from the value's type when the page is compiled
+    // (crates/phs/src/out.rs)
     if f == "value" {
         w.push("    phs_put!(out, (");
+    } else if f == "url" {
+        w.push("    phs_put_url!(out, (");
     } else {
         w.push(&format!("    out.{f}(&("));
     }
@@ -290,7 +298,7 @@ mod tests {
         let o = gen("<h1><?= user.name ?></h1>\n<?phs for p in products { ?>\n<a href=\"<?= p.url ?>\"><?part \"card\" p ?></a>\n<?phs } ?>\n", None);
         assert!(o.code.contains("let Page { user, products, .. } = page;"), "{}", o.code);
         assert!(o.code.contains("phs_put!(out, ( user.name ))?;"));
-        assert!(o.code.contains("out.url(&( p.url ))?;"));
+        assert!(o.code.contains("phs_put_url!(out, ( p.url ))?;"));
         assert!(o.code.contains("{ let part: &super::part_card::Part = &( p ); super::part_card_part::render(part, req, out)?; }"));
         assert!(o.code.contains("out.text(\"</h1>\\n\")?;"));
         // the map leads back to the page
@@ -338,6 +346,16 @@ mod tests {
         assert!(o.code.contains("out.form_action(&( a ))?;") && o.code.contains("out.csrf_for_action(req)?;"), "{}", o.code);
         assert!(o.code.contains("out.local_url(&( b ))?;"), "{}", o.code);
         assert!(o.code.contains("out.url_part(&( id ))?;") && o.code.contains("out.text(&req.csrf_field())?;"), "{}", o.code);
+    }
+
+    #[test]
+    fn windows_line_ends_are_written_as_lf() {
+        let unix = gen("<h1>\n<?= a ?>\n</h1>\n<pre>x\ny</pre>\n", None);
+        let windows = gen("<h1>\r\n<?= a ?>\r\n</h1>\r\n<pre>x\r\ny</pre>\r\n", None);
+        assert_eq!(unix.code, windows.code);
+        assert!(!windows.code.contains("\\r"), "{}", windows.code);
+        // a CR alone is left as it is (a browser makes it LF itself)
+        assert!(gen("a\rb", None).code.contains("a\\rb"));
     }
 
     #[test]
