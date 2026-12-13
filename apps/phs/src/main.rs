@@ -17,6 +17,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 mod audit;
 mod conf;
+mod deploy;
 mod phsa;
 mod serve;
 mod sign;
@@ -36,6 +37,9 @@ const USAGE: &str = "ภาษาไผ่ · PHS (Phai Hypertext Server)
   phs bench URL [--conns N] [--seconds S] [--keep]   วัดคำขอต่อวินาที (--keep: ถือการเชื่อมต่อไว้แบบเบราว์เซอร์) / requests per second (--keep: connections kept, as a browser does)
   phs export [DIR] [--out OUT]    ทุกหน้าเป็นไฟล์ .html เปิดได้โดยไม่ต้องมีเซิร์ฟเวอร์ / every page as plain .html files
   phs pack [DIR] [--target T] [--program FILE] [--out FILE] [--sign NAME.key]   เว็บทั้งเว็บเป็นไฟล์ .phsa / the site as one .phsa
+  phs deploy [DIR] [--dry-run]   build ลงนาม ส่งขึ้นเซิร์ฟเวอร์ที่ Cargo.toml บอก แล้วรอจนรันหรือถูกปฏิเสธ
+                                 / build, sign, send to the server Cargo.toml names, wait until it runs or is refused
+  phs put SITE [FILE | -] [--wait S]   (บนเซิร์ฟเวอร์) วางรุ่นใหม่แล้วรอ phs serve / (on the server) put a version in and wait
   phs serve stop [--config /etc/phs]     ให้ทุกเว็บตอบที่ค้างให้จบแล้วหยุด / every site finishes its answers, then stops
   phs status [--config /etc/phs]  แต่ละเว็บรันรุ่นไหน รุ่นล่าสุดที่วางถูกรับหรือไม่ เพราะอะไร แล้วใครถูกปฏิเสธ ใครยิงหนัก
                                   (phs serve status เหมือนกัน) / each site's version running, the last one put in and
@@ -134,6 +138,8 @@ fn main() -> ExitCode {
             status::versions(&e.state)?;
             status::status(&e.log)
         }),
+        "deploy" => deploy::deploy(&dir(&[]), flag("--dry-run")),
+        "put" => deploy::put(rest),
         "status" => serve::Engine::from_args(rest).and_then(|e| {
             status::versions(&e.state)?;
             status::status(&e.log)

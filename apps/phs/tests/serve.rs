@@ -143,11 +143,45 @@ fn serve_keeps_a_site_running_through_crashes_and_new_versions() {
     let said = String::from_utf8_lossy(&st.stdout).into_owned();
     assert!(st.status.success() && said.contains("t: รันรุ่นเว็บ") && said.contains("ตรวจ 2 หน้าก่อนเริ่ม") && said.contains("the last one put in is this one"), "{said}");
 
-    // a version one of whose pages answers 500: refused with that page named, version 2 goes on
+    // `phs put` (what `phs deploy` runs on the server): a good version, given on stdin, put in
+    // and waited for; it says it runs
+    let put = |version: &str| {
+        std::fs::write(site.join("public/version.txt"), version).unwrap();
+        let file = root.join("put.phsa");
+        assert!(Command::new(PHS).args(["pack"]).arg(&site).args(["--program", PHS, "--out"]).arg(&file).status().unwrap().success());
+        let mut c = Command::new(PHS)
+            .args(["put", "t", "-", "--wait", "60", "--config"])
+            .arg(&conf)
+            .arg("--state")
+            .arg(&state)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        std::io::copy(&mut std::fs::File::open(&file).unwrap(), &mut c.stdin.take().unwrap()).unwrap();
+        let o = c.wait_with_output().unwrap();
+        (o.status.success(), String::from_utf8_lossy(&o.stdout).into_owned() + &String::from_utf8_lossy(&o.stderr))
+    };
+    let (ok, said) = put("2p");
+    assert!(ok && said.contains("now running build"), "{said}");
+    assert_eq!(get(&addr, "/version.txt").as_deref(), Some("2p"));
+    // not the site's own archive, nothing, a site not on this machine: refused before anything moves
+    let not_t = Command::new(PHS).args(["put", "t", "-", "--config"]).arg(&conf).arg("--state").arg(&state).stdin(Stdio::null()).output().unwrap();
+    assert!(!not_t.status.success() && String::from_utf8_lossy(&not_t.stderr).contains("nothing came"));
+    let other = Command::new(PHS).args(["put", "nosuch", "-", "--config"]).arg(&conf).arg("--state").arg(&state).stdin(Stdio::null()).output().unwrap();
+    assert!(!other.status.success() && String::from_utf8_lossy(&other.stderr).contains("no such site"));
+    let odd = Command::new(PHS).args(["put", "../t", "-", "--config"]).arg(&conf).arg("--state").arg(&state).stdin(Stdio::null()).output().unwrap();
+    assert!(!odd.status.success() && String::from_utf8_lossy(&odd.stderr).contains("bad site name"));
+    assert_eq!(get(&addr, "/version.txt").as_deref(), Some("2p"));
+
+    // a version one of whose pages answers 500, through phs put: refused with that page named,
+    // put says so (exit 1), version 2p goes on
     std::fs::write(site.join("public/boom.txt"), "boom").unwrap();
-    pack(&site, "2b", &phsa);
-    until("the page that answers 500 named", 30, || std::fs::read_to_string(log.join("t.log")).unwrap_or_default().contains("page /boom answered 500"));
-    assert_eq!(get(&addr, "/version.txt").as_deref(), Some("2"), "a version whose page answers 500 ran");
+    let (ok, said) = put("2pb");
+    assert!(!ok && said.contains("refused") && said.contains("/boom"), "{said}");
+    assert!(std::fs::read_to_string(log.join("t.log")).unwrap_or_default().contains("page /boom answered 500"));
+    assert_eq!(get(&addr, "/version.txt").as_deref(), Some("2p"), "a version whose page answers 500 ran");
     let st = Command::new(PHS).arg("status").arg("--config").arg(&conf).arg("--state").arg(&state).arg("--log").arg(&log).output().unwrap();
     let said = String::from_utf8_lossy(&st.stdout).into_owned();
     assert!(said.contains("ถูกปฏิเสธ") && said.contains("/boom"), "{said}");
@@ -156,7 +190,7 @@ fn serve_keeps_a_site_running_through_crashes_and_new_versions() {
     // a broken version: refused, version 2 goes on
     std::fs::write(&phsa, b"not an archive").unwrap();
     std::thread::sleep(Duration::from_secs(4));
-    assert_eq!(get(&addr, "/version.txt").as_deref(), Some("2"));
+    assert_eq!(get(&addr, "/version.txt").as_deref(), Some("2p"));
     let text = std::fs::read_to_string(log.join("t.log")).unwrap();
     assert!(text.contains("phsa"), "{text}");
 
@@ -178,12 +212,12 @@ fn serve_keeps_a_site_running_through_crashes_and_new_versions() {
     std::fs::write(conf.join("keys/broken.pub"), "not a key").unwrap();
     pack(&site, "3", &phsa);
     std::thread::sleep(Duration::from_secs(4));
-    assert_eq!(get(&addr, "/version.txt").as_deref(), Some("2"), "an unsigned version ran beside a broken key");
+    assert_eq!(get(&addr, "/version.txt").as_deref(), Some("2p"), "an unsigned version ran beside a broken key");
     std::fs::remove_file(conf.join("keys/broken.pub")).unwrap();
     std::fs::copy(root.join("mykeys/owner.pub"), conf.join("keys/owner.pub")).unwrap();
     pack(&site, "3", &phsa);
     std::thread::sleep(Duration::from_secs(4));
-    assert_eq!(get(&addr, "/version.txt").as_deref(), Some("2"), "an unsigned version ran");
+    assert_eq!(get(&addr, "/version.txt").as_deref(), Some("2p"), "an unsigned version ran");
     assert!(std::fs::read_to_string(log.join("t.log")).unwrap().contains("not signed"));
     let four = signed("4");
     std::fs::rename(&four, &phsa).unwrap();

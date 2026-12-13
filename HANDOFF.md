@@ -635,10 +635,11 @@ Commit 59eaf59 (F-13 ถึง F-19) และ commit นี้ (F-20 ถึง 
   (`__Host-` บน HTTPS) > ไทย, `lang::remember` เรียกใน server.rs ก่อนหน้า; เลือก cookie แทน /en/ เพราะทุกลิงก์ใช้ได้ทั้งสองภาษา
   โดยไม่ต้องแก้ลิงก์ (ข้อเสีย: เครื่องค้นหาเห็นภาษาเดียว ถ้าต้องการให้ทำ /en/ ทีหลัง). เว็บ: หัวและท้ายเป็น parts/top, parts/foot,
   ชื่อเมนูอังกฤษใน src/manual.rs (`title_in`, ...; บทเรียน Rust ยังไทย รอ Studio มีอังกฤษ), CHANGELOG ยังไทย หน้า changes บอกไว้
-- ต่อไป (2026-12-13, ค้างเพราะโควตาใกล้หมด): `phs deploy` ยังไม่ได้เขียน แผนที่อ่านโค้ดแล้ว:
-  ฝั่งเซิร์ฟเวอร์ `phs put SITE [-]` (รับ .phsa จาก stdin, เช็คขนาด/ลายเซ็น, เขียน `.put-PID` ข้าง phsa ของเว็บ (site_conf) แล้ว rename,
-  รอ `run/SITE/.status` จน last_build ตรงและ last_at >= ตอนวาง สูงสุด 180 วิ, ok = 0 / ปฏิเสธ = 1 พร้อมเหตุผล);
-  ฝั่งเครื่องที่เขียน `phs deploy [DIR]` อ่าน `[package.metadata.phs.deploy]` (to, port, identity, sign, target, site; ขยาย `~`),
-  pack ไป target/deploy/, แล้ว `ssh -o BatchMode=yes ... sudo -n phs put SITE` ส่งไฟล์ทาง stdin (ไม่มีไฟล์ใน /tmp)
-  เทสต์: เพิ่ม `phs put` ใน tests/serve.rs (รุ่นดีและรุ่น /boom) แล้วใช้ deploy เอาเว็บสองภาษา (b148b44) ขึ้น VPS ครั้งแรก
-  เว็บสองภาษายังไม่ได้ขึ้น VPS และยังไม่ได้วางที่เครื่อง (DesktopServer)
+- `phs deploy` / `phs put` (2026-12-13, apps/phs/src/deploy.rs, docs/phs.md 10): ส่ง .phsa ทาง stdin ของ ssh
+  (`-o BatchMode=yes`, `sudo -n phs put SITE -`), put ตรวจ (ชื่อ package, ลายเซ็นเมื่อมี /etc/phs/keys, ขนาด) แล้ว rename แล้วรอ
+  `run/SITE/.status` (last_at >= ตอนวาง และ build ตรง). เทสต์: settings 2 ตัว, tests/serve.rs ใช้ put กับรุ่นดี (2p) รุ่น /boom
+  รับไม่ได้ ไม่มีอะไรส่งมา เว็บไม่มี ชื่อแปลก. phs ใหม่ติดตั้งบน VPS แล้ว; website/Cargo.toml มีที่ขึ้นของ phai-phs.monrak.net:
+  `cd website && phs deploy` (ครั้งแรก build 185f5def2153, 26 หน้า, 11 วินาที). ที่เครื่อง: exe ใหม่ (no-window) อยู่ใน
+  D:\DesktopServer\phs\phai-phs แล้ว รอเจ้านาย restart Apache แล้วลบ phai-phs-website.old2.exe
+  ช่องที่ยังเปิด: รหัสรุ่นเว็บ (BUILD) นับแค่ไฟล์ในโฟลเดอร์เว็บ ไฟล์นอกโฟลเดอร์ที่เว็บอ่านด้วย include_str! (website อ่าน ../CHANGELOG.md)
+  เปลี่ยนแล้วหน้าเปลี่ยนแต่รหัสไม่เปลี่ยน (deploy ครั้งที่สองวันนี้) ทางแก้: phs-compile/phsa::build_id นับไฟล์ที่ include_str! ชี้ออกไปด้วย

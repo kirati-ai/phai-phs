@@ -11,6 +11,13 @@ license = "MIT"
 [package.metadata.phs]
 title = "ภาษาไผ่ · PHS"
 
+# `phs deploy`: phai-phs.monrak.net (the keys stay in the home folder, never in the repository)
+[package.metadata.phs.deploy]
+to = "ubuntu@118.27.149.7"
+identity = "~/.ssh/phaicity_vps"
+sign = "~/.phs/phai-phs-website.key"
+site = "phai-phs-website"
+
 [dependencies]
 phs = { path = "../crates/phs" }
 
