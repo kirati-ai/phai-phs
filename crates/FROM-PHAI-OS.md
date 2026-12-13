@@ -31,6 +31,10 @@ Changes from phai-os:
 - 2026-12-13: taken again at phai-os `cd636f8` (its Mail ม4): phai-fw's default ports gain phai-sql 3306 and mail
   (25, 143, 993, 587, 465) and its tests follow; phs only parses its own firewall lines with phai-fw, never these
   defaults, so `phs serve` opens nothing more.
+- 2026-12-13: taken again at phai-os `b5dbda5` (its VPN role): phai-fw learns `forward` and `masquerade` lines (a VPN's
+  links: `conf::links`, `Ruleset::with_links`, forward and nat chains) and `conf::parse` passes over them; phai-sys's
+  `account.rs` follows phai-os's VPN users. phs only parses its own firewall lines with `conf::parse`, which reads
+  them as before: nothing changes for `phs serve`. Workspace tests 368 pass.
 - **For phai-os's session: `crates/TO-PHAI-OS.patch`** (2026-12-13, against phai-os `12e32aa`): every change above
   in one patch, 21 files of phai-http, phai-crypto, phai-sys, phai-beneath, phai-box (phai-fw's test is not in it).
   In phai-os: `git apply --ignore-whitespace ../phai-phs/crates/TO-PHAI-OS.patch` (checked: it applies cleanly),
