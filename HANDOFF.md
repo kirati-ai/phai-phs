@@ -814,3 +814,5 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
 - `bench/gate.sh`: ลองบน VPS ผ่าน (+2.3%) และกรณีที่ต้องไม่ผ่าน (−25.7%, exit 1); ไม่มีอะไรค้างบน VPS
 - worktree ของรอบสามใน scratchpad ลบแล้ว (เจ้านาย "ลบ worktree ได้เลย") พร้อม junction ไป phai-sql (ลบแค่ลิงก์)
 
+- Pushed to GitHub (เจ้านาย "แล้ว push เอาตัวนี้ละไปไว้บนเว็บ"): b0a10bc..b5ee81a, 17 commits (this session's and Studio's convert work); then deployed live
+  from a clean worktree of b5ee81a (Studio's uncommitted php work left out) as 299254473ba4, 66 s, 27 pages checked before the swap
