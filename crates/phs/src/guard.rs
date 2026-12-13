@@ -23,6 +23,8 @@ const MOST: usize = 100_000;
 
 struct Entry {
     open: usize,
+    /// Requests from it whose body is still coming, each on a thread ([`Door::work`]).
+    working: usize,
     tokens: f64,
     last: Instant,
 }
@@ -78,6 +80,21 @@ impl Ticket {
     }
 }
 
+/// A request at work counted for its address ([`Door::work`]); given back when dropped.
+pub struct Work {
+    door: Option<(Arc<Door>, IpAddr)>,
+}
+
+impl Drop for Work {
+    fn drop(&mut self) {
+        if let Some((door, ip)) = self.door.take() {
+            if let Some(e) = door.map.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&ip) {
+                e.working = e.working.saturating_sub(1);
+            }
+        }
+    }
+}
+
 impl Drop for Ticket {
     fn drop(&mut self) {
         if let Some((door, ip)) = self.door.take() {
@@ -112,7 +129,7 @@ impl Door {
                 return Err(TurnedAway::TooMany);
             }
         }
-        let e = map.entry(ip).or_insert(Entry { open: 0, tokens: self.burst, last: now });
+        let e = map.entry(ip).or_insert(Entry { open: 0, working: 0, tokens: self.burst, last: now });
         e.tokens = (e.tokens + now.duration_since(e.last).as_secs_f64() * self.rate.max(0.0)).min(self.burst);
         e.last = now;
         if self.max_open > 0 && e.open >= self.max_open {
@@ -126,6 +143,35 @@ impl Door {
         }
         e.open += 1;
         Ok(Ticket { door: Some((self.clone(), ip)) })
+    }
+
+    /// One more request from `ip` whose body is still to come, which holds a thread while it
+    /// comes (at the slowest rate allowed, a 64 MiB upload is an hour): at most `most` at once from
+    /// one address (its /64), so one address cannot take every thread with slow bodies (Fable's
+    /// review F-02, 2026-12-13). `None`: it has its share. Requests with no body are not counted:
+    /// a browser asks for a page's pictures six at a time, and many people behind one office
+    /// address all ask. Exempt addresses and `most` 0: no limit.
+    pub fn work(self: &Arc<Self>, ip: IpAddr, most: usize) -> Option<Work> {
+        let ip = ip.to_canonical();
+        if most == 0 || self.exempt.contains(&ip) {
+            return Some(Work { door: None });
+        }
+        let ip = bucket(ip);
+        let now = Instant::now();
+        let mut map = self.map.lock().unwrap_or_else(|e| e.into_inner());
+        if !map.contains_key(&ip) && map.len() >= MOST {
+            prune(&mut map, now);
+            if map.len() >= MOST {
+                return None;
+            }
+        }
+        let e = map.entry(ip).or_insert(Entry { open: 0, working: 0, tokens: self.burst, last: now });
+        if e.working >= most {
+            return None;
+        }
+        e.working += 1;
+        e.last = now;
+        Some(Work { door: Some((self.clone(), ip)) })
     }
 
     pub fn len(&self) -> usize {
@@ -148,7 +194,7 @@ pub fn bucket(ip: IpAddr) -> IpAddr {
 
 /// The entries with nothing open, unused longest first, until a tenth is free.
 fn prune(map: &mut HashMap<IpAddr, Entry>, now: Instant) {
-    let mut idle: Vec<(Duration, IpAddr)> = map.iter().filter(|(_, e)| e.open == 0).map(|(ip, e)| (now.duration_since(e.last), *ip)).collect();
+    let mut idle: Vec<(Duration, IpAddr)> = map.iter().filter(|(_, e)| e.open == 0 && e.working == 0).map(|(ip, e)| (now.duration_since(e.last), *ip)).collect();
     idle.sort_by(|a, b| b.0.cmp(&a.0));
     for (_, ip) in idle.into_iter().take(MOST / 10) {
         map.remove(&ip);
@@ -227,6 +273,24 @@ impl Backoff {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bodies_at_work_are_counted_by_address() {
+        // Fable's review F-02: at most `most` bodies coming at once from one address (its /64)
+        let d = Door::new(32, 0.0, 100.0, vec!["127.0.0.1".parse().unwrap()]);
+        let a: IpAddr = "2001:db8::1".parse().unwrap();
+        let a2: IpAddr = "2001:db8::2".parse().unwrap();
+        let w1 = d.work(a, 2).unwrap();
+        let _w2 = d.work(a2, 2).unwrap();
+        assert!(d.work(a, 2).is_none(), "the same /64 has its two");
+        assert!(d.work("10.0.0.9".parse().unwrap(), 2).is_some(), "another address is its own");
+        drop(w1);
+        assert!(d.work(a, 2).is_some(), "given back when done");
+        let lo: IpAddr = "127.0.0.1".parse().unwrap();
+        let many: Vec<_> = (0..10).map(|_| d.work(lo, 2).unwrap()).collect();
+        assert_eq!(many.len(), 10, "a trusted proxy is not counted");
+        assert!(d.work(a, 0).is_some() && d.work(a, 0).is_some(), "0: no limit");
+    }
 
     #[test]
     fn a_door_counts_each_address() {

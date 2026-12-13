@@ -756,11 +756,88 @@ fn a_kept_connection_never_keeps_others_out() {
     let mut quiet = Kept::open(&a);
     quiet.send(GET);
     assert!(quiet.answer().header("connection").is_none(), "kept");
-    // another comes: answered at once, and the quiet one is let go
+    // another comes: answered at once, and the quiet one is still kept: it waits in the lobby,
+    // not on the thread (Fable's review F-02), and asks again when it likes
     let t = Instant::now();
     assert_eq!(phai_http::get(&a, "/").unwrap().status, 200);
     assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
-    assert!(quiet.closed());
+    quiet.send(GET);
+    assert_eq!(quiet.answer().status, 200, "the quiet one asks again");
+    s.stop();
+}
+
+/// Fable's review F-02 (2026-12-13), at the settings a site really runs with (only loopback not
+/// trusted, so it is a visitor): one address's quiet connections, or its slow bodies, held every
+/// thread, and everyone else waited 40 s.
+#[test]
+fn one_address_cannot_hold_the_threads() {
+    use std::io::{Read, Write};
+    let (s, a) = start(Config { trust_proxy: Vec::new(), threads: 4, ..Config::default() });
+    // 30 connections that say nothing (the door lets 32 in from one address)
+    let quiet: Vec<std::net::TcpStream> = (0..30).map(|_| std::net::TcpStream::connect(&a).unwrap()).collect();
+    std::thread::sleep(Duration::from_millis(300));
+    let t = Instant::now();
+    assert_eq!(phai_http::get(&a, "/").unwrap().status, 200);
+    assert!(t.elapsed() < Duration::from_secs(2), "behind 30 quiet connections: {:?}", t.elapsed());
+    drop(quiet);
+    std::thread::sleep(Duration::from_millis(300));
+    // 6 bodies coming a byte at a time: 2 are read (a quarter of 4 threads, at least 2), the rest 503
+    let slow: Vec<_> = (0..6)
+        .map(|_| {
+            let a = a.clone();
+            std::thread::spawn(move || {
+                let mut c = std::net::TcpStream::connect(&a).unwrap();
+                c.write_all(b"POST /form HTTP/1.1\r\nHost: a\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 100000\r\n\r\n").unwrap();
+                let _ = c.set_read_timeout(Some(Duration::from_millis(50)));
+                let t = Instant::now();
+                let mut got = Vec::new();
+                while t.elapsed() < Duration::from_secs(4) {
+                    if c.write_all(b"a").is_err() {
+                        break;
+                    }
+                    let mut b = [0u8; 512];
+                    match c.read(&mut b) {
+                        Ok(0) => break,
+                        Ok(n) => got.extend_from_slice(&b[..n]),
+                        Err(_) => {}
+                    }
+                    if !got.is_empty() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                String::from_utf8_lossy(&got).starts_with("HTTP/1.1 503")
+            })
+        })
+        .collect();
+    std::thread::sleep(Duration::from_millis(500));
+    let t = Instant::now();
+    assert_eq!(phai_http::get(&a, "/").unwrap().status, 200);
+    assert!(t.elapsed() < Duration::from_secs(2), "behind slow bodies: {:?}", t.elapsed());
+    let refused = slow.into_iter().map(|h| h.join().unwrap()).filter(|r| *r).count();
+    assert_eq!(refused, 4, "a quarter of the threads, at least 2, read bodies from one address");
+    s.stop();
+}
+
+/// A head that comes a piece at a time waits in the lobby and is answered when whole, the pieces
+/// in any size; pipelined requests come back in order.
+#[test]
+fn heads_in_pieces_and_requests_in_a_row() {
+    use std::io::{Read, Write};
+    let (s, a) = start(Config { threads: 1, ..Config::default() });
+    let mut c = std::net::TcpStream::connect(&a).unwrap();
+    for piece in [&b"\r\nGE"[..], b"T / HTTP/1.1\r", b"\nHost: a\r\n", b"\r\n"] {
+        c.write_all(piece).unwrap();
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    let mut r = std::io::BufReader::new(c.try_clone().unwrap());
+    let first = phai_http::read_response(&mut r, false).unwrap();
+    assert_eq!(first.status, 200);
+    c.write_all(b"GET / HTTP/1.1\r\nHost: a\r\n\r\nGET /nothing-here HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n").unwrap();
+    assert_eq!(phai_http::read_response(&mut r, false).unwrap().status, 200);
+    assert_eq!(phai_http::read_response(&mut r, false).unwrap().status, 404);
+    let mut rest = Vec::new();
+    let _ = r.read_to_end(&mut rest);
     s.stop();
 }
 
