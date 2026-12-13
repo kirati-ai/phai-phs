@@ -1,50 +1,46 @@
-//! What every page of ร้านไผ่ sees: the database (phai-sql) and the shop's types.
+//! What every page of ร้านไผ่ sees: the database (phs-db: Phai SQL's file unless PHS_DB names
+//! another) and the shop's types.
 
-use std::path::PathBuf;
-use std::sync::Mutex;
-
-use phai_sql::{Database, Value};
 use phs::prelude::*;
+use phs_db::Row;
 
-/// One connection to the shop's database, for each of the server's threads.
-pub struct Db(pub Database);
+/// The shop's database, one connection for each of the server's threads (phs-db keeps it).
+pub struct Db(pub phs_db::Db);
 
-/// Where the data lives: `PHS_DATA` or `data/` in the site's folder.
-fn data_dir() -> PathBuf {
-    std::env::var("PHS_DATA").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from("data"))
-}
-
-/// Opens the shop's database; the first thread to come makes it, with its products.
+/// Opens the shop's database: `PHS_DB` if it is set, else `shop.phdb` in the data folder
+/// (`PHS_DATA` or `data/`); the first thread to come makes the tables and the products.
 pub fn open_db() -> Result<Db> {
-    // phs-audit: ok one thread at a time makes the database file at start; it holds no request's data
-    static MAKING: Mutex<()> = Mutex::new(());
-    let path = data_dir().join("shop.phdb");
+    let at = match std::env::var("PHS_DB") {
+        Ok(a) if !a.trim().is_empty() => a,
+        _ => phs_db::address().replace("site.phdb", "shop.phdb"),
+    };
+    let db = phs_db::open_at(&at)?;
+    // phs-audit: ok one thread at a time makes the tables at start; it holds no request's data
+    static MAKING: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _one_at_a_time = MAKING.lock().unwrap_or_else(|e| e.into_inner());
-    if !path.exists() {
-        std::fs::create_dir_all(data_dir())?;
-        let db = Database::create(&path)?;
+    if db.rows_max("SELECT id FROM product", &[], 1).is_err() {
         seed(&db)?;
     }
-    Ok(Db(Database::open_writable(&path)?))
+    Ok(Db(db))
 }
 
 const NAMES: [&str; 10] = ["ตะกร้าไผ่", "กระติ๊บข้าวเหนียว", "หมวกงอบ", "พัดไผ่", "เก้าอี้ไผ่", "โคมไฟไผ่", "แจกันไผ่", "ตะเกียบไผ่", "ชั้นวางไผ่", "แคนไม้ไผ่"];
 
 /// 100 products and an empty table of orders.
-fn seed(db: &Database) -> Result<()> {
+fn seed(db: &phs_db::Db) -> Result<()> {
     db.execute("CREATE TABLE product (id INTEGER PRIMARY KEY, name TEXT NOT NULL, price REAL NOT NULL, stock INTEGER NOT NULL, about TEXT NOT NULL)", &[])?;
     db.execute("CREATE TABLE orders (id INTEGER PRIMARY KEY, product INTEGER NOT NULL, qty INTEGER NOT NULL, note TEXT NOT NULL)", &[])?;
-    db.execute("BEGIN", &[])?;
+    db.transaction(|| {
     for i in 1..=100i64 {
         let name = format!("{} รุ่น {}", NAMES[(i as usize - 1) % NAMES.len()], i);
         let price = 49.0 + (i * 37 % 900) as f64 + 0.5 * (i % 2) as f64;
         db.execute(
             "INSERT INTO product (id, name, price, stock, about) VALUES (?, ?, ?, ?, ?)",
-            &[Value::Integer(i), Value::Text(name), Value::Real(price), Value::Integer(i * 7 % 40), Value::Text("งานมือจากไผ่ไทย ทนและเบา".into())],
+            &[&i, &name, &price, &(i * 7 % 40), &"งานมือจากไผ่ไทย ทนและเบา"],
         )?;
     }
-    db.execute("COMMIT", &[])?;
     Ok(())
+    })
 }
 
 #[derive(Debug, Clone)]
@@ -67,38 +63,29 @@ impl Product {
         self.stock > 0
     }
 
-    fn from_row(r: &[Value]) -> Product {
-        let int = |v: &Value| if let Value::Integer(n) = v { *n } else { 0 };
-        let text = |v: &Value| if let Value::Text(s) = v { s.clone() } else { String::new() };
-        let real = |v: &Value| match v {
-            Value::Real(x) => *x,
-            Value::Integer(n) => *n as f64,
-            _ => 0.0,
-        };
-        Product { id: int(&r[0]), name: text(&r[1]), price: real(&r[2]), stock: int(&r[3]), about: text(&r[4]) }
+    fn from_row(r: &Row) -> Result<Product> {
+        Ok(Product { id: r.get("id")?, name: r.get("name")?, price: r.get("price")?, stock: r.get("stock")?, about: r.get("about")? })
     }
 }
 
 impl Db {
     pub fn products(&self, limit: i64) -> Result<Vec<Product>> {
-        let q = self.0.query("SELECT id, name, price, stock, about FROM product ORDER BY id LIMIT ?", &[Value::Integer(limit)])?;
-        Ok(q.rows.iter().map(|r| Product::from_row(r)).collect())
+        self.0.rows("SELECT id, name, price, stock, about FROM product ORDER BY id LIMIT ?", &[&limit])?.iter().map(Product::from_row).collect()
     }
 
     pub fn product(&self, id: i64) -> Result<Option<Product>> {
-        let q = self.0.query("SELECT id, name, price, stock, about FROM product WHERE id = ?", &[Value::Integer(id)])?;
-        Ok(q.rows.first().map(|r| Product::from_row(r)))
+        self.0.row("SELECT id, name, price, stock, about FROM product WHERE id = ?", &[&id])?.as_ref().map(Product::from_row).transpose()
     }
 
-    /// An order: the stock goes down, never below nothing.
+    /// An order: the stock goes down, never below nothing; both or neither.
     pub fn order(&self, product: i64, qty: i64, note: &str) -> Result<bool> {
-        self.0.execute("BEGIN IMMEDIATE", &[])?;
-        let changed = self.0.execute("UPDATE product SET stock = stock - ? WHERE id = ? AND stock >= ?", &[Value::Integer(qty), Value::Integer(product), Value::Integer(qty)])?;
-        if changed == 1 {
-            self.0.execute("INSERT INTO orders (product, qty, note) VALUES (?, ?, ?)", &[Value::Integer(product), Value::Integer(qty), Value::Text(note.to_string())])?;
-        }
-        self.0.execute("COMMIT", &[])?;
-        Ok(changed == 1)
+        self.0.transaction(|| {
+            let changed = self.0.execute("UPDATE product SET stock = stock - ? WHERE id = ? AND stock >= ?", &[&qty, &product, &qty])?;
+            if changed == 1 {
+                self.0.execute("INSERT INTO orders (product, qty, note) VALUES (?, ?, ?)", &[&product, &qty, &note])?;
+            }
+            Ok(changed == 1)
+        })
     }
 }
 

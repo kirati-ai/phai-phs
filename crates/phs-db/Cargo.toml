@@ -1,0 +1,22 @@
+[package]
+name = "phs-db"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+authors = ["Phai Family by Monrak Net (Kirati Kittikhun)"]
+description = "ภาษาไผ่ · PHS: a site's database, one connection kept for each of the server's threads, through phai-data (phai-sql files, MySQL, PostgreSQL, SQL Server, Firebird)"
+
+[dependencies]
+phs = { path = "../phs" }
+# the same connector as Phai Database Studio's (docs/blueprint.md ล1, Studio's docs/phs_blueprint.md
+# พ2); without SSH: a web server reaches its database straight, and phai-ssh would bring
+# phai-os's phai-crypto beside phs's own copy, two of one name that Cargo refuses
+phai-data = { path = "../../../phai-studio/crates/phai-data", default-features = false }
+
+# A workspace of its own: phai-data is Phai Studio's and needs Studio beside phai-phs; the rest of
+# phai-phs builds without it (the root Cargo.toml's exclude)
+[workspace]
+
+[profile.dev.package.phai-crypto]
+opt-level = 3

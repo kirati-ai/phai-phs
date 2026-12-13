@@ -12,3 +12,5 @@ passwords.txt
 code_security_audit*.md
 # not on GitHub, kept on this machine only (the owner, 2026-12-13: "SECURITY.md << ไม่เอาขึ้นนะ")
 SECURITY.md
+# phs-db is a workspace of its own (it needs Phai Studio's phai-data)
+/crates/phs-db/target

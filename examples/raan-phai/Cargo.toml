@@ -1,4 +1,4 @@
-# ร้านไผ่: the example site of ภาษาไผ่ · PHS (docs/blueprint.md ร1.7). Pages in pages/, data in phai-sql.
+# ร้านไผ่: the example site of ภาษาไผ่ · PHS (docs/blueprint.md ร1.7). Pages in pages/, data through phs-db.
 # `phs dev` runs it; `phs build --release` builds it for a server.
 [package]
 name = "raan-phai"
@@ -12,7 +12,8 @@ title = "ร้านไผ่"
 
 [dependencies]
 phs = { path = "../../crates/phs" }
-phai-sql = { path = "../../../phai-sql" }
+# the database: Phai SQL's file unless PHS_DB names another (phs-db, on phai-data)
+phs-db = { path = "../../crates/phs-db" }
 
 # a site is a workspace of its own
 [workspace]

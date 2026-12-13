@@ -242,6 +242,9 @@ PHS ใช้ตัวนี้ตัวเดียว ทุกฐานข้
 | ล1ข | **ค้างการเชื่อมต่อไว้ต่อ thread** วันนี้ phai-data เปิดและปิดการเชื่อมต่อทุกครั้งที่เรียก ซึ่งเหมาะกับ Studio (ไม่ค้างอะไรไว้ลับหลังคน) แต่เว็บจะเสีย TCP, การ login และ TLS ทุกคำสั่ง จึงเพิ่มแบบที่ถือการเชื่อมต่อไว้ ตรวจว่ายังใช้ได้ก่อนใช้ ต่อใหม่เองเมื่อหลุด และแบบเดิมของ Studio ไม่เปลี่ยน | phai-studio (บ้านแม่ ทำเองตามกฎข้อ 5 พร้อมเทสต์ของ Studio) |
 | ล1ค | **ไม่พึ่ง crate นอก:** phai-data วันนี้ใช้ sha1, sha2, rsa, rand, hmac, pbkdf2, base64, md5 และ native-tls (TLS ของ OS ซึ่งบน Linux คือ OpenSSL ทำให้ PHS เป็นไฟล์ static ไฟล์เดียวไม่ได้) จึงเปลี่ยนเป็น phai-crypto และ phai-tls ทีละตัว | phai-studio + phai-os (phai-crypto ยังขาด SHA-1 และ PBKDF2: บอก session ของ phai-os หรือเจ้านาย) |
 
+- **ทำแล้ว 2026-12-13 (session ของ Studio, phs_blueprint พ2):** ล1ข ใน phai-data (`Session`), crate `crates/phs-db`
+  (workspace ของตัวเอง: phai-data อยู่ใน phai-studio) ใช้ `phai-data` แบบไม่มี SSH; ร้านไผ่ใช้ phs-db แล้ว ล1ค ยังไม่ทำ:
+  Cargo.lock ของร้านไผ่จึงมี native-tls, rsa และอื่นๆ เพิ่ม
 - **ระหว่างรอ ล1ค:** บน Linux ให้ต่อฐานข้อมูลในเครื่องเดียวกัน หรือผ่าน SSH ด้วย phai-ssh ซึ่งเป็นของไผ่ทั้งเส้น ส่วนบน Windows ใช้ได้ทันที
 - **เสร็จเมื่อ:**
   - คำสั่ง SQL ของ API ของ Phai Desk รันผ่าน `phs::db` ได้ผลตรงกับเทสต์ PDO เดิม
