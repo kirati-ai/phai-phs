@@ -501,7 +501,10 @@ fn runs_as_root() -> Result<bool, String> {
 fn low_port_allowed(listen: &str) -> Result<(), String> {
     let Ok(addr) = listen.parse::<std::net::SocketAddr>() else { return Ok(()) };
     let start = fs::read_to_string("/proc/sys/net/ipv4/ip_unprivileged_port_start").ok().and_then(|t| t.trim().parse::<u16>().ok()).unwrap_or(1024);
-    if addr.port() < start {
+    // port 0 is "any free one" (the system gives one from the high range): phs serve tries a new
+    // version there before it swaps; it was refused as "below 1024" (found on the real server
+    // 2026-12-13: every new version kept out, the old one left running)
+    if addr.port() != 0 && addr.port() < start {
         return Err(format!(
             "{listen}: เว็บรันเป็นผู้ใช้ธรรมดา bind พอร์ตต่ำกว่า {start} ไม่ได้ ใช้ nginx/Caddy ข้างหน้า (listen = \"127.0.0.1:8080\") หรือตั้ง sysctl net.ipv4.ip_unprivileged_port_start={} / a site runs as a plain user and cannot bind below port {start}: put nginx or Caddy in front, or set that sysctl",
             addr.port()
@@ -1000,6 +1003,16 @@ pub fn ask_to_stop(eng: &Engine, wait: Duration) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    /// The try of a new version listens on port 0 ("any free one"): never refused as a low port
+    /// (2026-12-13, the real server kept every new version out).
+    #[cfg(unix)]
+    #[test]
+    fn port_0_is_not_a_low_port() {
+        assert!(super::low_port_allowed("127.0.0.1:0").is_ok());
+        assert!(super::low_port_allowed("127.0.0.1:9101").is_ok());
+        assert!(super::low_port_allowed("not an address").is_ok());
+    }
+
     #[test]
     fn a_phsa_is_copied_only_as_a_plain_file() {
         // Fable's review F-14: a folder (or a FIFO, on Linux) at the path is refused, not waited on

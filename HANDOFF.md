@@ -610,3 +610,7 @@ Commit 59eaf59 (F-13 ถึง F-19) และ commit นี้ (F-20 ถึง 
   ลองจริง: `phs new` + `phs dev` หน้าแรกตอบ, `data/site.phdb` เกิด, build ครั้งแรก 128 วินาที
 - phs-db: `Db::each` อ่านทีละแถว (MySQL, PostgreSQL, ไฟล์ phai-sql ไม่ถือทั้งผล); ใช้ `db` ซ้ำในฟังก์ชันของ `each` เป็นข้อผิดพลาด ไม่ panic
 - ยังไม่ได้: ลอง PostgreSQL จริง (ต้องมีผู้ใช้ทดสอบจากเจ้านาย)
+- บั๊กที่สองบน VPS: `low_port_allowed` นับพอร์ต 0 (ที่ phs serve ใช้ลองรุ่นใหม่ก่อนสลับ) เป็นพอร์ตต่ำ รุ่นใหม่ทุกรุ่นถูกกันไว้ แก้แล้ว
+  เทสต์ `serve::tests::port_0_is_not_a_low_port` (unix) รันบน VPS แล้ว: 33 เทสต์ของ phs ผ่าน ส่ง phs ตัวใหม่ขึ้น VPS แล้ว รุ่นใหม่ของเว็บขึ้นเอง
+- ในเครื่อง: http://localhost/phai-phs/ ส่งต่อ (302) ไป http://phai-phs.localhost/ (`RedirectMatch` ใน `extra/phai-phs.conf`)
+  โฟลเดอร์ `D:\DesktopServer\www\phai-phs` (ไฟล์ .html ที่ export ไว้) ยังอยู่แต่ไม่มีใครเข้าถึงแล้ว ลบได้เมื่อเจ้านายตกลง

@@ -34,13 +34,13 @@ pub struct DbChoice {
 }
 
 pub const DBS: &[DbChoice] = &[
-    DbChoice { href: "/manual/database", name: "ฐานข้อมูลไผ่ในตัวเว็บ", fit: "เว็บเดียวบนเครื่องเดียว ไม่ต้องตั้งเซิร์ฟเวอร์ เร็วที่สุด", url: "phai-sql:data/shop.phdb" },
-    DbChoice { href: "/manual/db-phai-sql-server", name: "ฐานข้อมูลไผ่แบบเซิร์ฟเวอร์", fit: "หลายเว็บหรือหลายโปรแกรมใช้ข้อมูลชุดเดียวกัน", url: "mysql://shop:รหัส@127.0.0.1:3307/shop" },
+    DbChoice { href: "/manual/database", name: "ฐานข้อมูลไผ่ในตัวเว็บ · Phai SQL", fit: "เว็บเดียวบนเครื่องเดียว ไม่ต้องตั้งเซิร์ฟเวอร์ เร็วที่สุด", url: "phai-sql:data/shop.phdb" },
+    DbChoice { href: "/manual/db-phai-sql-server", name: "ฐานข้อมูลไผ่เซิร์ฟเวอร์ · Phai SQL Server", fit: "หลายเว็บหรือหลายโปรแกรมใช้ข้อมูลชุดเดียวกัน", url: "mysql://shop:รหัส@127.0.0.1:3307/shop" },
     DbChoice { href: "/manual/db-mysql", name: "MySQL · MariaDB", fit: "ฐานที่มีอยู่แล้วบนโฮสต์ทั่วไป, Percona, TiDB", url: "mysql://shop:รหัส@127.0.0.1:3306/shop" },
     DbChoice { href: "/manual/db-postgresql", name: "PostgreSQL", fit: "ฐานขององค์กร, CockroachDB, YugabyteDB, TimescaleDB", url: "postgres://shop:รหัส@127.0.0.1:5432/shop" },
     DbChoice { href: "/manual/db-sql-server", name: "SQL Server", fit: "ระบบเดิมบน Windows ของสำนักงาน", url: "sqlserver://shop:รหัส@127.0.0.1:1433/shop?trust_cert=1" },
     DbChoice { href: "/manual/db-firebird", name: "Firebird", fit: "โปรแกรมบัญชีและระบบเก่าที่ใช้ Firebird", url: "firebird://shop:รหัส@127.0.0.1:3050/shop" },
-    DbChoice { href: "/manual/db-ssh", name: "ผ่าน SSH", fit: "ฐานที่เปิดแค่ในเครื่องของมัน ไปถึงได้ทาง SSH เท่านั้น", url: "mysql://shop:รหัส@127.0.0.1:3306/shop?ssh=web@db.example:22&ssh_key_file=..." },
+    DbChoice { href: "/manual/db-ssh", name: "ผ่าน SSH · via SSH", fit: "ฐานที่เปิดแค่ในเครื่องของมัน ไปถึงได้ทาง SSH เท่านั้น", url: "mysql://shop:รหัส@127.0.0.1:3306/shop?ssh=web@db.example:22&ssh_key_file=..." },
 ];
 
 pub const HOME: Item = Item { href: "/manual", title: "หน้าแรกของคู่มือ", icon: "M3 11.5 12 4l9 7.5M5.5 9.5V20h13V9.5M10 20v-5h4v5", num: "" };

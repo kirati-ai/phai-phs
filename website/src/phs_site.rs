@@ -76,6 +76,8 @@ pub mod page_24_start_page;
 pub mod page_25_tutorial;
 #[path = "../pages/manual/tutorial_page.rs"]
 pub mod page_25_tutorial_page;
+#[path = "../pages/manual/windows_page.rs"]
+pub mod page_26_windows_page;
 
 pub static ROUTES: &[phs::Route] = &[
     phs::Route { segs: &[], file: "pages/index.phs", open: false },
@@ -103,6 +105,7 @@ pub static ROUTES: &[phs::Route] = &[
     phs::Route { segs: &[phs::Seg::Lit("manual"), phs::Seg::Lit("rust-11")], file: "pages/manual/rust-11.phs", open: false },
     phs::Route { segs: &[phs::Seg::Lit("manual"), phs::Seg::Lit("start")], file: "pages/manual/start.phs", open: false },
     phs::Route { segs: &[phs::Seg::Lit("manual"), phs::Seg::Lit("tutorial")], file: "pages/manual/tutorial.phs", open: false },
+    phs::Route { segs: &[phs::Seg::Lit("manual"), phs::Seg::Lit("windows")], file: "pages/manual/windows.phs", open: false },
 ];
 
 fn open_db() -> phs::Result<Db> {
@@ -136,6 +139,7 @@ fn call(i: usize, req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs
         22 => page_23(req, db, ans),
         23 => page_24(req, db, ans),
         24 => page_25(req, db, ans),
+        25 => page_26(req, db, ans),
         _ => Err(phs::not_found()),
     }
 }
@@ -292,6 +296,12 @@ fn page_25(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Resul
     match req.method() {
         "GET" | "HEAD" => { let page = page_25_tutorial::load(req, db)?;
 ans.page(200, |out| page_25_tutorial_page::render(&page, req, out)) }
+        _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
+    }
+}
+fn page_26(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
+    match req.method() {
+        "GET" | "HEAD" => { ans.page(200, |out| page_26_windows_page::render(req, out)) }
         _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
     }
 }
