@@ -430,3 +430,12 @@ session ของ phai-os
   (เทสต์ `a_get_keeps_no_upload_and_old_ones_are_swept`)
 - **F-24 (บางส่วน)** phai-beneath เปิดด้วย O_NONBLOCK: FIFO ไม่แขวน thread (จดใน crates/FROM-PHAI-OS.md เพื่อส่งกลับ phai-os)
 - build musl ผ่าน; เทสต์ Windows ผ่านทั้งหมด; ส่วน Linux (F-06, F-10, F-11, F-24) ยังไม่ได้รันบน Alpine-Phai
+
+## 2026-12-13: Studio makes and runs a site (Studio's session, ร1.6)
+
+Phai Studio now has File > New Project > Web > เว็บไซต์ไผ่: it calls `phs new DIR NAME` (Studio copies none of phs's files) and opens
+`pages/index.phs`. Start (F5, Ctrl+F5) of a project whose Cargo.toml has `[package.metadata.phs]` runs `phs dev DIR --listen 127.0.0.1:FREE`,
+shows its lines in Output and opens the browser when phs prints `http://.../` without "(not answering yet)"; Stop kills the tree (phs
+and the site). Studio finds phs from `PHS`, PATH or beside phai-studio.exe. phai-studio 4577932, `apps/studio/src/phs.rs`.
+What Studio reads from phs: the `[package.metadata.phs]` line and the "ready" line's address - keep them, or tell Studio.
+Left in ร1.6: translation files as `.pht` (ร-ข), Publish of a site from Studio's menu.

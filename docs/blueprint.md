@@ -487,7 +487,7 @@ keep-alive และส่งทีละส่วนใน phai-http, **Publish
 | ร1.3 `.phs` เป็น Rust, error ชี้บรรทัดใน `.phs` | เสร็จ | |
 | ร1.4 หาหน้าจาก URL, `public/`, layout, part | เสร็จ (ตัวหาหน้าไม่ช้าลงตามจำนวนหน้า) | |
 | ร1.5 แก้แล้วเห็นผล (`phs dev`) | ใช้ได้ วัดได้ 3.4 วินาที (median) | เป้า ≤ 2 วินาทียังไม่ถึง: ทางต่อตามข้อ 7 |
-| ร1.6 `phs` CLI และ Studio | CLI เสร็จ (`new build check dev bench pack serve`); Studio ให้สีของ `.phs` แล้ว | โปรเจกต์ "เว็บไซต์ไผ่" ใน Studio, ไฟล์คำแปลเป็น `.pht` (ร-ข) |
+| ร1.6 `phs` CLI และ Studio | CLI เสร็จ (`new build check dev bench pack serve`); Studio ให้สีของ `.phs` แล้ว; Studio: New Project > เว็บไซต์ไผ่ (ผ่าน `phs new`), Start รัน `phs dev` เปิดเบราว์เซอร์ (phai-studio 4577932, 2026-12-13) | ไฟล์คำแปลเป็น `.pht` (ร-ข), Publish จากเมนูของ Studio |
 | ร1.7 ร้านไผ่ และวัด | ร้านไผ่บน phai-sql รันบนเครื่องนี้, วัดแล้ว (docs/bench.md) | วัดบน Alpine-Phai ตอนเครื่องว่าง, เปิดจากมือถือ |
 
 **ร3: เว็บจริง และติดตั้งบน Linux** (ทำก่อน ร2 เพราะเว็บจริงต้องใช้ก่อน)
