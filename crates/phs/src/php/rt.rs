@@ -216,10 +216,23 @@ static TABLE: OnceLock<Table> = OnceLock::new();
 /// A constant of the site: its name and how its value is worked out.
 pub type Const = (&'static str, fn() -> R);
 
+/// Classes of PHP's a library beside phs gives (phs-db's PDO), before the site's [`register`].
+static LIBS: std::sync::Mutex<Vec<&'static [ClassInfo]>> = std::sync::Mutex::new(Vec::new());
+
+/// A library's classes of PHP's (phs-db's `PDO`...): given before [`register`]; once is enough,
+/// a second time of the same is nothing.
+pub fn register_lib(classes: &'static [ClassInfo]) {
+    let mut l = LIBS.lock().unwrap_or_else(|e| e.into_inner());
+    if !l.iter().any(|c| std::ptr::eq(*c, classes)) {
+        l.push(classes);
+    }
+}
+
 pub fn register(classes: &'static [ClassInfo], functions: &'static [(&'static str, Method)], consts: &'static [Const]) {
     TABLE.get_or_init(|| {
         let mut t = Table { classes: HashMap::new(), functions: HashMap::new(), consts: HashMap::new() };
-        for c in BUILTIN.iter().chain(super::datetime::CLASSES).chain(super::reflect::CLASSES).chain(super::include::CLASSES).chain(classes) {
+        let libs: Vec<&'static [ClassInfo]> = LIBS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        for c in BUILTIN.iter().chain(super::datetime::CLASSES).chain(super::reflect::CLASSES).chain(super::include::CLASSES).chain(libs.into_iter().flatten()).chain(classes) {
             t.classes.insert(c.name.to_ascii_lowercase(), c);
         }
         for (n, m) in functions {

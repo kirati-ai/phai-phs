@@ -897,6 +897,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "phai-alloc"
+version = "0.1.0"
+
+[[package]]
 name = "phai-beneath"
 version = "0.1.0"
 
@@ -965,6 +969,7 @@ version = "0.1.0"
 name = "phs"
 version = "0.1.0"
 dependencies = [
+ "phai-alloc",
  "phai-beneath",
  "phai-box",
  "phai-crypto",
@@ -977,6 +982,7 @@ name = "phs-db"
 version = "0.1.0"
 dependencies = [
  "phai-data",
+ "phai-sql",
  "phai-ssh",
  "phs",
 ]

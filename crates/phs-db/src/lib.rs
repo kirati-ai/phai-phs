@@ -34,6 +34,7 @@ use std::rc::Rc;
 use phai_data::{Connection, Kind, Session};
 use phs::Result;
 
+pub mod pdo;
 mod ssh;
 
 /// The site's database, for one thread: `db` in every page.
@@ -193,6 +194,17 @@ impl Column for usize {
 
 /// One row of a result.
 #[derive(Debug, Clone)]
+/// What [`Db::table`] gives.
+pub struct Table {
+    pub columns: Vec<String>,
+    /// Each column's kind where the database said; shorter (or empty) where it did not: text.
+    pub kinds: Vec<phai_data::wire::ColumnKind>,
+    /// The table each column came from as the query names it, where the database said.
+    pub tables: Vec<String>,
+    pub rows: Vec<Vec<Option<String>>>,
+    pub affected: u64,
+}
+
 pub struct Row {
     columns: Rc<[String]>,
     values: Vec<Option<String>>,
@@ -326,6 +338,47 @@ impl Db {
                 Err(e)
             }
         }
+    }
+
+    /// One statement with its values (`None`: NULL) and everything it gives: its columns, what
+    /// each column's values are where the database says (phai-data's kinds), its rows (at most
+    /// `max`) and how many rows it changed. For PHP's PDO (pdo.rs).
+    pub fn table(&self, sql: &str, params: &[Option<String>], max: usize) -> Result<Table> {
+        let refs: Vec<Option<&str>> = params.iter().map(|t| t.as_deref()).collect();
+        let sql = self.sql(sql);
+        let (r, _) = self.session()?.rows_max(&sql, &refs, max)?;
+        Ok(Table { columns: r.columns, kinds: r.kinds, tables: r.tables, rows: r.rows, affected: r.affected })
+    }
+
+    /// One statement sent as it is written, no values apart (MySQL's text protocol: what PHP's
+    /// `PDO::exec` sends; DDL a server will not take prepared): how many rows it changed. Never
+    /// with a value from outside in the SQL.
+    pub fn text(&self, sql: &str) -> Result<u64> {
+        Ok(self.session()?.text(sql)?.affected)
+    }
+
+    /// A transaction begun, to be ended by [`Db::commit`] or [`Db::rollback`] (PDO's way; a
+    /// page's own code takes [`Db::transaction`], which cannot be left open).
+    pub fn begin(&self) -> Result<()> {
+        Ok(self.session()?.begin()?)
+    }
+
+    pub fn commit(&self) -> Result<()> {
+        Ok(self.session()?.commit()?)
+    }
+
+    pub fn rollback(&self) -> Result<()> {
+        Ok(self.session()?.rollback()?)
+    }
+
+    pub fn in_transaction(&self) -> bool {
+        self.s.try_borrow().is_ok_and(|s| s.in_transaction())
+    }
+
+    /// Whether it is a Phai SQL file (MySQL's words that are about the connection, `SET
+    /// time_zone`, mean nothing to one).
+    pub fn is_file(&self) -> bool {
+        self.conn.kind == Kind::Sqlite
     }
 
     /// Which database it is: `Phai SQL file`, `MySQL`, `PostgreSQL`...
