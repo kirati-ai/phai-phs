@@ -781,3 +781,27 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
 - HEAD 9be5fc3 วัดได้ต่ำกว่า 656e2c9 ราว 5% (p99 สูงกว่า) โค้ดที่เพิ่มไม่อยู่ในทางของคำขอ: ยังไม่รู้สาเหตุ ดูต่อถ้าด่านตรวจความเร็วมาถึง
 - /speed: รอบที่ 4 ของหน้า 100 แถว 19,200; ขึ้นเว็บจริงแล้ว (เจ้านาย "Deploy from worktree"): รุ่น 813d37ba574c deploy จาก worktree, 49 วินาที; หน้าแรกของเว็บจริงหลัง nginx 25,039 req/s p50 0.26 ms (ก่อนรอบสาม 20,304)
 
+
+## 2026-12-13 (ต่อ): พ4 ก4.1 code ของเว็บ PHP เป็น Rust (Phai Studio's session)
+
+เจ้านาย: "Go on to ก4" (push รอคำสั่ง). รายละเอียดและตัวเลขใน Studio's docs/phs_blueprint.md พ4 ก4.1.
+- **`phs::php::rt`** (`crates/phs/src/php/rt.rs`, commit f63fc58 แล้วต่อ): สิ่งที่ code ที่แปลงจาก PHP รันบน: `Value::Obj` (object เป็นตัวชี้),
+  `ClassInfo`/`MethodInfo` ที่เว็บลงทะเบียน (`rt::register`), `new` `call` `scall` `invoke` `fcall`, `R = Result<Value, Throw>`, class
+  exception ของ PHP 8, static ของ class/`global`/`static $x` (cell) อยู่หนึ่งคำขอ (`begin_request`), `set_path` เขียนลง array,
+  `echo`/`ob_*`/`take_output`, `own_function`: ฟังก์ชันของ PHP ที่เขียนลงอาร์กิวเมนต์ (sort ทั้งหมด, array_push/pop/shift/unshift/splice) และ
+  ของ object/class, `define`, `site_path` (`__DIR__`), `exit` (class `Phs\Exit` ที่ไม่ใช่ Throwable). `Func` คืน `R`: `func` ของหน้ายังเป็น
+  ฟังก์ชันธรรมดา, `func_r` ของ code; `array_map`/`array_filter` ส่ง exception ต่อ (`f::CALLS_BACK`), หน้าใช้ `.page()` (exception ในหน้า =
+  500 พร้อมข้อความ เหมือน PHP ที่ view ไม่ catch). `Array::remove` ไม่เป็นกำลังสอง (เว้นช่องแล้วบีบเมื่อว่างครึ่ง)
+- **`crates/phs-convert/src/code.rs`** เขียนไฟล์ที่ประกาศ class/function เป็น `src/code/<ไฟล์>.rs` + `code/mod.rs` (ตาราง CLASSES FUNCTIONS
+  CONSTS, `ready()`); วิธีเขียนอยู่หัวไฟล์ (ตัวแปร `let mut` ข้างบน, try เป็น label + match, switch ตกต่อ, `&` เขียนคืน...). `view::app_forward`
+  เขียน `src/app.rs` ให้ชื่อที่หน้าเรียกไปที่ code จริง. `out.rs` ไม่แปลงโฟลเดอร์ `tests/` ของเว็บ, CONVERT.md มีส่วน "code ของเว็บ" (จุดนี้ต้องดู
+  พร้อม code, ฟังก์ชันของ PHP ที่ยังไม่มี เรียงตามจำนวนครั้ง)
+- **บัญชีไผ่:** 211 ไฟล์ 36,976 บรรทัด Rust (class 210, method 1,325) + หน้าจอ 243 `phs build` ผ่าน 156 วินาทีจากศูนย์; จุดนี้ต้องดู 36,
+  ฟังก์ชันของ PHP ที่ยังไม่มี 119 ชื่อ (ก4.2). code ยังไม่อยู่ใน exe เพราะยังไม่มีหน้าที่เรียก (route มาใน ก4.3) แต่ rustc ตรวจครบทุกบรรทัด
+- **ตรวจว่าทำเหมือน PHP:** `crates/phs-convert/tests/run_php.rs` แปลง `tests/php/*.php` สร้าง crate ใน tmp ของ cargo (target ของมันเอง)
+  build แล้วรัน `main()` ของแต่ละตัว เทียบกับ `*.out` ที่ได้จาก `D:\DesktopServer\php82\php.exe x.php`: classes, flow, errors ตรงทุกตัวอักษร.
+  เพิ่มโปรแกรม: เขียน .php ที่มี `function main()` และ `main();` ท้ายไฟล์ แล้วเขียน .out ด้วย php82
+- Tests: phs-convert 24 + run_php 1, phs php 15 (รวม unset 200,000 ตัว), phs 80 + 40, phs-cli 37; clippy ไฟล์ของงานนี้สะอาด.
+  `tests/dump_ast.rs` เป็นของสำรวจ (ไม่ commit)
+- ที่ยังค้าง ไม่ใช่ของงานนี้: `from_phai_os` ล้มเหมือนเดิม (ดูข้างบน)
+- ต่อไป: ก4.2 ฟังก์ชันของ PHP ที่ ERP ใช้ (regex ของเราเอง ก่อน: `preg_match` 114 ครั้ง), ก4.3 route/Request/PDO, ก4.4 view ที่ทำงานเอง

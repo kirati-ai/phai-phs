@@ -164,7 +164,10 @@ static TABLE: OnceLock<Table> = OnceLock::new();
 
 /// The converted site's classes, functions (by lowercase name) and global constants. The first
 /// call counts; each later one is the same table.
-pub fn register(classes: &'static [ClassInfo], functions: &'static [(&'static str, Method)], consts: &'static [(&'static str, fn() -> R)]) {
+/// A constant of the site: its name and how its value is worked out.
+pub type Const = (&'static str, fn() -> R);
+
+pub fn register(classes: &'static [ClassInfo], functions: &'static [(&'static str, Method)], consts: &'static [Const]) {
     TABLE.get_or_init(|| {
         let mut t = Table { classes: HashMap::new(), functions: HashMap::new(), consts: HashMap::new() };
         for c in BUILTIN.iter().chain(classes) {
@@ -202,12 +205,103 @@ fn class_or_throw(name: &str) -> Result<&'static ClassInfo, Throw> {
 thread_local! {
     static STATICS: RefCell<HashMap<(&'static str, String), Value>> = RefCell::new(HashMap::new());
     static NEXT_ID: Cell<u64> = const { Cell::new(1) };
+    /// `global $x`, `$_SESSION`, a function's `static $x`: by name.
+    static CELLS: RefCell<HashMap<&'static str, Value>> = RefCell::new(HashMap::new());
+    /// `define('X', v)`.
+    static DEFINES: RefCell<HashMap<String, Value>> = RefCell::new(HashMap::new());
+    /// What `echo` writes, one buffer for each `ob_start()` (the first: the answer).
+    static OUT: RefCell<Vec<String>> = RefCell::new(vec![String::new()]);
 }
 
-/// A new request: static properties start again, as PHP starts every request anew.
+/// A new request: static properties, globals and what was echoed start again, as PHP starts
+/// every request anew.
 pub fn begin_request() {
     STATICS.with(|s| s.borrow_mut().clear());
+    CELLS.with(|s| s.borrow_mut().clear());
+    DEFINES.with(|s| s.borrow_mut().clear());
+    OUT.with(|o| *o.borrow_mut() = vec![String::new()]);
     NEXT_ID.with(|n| n.set(1));
+}
+
+// ---- cells: globals, superglobals, a function's static variables ----------------------------
+
+/// The value of a cell (null when not set).
+pub fn cell(key: &'static str) -> Value {
+    CELLS.with(|c| c.borrow().get(key).cloned().unwrap_or_default())
+}
+
+pub fn cell_has(key: &'static str) -> bool {
+    CELLS.with(|c| c.borrow().contains_key(key))
+}
+
+pub fn cell_set(key: &'static str, v: Value) {
+    CELLS.with(|c| c.borrow_mut().insert(key, v));
+}
+
+/// `$cell[...] = v`: written in place (taken out while it is written, so it is not copied).
+pub fn cell_path(key: &'static str, path: &[K], v: Value) -> R {
+    let mut cur = CELLS.with(|c| c.borrow_mut().remove(key)).unwrap_or_default();
+    let r = set_path(&mut cur, path, v.clone());
+    cell_set(key, cur);
+    r?;
+    Ok(v)
+}
+
+/// `unset($cell[...])`.
+pub fn cell_unset(key: &'static str, path: &[Value]) {
+    let mut cur = CELLS.with(|c| c.borrow_mut().remove(key)).unwrap_or_default();
+    unset_path(&mut cur, path);
+    cell_set(key, cur);
+}
+
+// ---- echo and the output buffers ------------------------------------------------------------
+
+/// `echo`, `print`, HTML outside `<?php ?>`.
+pub fn echo(v: &Value) {
+    use std::fmt::Write;
+    OUT.with(|o| {
+        if let Some(b) = o.borrow_mut().last_mut() {
+            let _ = write!(b, "{v}");
+        }
+    });
+}
+
+/// `ob_start()`.
+pub fn ob_start() -> Value {
+    OUT.with(|o| o.borrow_mut().push(String::new()));
+    Value::Bool(true)
+}
+
+/// `ob_get_clean()`: what the last buffer holds, the buffer gone (false when there is none).
+pub fn ob_get_clean() -> Value {
+    OUT.with(|o| {
+        let mut o = o.borrow_mut();
+        if o.len() > 1 {
+            Value::from(o.pop().unwrap_or_default())
+        } else {
+            Value::Bool(false)
+        }
+    })
+}
+
+/// `ob_get_contents()`.
+pub fn ob_get_contents() -> Value {
+    OUT.with(|o| o.borrow().last().map(|b| Value::from(b.as_str())).unwrap_or(Value::Bool(false)))
+}
+
+/// `ob_end_clean()`.
+pub fn ob_end_clean() -> Value {
+    Value::Bool(!ob_get_clean().same(&Value::Bool(false)))
+}
+
+/// `ob_get_level()`.
+pub fn ob_get_level() -> Value {
+    OUT.with(|o| Value::Int(o.borrow().len() as i64 - 1))
+}
+
+/// What the request echoed, all of it (the buffers left open included, as PHP sends them).
+pub fn take_output() -> String {
+    OUT.with(|o| std::mem::replace(&mut *o.borrow_mut(), vec![String::new()]).concat())
 }
 
 /// What a page does with what may throw: a page catches nothing (PHP's views do not), so an
@@ -315,13 +409,297 @@ pub fn scall(ctx: &Ctx, class_name: &str, name: &str, args: &mut [Value]) -> R {
 /// A function of the site, then one of PHP's.
 pub fn fcall(name: &str, args: &mut [Value]) -> R {
     let n = name.trim_start_matches('\\');
-    if let Some(m) = table().functions.get(&n.to_ascii_lowercase()) {
+    let lower = n.to_ascii_lowercase();
+    if let Some(m) = table().functions.get(&lower) {
         return m(&Ctx::NONE, args);
+    }
+    if let Some(g) = own_function(&lower) {
+        return g(args);
     }
     match f::by_name(&n.to_ascii_lowercase()) {
         Some(g) => g.call(args),
         None => Err(error("Error", &format!("Call to undefined function {n}()"))),
     }
+}
+
+/// PHP's functions that write into what they are given (`sort($a)`), and those about
+/// objects and classes, which `phs::php::f` (values only) does not have.
+pub fn own_function(lower: &str) -> Option<fn(&mut [Value]) -> R> {
+    Some(match lower {
+        "sort" => |a| sort_by_value(a, false, false, None),
+        "rsort" => |a| sort_by_value(a, true, false, None),
+        "usort" => |a| {
+            let f = a.get(1).cloned().unwrap_or_default();
+            sort_by_value(a, false, false, Some(f))
+        },
+        "asort" => |a| sort_by_value(a, false, true, None),
+        "arsort" => |a| sort_by_value(a, true, true, None),
+        "uasort" => |a| {
+            let f = a.get(1).cloned().unwrap_or_default();
+            sort_by_value(a, false, true, Some(f))
+        },
+        "ksort" => |a| sort_by_key(a, false, None),
+        "krsort" => |a| sort_by_key(a, true, None),
+        "uksort" => |a| {
+            let f = a.get(1).cloned().unwrap_or_default();
+            sort_by_key(a, false, Some(f))
+        },
+        "array_push" => |a| {
+            let Some((first, rest)) = a.split_first_mut() else { return Ok(Value::Int(0)) };
+            let arr = writable(first);
+            for v in rest.iter() {
+                arr.push(v.clone());
+            }
+            Ok(Value::Int(arr.len() as i64))
+        },
+        "array_pop" => |a| {
+            let Some(first) = a.first_mut() else { return Ok(NULL) };
+            let arr = writable(first);
+            let last = arr.keys().last().cloned();
+            let out = last.and_then(|k| arr.remove(&k)).unwrap_or_default();
+            renumber(first);
+            Ok(out)
+        },
+        "array_shift" => |a| {
+            let Some(first) = a.first_mut() else { return Ok(NULL) };
+            let arr = writable(first);
+            let k = arr.keys().next().cloned();
+            let out = k.and_then(|k| arr.remove(&k)).unwrap_or_default();
+            renumber(first);
+            Ok(out)
+        },
+        "array_unshift" => |a| {
+            let Some((first, rest)) = a.split_first_mut() else { return Ok(Value::Int(0)) };
+            let mut out = Array::from_values(rest.iter().cloned());
+            if let Value::Array(old) = &*first {
+                for (k, v) in old.iter() {
+                    match k {
+                        Key::Int(_) => out.push(v.clone()),
+                        Key::Str(_) => out.set(k.clone(), v.clone()),
+                    }
+                }
+            }
+            let n = out.len();
+            *first = Value::from(out);
+            Ok(Value::Int(n as i64))
+        },
+        "array_splice" => |a| {
+            let off = a.get(1).map(Value::int).unwrap_or(0);
+            let len = a.get(2).cloned().unwrap_or_default();
+            let with = a.get(3).cloned().unwrap_or_default();
+            let Some(first) = a.first_mut() else { return Ok(NULL) };
+            let items: Vec<(Key, Value)> = first.as_array().map(|x| x.iter().cloned().collect()).unwrap_or_default();
+            let n = items.len() as i64;
+            let st = if off < 0 { (n + off).max(0) } else { off.min(n) } as usize;
+            let end = if len.is_null() { n as usize } else if len.int() < 0 { ((n + len.int()).max(st as i64)) as usize } else { (st as i64 + len.int()).min(n) as usize };
+            let mut kept = Array::new();
+            let mut removed = Array::new();
+            for (i, (k, v)) in items.iter().enumerate() {
+                if i == st {
+                    for w in with.to_array().values() {
+                        kept.push(w.clone());
+                    }
+                }
+                if i >= st && i < end {
+                    removed.push(v.clone());
+                } else {
+                    match k {
+                        Key::Int(_) => kept.push(v.clone()),
+                        Key::Str(_) => kept.set(k.clone(), v.clone()),
+                    }
+                }
+            }
+            if st >= items.len() {
+                for w in with.to_array().values() {
+                    kept.push(w.clone());
+                }
+            }
+            *first = Value::from(kept);
+            Ok(Value::from(removed))
+        },
+        "end" => |a| Ok(a.first().and_then(Value::as_array).and_then(|x| x.values().last().cloned()).unwrap_or(Value::Bool(false))),
+        "reset" | "current" => |a| Ok(a.first().and_then(Value::as_array).and_then(|x| x.values().next().cloned()).unwrap_or(Value::Bool(false))),
+        "key" => |a| Ok(a.first().and_then(Value::as_array).and_then(|x| x.keys().next().cloned()).map(Value::from).unwrap_or_default()),
+        // objects and classes
+        "get_class" => |a| Ok(class_name(&a.first().cloned().unwrap_or_default())),
+        "get_parent_class" => |a| {
+            let c = match a.first() {
+                Some(Value::Obj(o)) => Some(o.class),
+                Some(Value::Str(s)) => class(s),
+                _ => None,
+            };
+            Ok(c.and_then(|c| c.parent).map(Value::from).unwrap_or(Value::Bool(false)))
+        },
+        "get_object_vars" => |a| Ok(to_array(&a.first().cloned().unwrap_or_default())),
+        "is_object" => |a| Ok(Value::Bool(matches!(a.first(), Some(Value::Obj(_) | Value::Func(_))))),
+        "is_a" | "is_subclass_of" => |a| {
+            let want = a.get(1).map(Value::string).unwrap_or_default();
+            let c = match a.first() {
+                Some(Value::Obj(o)) => Some(o.class),
+                Some(Value::Str(s)) => class(s),
+                _ => None,
+            };
+            Ok(Value::Bool(c.is_some_and(|c| is_a(c, &want))))
+        },
+        "class_exists" | "interface_exists" | "enum_exists" => |a| Ok(Value::Bool(a.first().is_some_and(|n| class(&n.string()).is_some()))),
+        "function_exists" => |a| {
+            let n = a.first().map(Value::string).unwrap_or_default().trim_start_matches('\\').to_ascii_lowercase();
+            Ok(Value::Bool(table().functions.contains_key(&n) || f::by_name(&n).is_some() || own_function(&n).is_some()))
+        },
+        "method_exists" => |a| {
+            let m = a.get(1).map(Value::string).unwrap_or_default();
+            let c = match a.first() {
+                Some(Value::Obj(o)) => Some(o.class),
+                Some(Value::Str(s)) => class(s),
+                _ => None,
+            };
+            Ok(Value::Bool(c.is_some_and(|c| find_method(c, &m).is_some())))
+        },
+        "property_exists" => |a| {
+            let p = a.get(1).map(Value::string).unwrap_or_default();
+            Ok(Value::Bool(match a.first() {
+                Some(Value::Obj(o)) => o.has(&p),
+                _ => false,
+            }))
+        },
+        "spl_object_id" => |a| Ok(match a.first() {
+            Some(Value::Obj(o)) => Value::Int(o.id as i64),
+            _ => Value::Int(0),
+        }),
+        "spl_object_hash" => |a| Ok(match a.first() {
+            Some(Value::Obj(o)) => Value::from(format!("{:032x}", o.id)),
+            _ => Value::from(""),
+        }),
+        "call_user_func" => |a| {
+            let Some((f, rest)) = a.split_first_mut() else { return Ok(NULL) };
+            invoke(f, rest)
+        },
+        "call_user_func_array" => |a| {
+            let f = a.first().cloned().unwrap_or_default();
+            let mut args: Vec<Value> = a.get(1).cloned().unwrap_or_default().values().collect();
+            invoke(&f, &mut args)
+        },
+        "is_callable" => |a| Ok(Value::Bool(match a.first() {
+            Some(Value::Func(_)) => true,
+            Some(Value::Str(s)) => {
+                let n = s.trim_start_matches('\\').to_ascii_lowercase();
+                table().functions.contains_key(&n) || f::by_name(&n).is_some() || own_function(&n).is_some()
+            }
+            Some(Value::Array(x)) if x.len() == 2 => {
+                let m = x.get(&Key::Int(1)).map(Value::string).unwrap_or_default();
+                match x.get(&Key::Int(0)) {
+                    Some(Value::Obj(o)) => find_method(o.class, &m).is_some(),
+                    Some(Value::Str(c)) => class(c).is_some_and(|c| find_method(c, &m).is_some()),
+                    _ => false,
+                }
+            }
+            Some(Value::Obj(o)) => find_method(o.class, "__invoke").is_some(),
+            _ => false,
+        })),
+        "iterator_to_array" => |a| {
+            let x = a.first().cloned().unwrap_or_default();
+            let keep = a.get(1).is_none_or(Value::truthy);
+            let mut out = Array::new();
+            for (k, v) in each(&x)? {
+                if keep {
+                    out.set(Key::of(&k), v);
+                } else {
+                    out.push(v);
+                }
+            }
+            Ok(Value::from(out))
+        },
+        "define" => |a| Ok(define(&a.first().cloned().unwrap_or_default(), &a.get(1).cloned().unwrap_or_default())),
+        "defined" => |a| Ok(defined(&a.first().cloned().unwrap_or_default())),
+        "ob_start" => |_| Ok(ob_start()),
+        "ob_get_clean" => |_| Ok(ob_get_clean()),
+        "ob_get_contents" => |_| Ok(ob_get_contents()),
+        "ob_end_clean" => |_| Ok(ob_end_clean()),
+        "ob_get_level" => |_| Ok(ob_get_level()),
+        _ => return None,
+    })
+}
+
+/// The first argument as an array to write into (made one when it is not).
+fn writable(v: &mut Value) -> &mut Array {
+    if !matches!(v, Value::Array(_)) {
+        *v = Value::from(Array::new());
+    }
+    match v {
+        Value::Array(a) => Arc::make_mut(a),
+        _ => unreachable!("made an array above"),
+    }
+}
+
+/// Integer keys 0, 1, 2... again (array_pop, array_shift), string keys kept.
+fn renumber(v: &mut Value) {
+    let Value::Array(a) = &*v else { return };
+    let mut out = Array::new();
+    for (k, x) in a.iter() {
+        match k {
+            Key::Int(_) => out.push(x.clone()),
+            Key::Str(_) => out.set(k.clone(), x.clone()),
+        }
+    }
+    *v = Value::from(out);
+}
+
+/// A comparison PHP's way: the callback's answer, or `<=>`.
+fn compare(f: &Option<Value>, a: &Value, b: &Value) -> Result<std::cmp::Ordering, Throw> {
+    Ok(match f {
+        Some(f) => invoke(f, &mut [a.clone(), b.clone()])?.int().cmp(&0),
+        None => a.cmp_loose(b).unwrap_or(std::cmp::Ordering::Equal),
+    })
+}
+
+/// sort, rsort, usort (keys made 0, 1, 2...), asort, arsort, uasort (keys kept); stable, as
+/// PHP 8's; the first exception the callback throws ends it.
+fn sort_by_value(a: &mut [Value], reverse: bool, keep: bool, f: Option<Value>) -> R {
+    let Some(first) = a.first_mut() else { return Ok(Value::Bool(false)) };
+    let mut items: Vec<(Key, Value)> = first.as_array().map(|x| x.iter().cloned().collect()).unwrap_or_default();
+    let mut err = None;
+    items.sort_by(|x, y| match compare(&f, &x.1, &y.1) {
+        Ok(o) => if reverse { o.reverse() } else { o },
+        Err(t) => {
+            err.get_or_insert(t);
+            std::cmp::Ordering::Equal
+        }
+    });
+    if let Some(t) = err {
+        return Err(t);
+    }
+    let mut out = Array::new();
+    for (k, v) in items {
+        if keep {
+            out.set(k, v);
+        } else {
+            out.push(v);
+        }
+    }
+    *first = Value::from(out);
+    Ok(Value::Bool(true))
+}
+
+fn sort_by_key(a: &mut [Value], reverse: bool, f: Option<Value>) -> R {
+    let Some(first) = a.first_mut() else { return Ok(Value::Bool(false)) };
+    let mut items: Vec<(Key, Value)> = first.as_array().map(|x| x.iter().cloned().collect()).unwrap_or_default();
+    let mut err = None;
+    items.sort_by(|x, y| match compare(&f, &Value::from(x.0.clone()), &Value::from(y.0.clone())) {
+        Ok(o) => if reverse { o.reverse() } else { o },
+        Err(t) => {
+            err.get_or_insert(t);
+            std::cmp::Ordering::Equal
+        }
+    });
+    if let Some(t) = err {
+        return Err(t);
+    }
+    let mut out = Array::new();
+    for (k, v) in items {
+        out.set(k, v);
+    }
+    *first = Value::from(out);
+    Ok(Value::Bool(true))
 }
 
 /// Calls something PHP calls a callable: a closure, a function's name, `"Class::method"`,
@@ -346,11 +724,110 @@ pub fn invoke(callable: &Value, args: &mut [Value]) -> R {
     }
 }
 
+/// `$a[k]`: an array's item, a string's character, an object's `offsetGet` (ArrayAccess);
+/// null when it is not there.
+pub fn idx(base: &Value, k: &Value) -> R {
+    match base {
+        Value::Obj(_) => call(base, "offsetGet", &mut [k.clone()]),
+        _ => Ok(base.at(k.clone())),
+    }
+}
+
+/// `foreach ($x as $k => $v)`: an array's pairs, an object's: its getIterator()'s
+/// (IteratorAggregate) or its properties.
+pub fn each(x: &Value) -> Result<Vec<(Value, Value)>, Throw> {
+    match x {
+        Value::Obj(o) => {
+            if find_method(o.class, "getIterator").is_some() {
+                let it = call(x, "getIterator", &mut [])?;
+                return each(&it);
+            }
+            Ok(o.to_array().iter().map(|(k, v)| (Value::from(k.clone()), v.clone())).collect())
+        }
+        _ => Ok(x.iter().collect()),
+    }
+}
+
+/// `clone $o`: a new object of its class with its properties (the handles in them shared, as
+/// PHP's shallow copy), then its `__clone`.
+pub fn clone(v: &Value) -> R {
+    let Value::Obj(o) = v else {
+        return Err(error("Error", "__clone method called on non-object"));
+    };
+    let id = NEXT_ID.with(|n| {
+        let id = n.get();
+        n.set(id + 1);
+        id
+    });
+    let copy = Value::Obj(Arc::new(Obj { class: o.class, id, props: Mutex::new(o.to_array()) }));
+    if find_method(o.class, "__clone").is_some() {
+        call(&copy, "__clone", &mut [])?;
+    }
+    Ok(copy)
+}
+
+/// `(array) $x`: an object's properties; otherwise as [`Value::to_array`].
+pub fn to_array(v: &Value) -> Value {
+    match v {
+        Value::Obj(o) => Value::from(o.to_array()),
+        _ => v.to_array(),
+    }
+}
+
+/// `(object) $x`: a stdClass with an array's items as its properties.
+pub fn to_object(v: &Value) -> R {
+    if let Value::Obj(_) = v {
+        return Ok(v.clone());
+    }
+    let o = new("stdClass", &mut [])?;
+    if let Value::Obj(obj) = &o {
+        match v {
+            Value::Array(a) => {
+                for (k, x) in a.iter() {
+                    obj.set(&k.to_string(), x.clone());
+                }
+            }
+            Value::Null => {}
+            other => obj.set("scalar", other.clone()),
+        }
+    }
+    Ok(o)
+}
+
+/// `exit` / `die`: what was given is echoed (a string) and the request ends, through every
+/// `catch (Throwable)` (an exit is not one).
+pub fn exit(v: &Value) -> R {
+    if let Value::Str(_) = v {
+        echo(v);
+    }
+    Err(Throw(new("Phs\\Exit", &mut [])?))
+}
+
+/// Whether what came up is an `exit`, not an exception.
+pub fn is_exit(t: &Throw) -> bool {
+    matches!(&t.0, Value::Obj(o) if o.class.name == "Phs\\Exit")
+}
+
 /// `$obj->name` (null when not set).
 pub fn prop(obj: &Value, name: &str) -> Value {
     match obj {
         Value::Obj(o) => o.get(name),
         _ => NULL,
+    }
+}
+
+/// `unset($obj->name)`.
+pub fn unset_prop(obj: &Value, name: &str) {
+    if let Value::Obj(o) = obj {
+        o.unset(name);
+    }
+}
+
+/// A class named by a value: an object's class, or the name a string holds.
+pub fn class_name_of(v: &Value) -> String {
+    match v {
+        Value::Obj(o) => o.class.name.to_string(),
+        other => other.string(),
     }
 }
 
@@ -453,9 +930,43 @@ pub fn cconst(class_name: &str, name: &str) -> R {
     Err(error("Error", &format!("Undefined constant {}::{name}", c.name)))
 }
 
+/// `define('X', v)`: false when X is there already, as PHP's.
+pub fn define(name: &Value, v: &Value) -> Value {
+    let n = name.string().trim_start_matches('\\').to_string();
+    if table().consts.contains_key(n.as_str()) || DEFINES.with(|d| d.borrow().contains_key(&n)) {
+        return Value::Bool(false);
+    }
+    DEFINES.with(|d| d.borrow_mut().insert(n, v.clone()));
+    Value::Bool(true)
+}
+
+/// `defined('X')`.
+pub fn defined(name: &Value) -> Value {
+    let n = name.string();
+    let n = n.trim_start_matches('\\');
+    Value::Bool(table().consts.contains_key(n) || DEFINES.with(|d| d.borrow().contains_key(n)) || php_const(n).is_some())
+}
+
+static ROOT: OnceLock<String> = OnceLock::new();
+
+/// Where the site's files are (`__DIR__`'s first part): given once when the site starts; `.`
+/// until then.
+pub fn set_root(root: &str) {
+    let _ = ROOT.set(root.trim_end_matches('/').to_string());
+}
+
+/// `__DIR__`, `__FILE__`: a path of the PHP site, under the site's folder.
+pub fn site_path(rel: &str) -> Value {
+    let root = ROOT.get().map_or(".", String::as_str);
+    Value::from(if rel.is_empty() { root.to_string() } else { format!("{root}/{rel}") })
+}
+
 /// A global constant: the site's (`define`, `const`), then PHP's.
 pub fn gconst(name: &str) -> R {
     let n = name.trim_start_matches('\\');
+    if let Some(v) = DEFINES.with(|d| d.borrow().get(n).cloned()) {
+        return Ok(v);
+    }
     if let Some(c) = table().consts.get(n) {
         return c();
     }
@@ -786,6 +1297,9 @@ pub static BUILTIN: &[ClassInfo] = &[
     exception("ArgumentCountError", Some("TypeError")),
     exception("UnhandledMatchError", Some("Error")),
     ClassInfo { name: "stdClass", parent: None, interfaces: &[], interface: false, methods: &[], consts: no_consts, props: no_props, statics: |_| None },
+    ClassInfo { name: "ArrayObject", parent: None, interfaces: &[], interface: false, methods: &[], consts: no_consts, props: no_props, statics: |_| None },
+    // `exit`: not Throwable, so no catch takes it
+    ClassInfo { name: "Phs\\Exit", parent: None, interfaces: &[], interface: false, methods: &[], consts: no_consts, props: no_props, statics: |_| None },
 ];
 
 #[cfg(test)]

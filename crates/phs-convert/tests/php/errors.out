@@ -1,0 +1,9 @@
+map: ติดลบ -2
+2 . x 4 . x 8 .
+try > catch > finally > again: ติดลบ -9 / InvalidArgumentException
+สวัสดี ANA! child:ana,base:ANA
+Error: Call to undefined method Child::nothing()
+Error: Call to a member function name() on null
+4 a012
+small 
+UnhandledMatchError

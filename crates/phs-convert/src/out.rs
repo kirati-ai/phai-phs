@@ -10,7 +10,7 @@
 //! become one part (`a/b-c` and `a__b-c`): the second is said, not written over; the site's PHP is
 //! only read.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use crate::view::{self, AppName, Kind, SiteIndex, Written};
@@ -42,6 +42,14 @@ pub struct SiteOut {
     /// When it started (seconds since 1970) and the zone to show it in.
     pub started: i64,
     pub zone: i32,
+    /// The site's code written as Rust (ก4): places to look at, PHP's functions not there yet,
+    /// and what was written.
+    pub code_spots: Vec<crate::code::Spot>,
+    pub code_missing: BTreeMap<String, usize>,
+    pub code_files: usize,
+    pub code_classes: usize,
+    pub code_functions: usize,
+    pub code_methods: usize,
 }
 
 impl SiteOut {
@@ -158,6 +166,19 @@ pub fn write_site(root: &Path, out: &Path, phs_crate: &str, zone: i32) -> Result
         so.app.extend(written.app.iter().cloned());
         so.templates.push(Template { path, kind, name, written, code: text.lines().map(String::from).collect() });
     }
+    // the site's code (its classes and functions) as Rust: every file that declares one, but
+    // the views
+    // views and the site's tests (they test the PHP, they are not the site) left out
+    let is_code = |p: &Path| !p.starts_with(&views) && !rel(&root, p).split('/').any(|d| d.eq_ignore_ascii_case("tests") || d.eq_ignore_ascii_case("test"));
+    let code_in: Vec<(String, Vec<crate::ast::Stmt>)> = parsed.iter().filter(|(p, _, _)| is_code(p)).map(|(p, _, st)| (rel(&root, p), st.clone())).collect();
+    let code_src: HashMap<String, String> = parsed.iter().filter(|(p, _, _)| is_code(p)).map(|(p, t, _)| (rel(&root, p), t.clone())).collect();
+    let code = crate::code::write(&code_in, &code_src);
+    so.code_spots = code.spots.clone();
+    so.code_missing = code.missing.clone();
+    so.code_files = code.files.len().saturating_sub(1);
+    so.code_classes = code.classes;
+    so.code_functions = code.functions;
+    so.code_methods = code.methods;
     // the files
     let pkg = out.file_name().and_then(|n| n.to_str()).unwrap_or("site").chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect::<String>();
     let pkg = pkg.trim_matches('-');
@@ -175,15 +196,18 @@ pub fn write_site(root: &Path, out: &Path, phs_crate: &str, zone: i32) -> Result
         ("src/main.rs".into(), "// A site of ภาษาไผ่ · PHS converted from PHP by phs convert: phs writes src/phs_site.rs from its pages.\n#![forbid(unsafe_code)]\nmod phs_site;\n\nfn main() {\n    phs::run(phs_site::SITE);\n}\n".into()),
         (
             "src/site.rs".into(),
-            "//! What every page of this site sees: PHP's values and functions (phs::php), and the site's own\n//! code its PHP had (app, written by phs convert).\n\npub use phs::php::prelude::*;\n\n#[path = \"app.rs\"]\npub mod app;\n".into(),
+            "//! What every page of this site sees: PHP's values and functions (phs::php), and the site's own\n//! code its PHP had (app, written by phs convert).\n\npub use phs::php::prelude::*;\n\n#[path = \"app.rs\"]\npub mod app;\n\n#[path = \"code/mod.rs\"]\npub mod code;\n".into(),
         ),
-        ("src/app.rs".into(), view::app_stubs(&so.app)),
+        ("src/app.rs".into(), view::app_forward(&so.app, &code.class_names, &code.function_names)),
         (
             "pages/index.phs".into(),
             "<?# Written by phs convert until ก4 writes the site's own pages from its PHP. ?>\n<!DOCTYPE html>\n<html lang=\"th\"><head><meta charset=\"utf-8\"><title>phs convert</title></head>\n<body><p>เว็บนี้แปลงจาก PHP: หน้าจอเป็น part แล้ว หน้าของเว็บมาในขั้นถัดไป (CONVERT.md)</p></body></html>\n".into(),
         ),
         (".gitignore".into(), "/target\n/data\n".into()),
     ];
+    for (f, text) in &code.files {
+        files.push((format!("src/{f}"), text.clone()));
+    }
     for t in &so.templates {
         let Some(phs) = &t.written.phs else { continue };
         let head = format!("<?# {} of {title}, written by phs convert: change the PHP and convert again, or take it as yours (CONVERT.md). ?>\n", t.path);
@@ -278,7 +302,24 @@ pub fn report(so: &SiteOut, title: &str) -> String {
             o.push_str(&format!("- `{f}`: {why}\n"));
         }
     }
-    o.push_str(&format!("\n## ชื่อของเว็บที่หน้าเรียก / the site's own names the pages call ({})\n\nอยู่ใน `src/app.rs` รอ ก4 เขียนจาก PHP ของเว็บ (ถึงตอนนี้เรียกแล้วหน้าตอบ 500 บอกชื่อ)\n\n", so.app.len()));
+    // the code (ก4)
+    o.push_str(&format!(
+        "\n## code ของเว็บ / the site's code (ก4)\n\nเขียนเป็น Rust ใน `src/code/` แล้ว {} ไฟล์: class {} ตัว, method {} ตัว, ฟังก์ชัน {} ตัว\n",
+        so.code_files, so.code_classes, so.code_methods, so.code_functions
+    ));
+    o.push_str(&format!("\n### จุดนี้ต้องดู / to look at ({})\n\nเขียนแล้วแต่ไม่เหมือน PHP ทุกอย่าง หรือยังแปลงไม่ได้ (ถึงตรงนั้นเกิด exception บอกไฟล์และบรรทัด)\n\n", so.code_spots.len()));
+    for sp in &so.code_spots {
+        o.push_str(&format!("- `{}:{}` {}\n", sp.file, sp.line, sp.what));
+    }
+    if !so.code_missing.is_empty() {
+        let mut m: Vec<(&String, &usize)> = so.code_missing.iter().collect();
+        m.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+        o.push_str(&format!("\n### ฟังก์ชันของ PHP ที่ phs::php ยังไม่มี / PHP's functions phs::php does not have yet ({})\n\nเรียกแล้วเกิด exception บอกชื่อ (ก4.2 เพิ่ม): ชื่อ (จำนวนที่เรียก)\n\n", m.len()));
+        let line: Vec<String> = m.iter().map(|(n, c)| format!("`{n}` ({c})")).collect();
+        o.push_str(&line.join(", "));
+        o.push('\n');
+    }
+    o.push_str(&format!("\n## ชื่อของเว็บที่หน้าเรียก / the site's own names the pages call ({})\n\nอยู่ใน `src/app.rs`: แต่ละชื่อไปที่ code ของเว็บ (`src/code/`)\n\n", so.app.len()));
     for n in &so.app {
         o.push_str(&match n {
             AppName::Function(f) => format!("- `{f}()`\n"),

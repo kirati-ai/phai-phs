@@ -311,7 +311,7 @@ pub(crate) fn lit(s: &str) -> String {
 }
 
 /// A PHP integer literal (`0x1F`, `0b11`, `0o17`, `017`, `1_000`) as i64.
-fn php_int(t: &str) -> Option<i64> {
+pub(crate) fn php_int(t: &str) -> Option<i64> {
     let t = t.replace('_', "");
     let l = t.to_ascii_lowercase();
     if let Some(h) = l.strip_prefix("0x") {
@@ -328,7 +328,7 @@ fn php_int(t: &str) -> Option<i64> {
 }
 
 /// PHP's constants a page may use, as values.
-fn php_const(name: &str) -> Option<String> {
+pub(crate) fn php_const(name: &str) -> Option<String> {
     let n = name.trim_start_matches('\\');
     Some(match n.to_ascii_lowercase().as_str() {
         "true" => "v(true)".into(),
@@ -1450,20 +1450,57 @@ fn stmt_name(s: &S) -> &'static str {
 /// The site's own names a converted page calls, written as Rust that waits for ก4: each takes its
 /// arguments as PHP's list and fails loudly when called, naming itself.
 pub fn app_stubs(names: &BTreeSet<AppName>) -> String {
-    let mut out = String::from(
-        "//! The site's own functions and classes its pages call, by the names its PHP gives them.\n\
-         //! Written by phs convert: each waits for ก4 (Phai Studio's docs/phs_blueprint.md พ4), which writes\n\
-         //! them from the site's PHP; until then a page that calls one answers 500, naming it.\n\
-         #![allow(non_snake_case, non_camel_case_types, dead_code)]\n\
-         use phs::php::prelude::*;\n\n",
-    );
+    app_file(names, None)
+}
+
+/// The site's names its pages call, each going to the site's code written from its PHP
+/// (`code`): `classes` short name (lowercase) → full names, `functions` short → full.
+pub fn app_forward(names: &BTreeSet<AppName>, classes: &HashMap<String, Vec<String>>, functions: &HashMap<String, String>) -> String {
+    app_file(names, Some((classes, functions)))
+}
+
+/// Where the site's names are: classes (short, lowercase → full names) and functions (short → full).
+type SiteNames<'n> = (&'n HashMap<String, Vec<String>>, &'n HashMap<String, String>);
+
+fn app_file(names: &BTreeSet<AppName>, to: Option<SiteNames>) -> String {
+    let mut out = match to {
+        None => String::from(
+            "//! The site's own functions and classes its pages call, by the names its PHP gives them.\n\
+             //! Written by phs convert: each waits for ก4 (Phai Studio's docs/phs_blueprint.md พ4), which writes\n\
+             //! them from the site's PHP; until then a page that calls one answers 500, naming it.\n\
+             #![allow(non_snake_case, non_camel_case_types, dead_code)]\n\
+             use phs::php::prelude::*;\n\n",
+        ),
+        Some(_) => String::from(
+            "//! The site's own functions and classes its pages call, by the names its PHP gives them: each goes to\n\
+             //! the site's code, written from its PHP by phs convert (code/).\n\
+             #![allow(non_snake_case, non_camel_case_types, dead_code)]\n\
+             use phs::php::prelude::*;\n\
+             use super::code;\n\n",
+        ),
+    };
+    let class_full = |c: &str| -> String {
+        to.and_then(|(cl, _)| cl.get(&c.to_ascii_lowercase()).and_then(|v| v.first().cloned())).unwrap_or_else(|| c.to_string())
+    };
     let mut classes: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for n in names {
-        match n {
-            AppName::Function(f) => out.push_str(&format!("pub fn {}(_a: &[Value]) -> R {{\n    Ok(f::todo(\"ก4: {f}()\"))\n}}\n\n", ident(f))),
-            AppName::Const(c) => out.push_str(&format!("pub fn {c}() -> R {{\n    Ok(f::todo(\"ก4: {c}\"))\n}}\n\n")),
-            AppName::Method(c, m) => classes.entry(c.clone()).or_default().push(format!("    pub fn {}(_a: &[Value]) -> R {{\n        Ok(f::todo(\"ก4: {c}::{m}()\"))\n    }}\n", ident(m))),
-            AppName::ClassConst(c, k) => classes.entry(c.clone()).or_default().push(format!("    pub fn {k}() -> R {{\n        Ok(f::todo(\"ก4: {c}::{k}\"))\n    }}\n")),
+        match (n, to) {
+            (AppName::Function(f), None) => out.push_str(&format!("pub fn {}(_a: &[Value]) -> R {{\n    Ok(f::todo(\"ก4: {f}()\"))\n}}\n\n", ident(f))),
+            (AppName::Const(c), None) => out.push_str(&format!("pub fn {c}() -> R {{\n    Ok(f::todo(\"ก4: {c}\"))\n}}\n\n")),
+            (AppName::Method(c, m), None) => classes.entry(c.clone()).or_default().push(format!("    pub fn {}(_a: &[Value]) -> R {{\n        Ok(f::todo(\"ก4: {c}::{m}()\"))\n    }}\n", ident(m))),
+            (AppName::ClassConst(c, k), None) => classes.entry(c.clone()).or_default().push(format!("    pub fn {k}() -> R {{\n        Ok(f::todo(\"ก4: {c}::{k}\"))\n    }}\n")),
+            (AppName::Function(f), Some((_, fns))) => {
+                let full = fns.get(f).cloned().unwrap_or_else(|| f.clone());
+                out.push_str(&format!("pub fn {}(a: &[Value]) -> R {{\n    code::ready();\n    rt::fcall({}, &mut a.to_vec())\n}}\n\n", ident(f), lit(&full)));
+            }
+            (AppName::Const(c), Some(_)) => out.push_str(&format!("pub fn {c}() -> R {{\n    code::ready();\n    rt::gconst({})\n}}\n\n", lit(c))),
+            (AppName::Method(c, m), Some(_)) => classes.entry(c.clone()).or_default().push(format!(
+                "    pub fn {}(a: &[Value]) -> R {{\n        code::ready();\n        rt::scall(&Ctx::NONE, {}, {}, &mut a.to_vec())\n    }}\n",
+                ident(m),
+                lit(&class_full(c)),
+                lit(m)
+            )),
+            (AppName::ClassConst(c, k), Some(_)) => classes.entry(c.clone()).or_default().push(format!("    pub fn {k}() -> R {{\n        code::ready();\n        rt::cconst({}, {})\n    }}\n", lit(&class_full(c)), lit(k))),
         }
     }
     for (c, ms) in classes {

@@ -15,6 +15,7 @@ pub mod platform;
 pub mod view;
 pub mod out;
 pub mod clock;
+pub mod code;
 
 use std::path::{Path, PathBuf};
 
