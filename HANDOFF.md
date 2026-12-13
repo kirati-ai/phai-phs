@@ -654,3 +654,7 @@ Commit 59eaf59 (F-13 ถึง F-19) และ commit นี้ (F-20 ถึง 
   phs serve: ล็อก run/.engine (std File::try_lock) ตัวที่สองถูกปฏิเสธ, --until-stdin-closes รอแล้วจบตามท่อ; เว็บที่เปิดบน Windows
   ใช้ CREATE_NO_WINDOW. ลองแล้วบนพอร์ตสำรอง: เริ่ม 2 วินาที, put สลับรุ่นได้, ท่อปิดแล้วทุกอย่างหยุด. conf เดิม: D:/DesktopServer/phs/phai-phs.conf.before-serve
   โฟลเดอร์เก่า D:/DesktopServer/phs/phai-phs (exe ที่ Apache รันอยู่ตอนนี้) เลิกใช้หลัง restart Apache ครั้งสุดท้าย ลบได้เมื่อเจ้านายว่า
+- `phs deploy --to local --watch` (deploy.rs `watch`): ดู build_id ทุกวินาที นิ่ง 1.5 วิ แล้ว deploy, id ที่ลองแล้วไม่ลองซ้ำ, ห้ามใช้กับ
+  `to` (เว็บจริงคนสั่งเอง). ลองบน DesktopServer: แก้คำในหน้าแรก เห็นที่ phai-phs.localhost ใน 15 วิ; ใส่ <?th ?> ไม่ปิด: ไม่ขึ้น
+  บอก pages/index.phs:208 เว็บยังรุ่นก่อน (200); คืนไฟล์: กลับรุ่น 9850ddef3e41 ใน 16 วิ. (id A>B>A ทำให้ BUILD.at ใน phs_site.rs ใหม่: ไม่เป็นไร)
+

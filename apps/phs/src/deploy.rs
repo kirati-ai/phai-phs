@@ -255,6 +255,53 @@ pub fn ssh_args(s: &Settings) -> Vec<String> {
     a
 }
 
+/// `phs deploy --to NAME --watch`: this machine's own phs serve takes every version as it is saved
+/// (the owner, 2026-12-13: "แบบที่เปลี่ยน version แล้วมัน restart ตัวเอง"). The build id is looked at
+/// each second (it counts what the program is made of, outside files and path crates too); once it
+/// has stayed the same for a moment after a change (an editor saving many files), that version
+/// goes up. A version that fails (does not build, a page answers 500) is said, the running one goes
+/// on, and the same id is not tried again: the next save is. Only to this machine: a real server
+/// takes a version when a person says so (`phs deploy`).
+pub fn watch(root: &Path, name: Option<&str>) -> Result<(), String> {
+    let package = crate::package_name(root)?;
+    let cargo = fs::read_to_string(root.join("Cargo.toml")).map_err(|e| format!("Cargo.toml: {e}"))?;
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
+    if settings(&cargo, &package, home.as_deref(), name)?.config.is_none() {
+        return Err("--watch ใช้กับเครื่องนี้เท่านั้น (config = ...) ขึ้นเว็บจริงสั่ง phs deploy เอง / --watch is for this machine's phs serve only (config = ...); a real server takes phs deploy".into());
+    }
+    let id = |r: &Path| phsa::build_id(r).map_err(|e| format!("{}: {e}", r.display()));
+    let mut tried = String::new();
+    let mut seen = id(root)?;
+    let mut since = Instant::now() - Duration::from_secs(60);
+    eprintln!("phs: เฝ้าเว็บอยู่ บันทึกแล้วขึ้นเอง (Ctrl+C เลิก) / watching: a save goes up by itself (Ctrl+C to end)");
+    loop {
+        let now_id = match id(root) {
+            Ok(i) => i,
+            Err(e) => {
+                // a file being written over just now: asked again in a moment
+                eprintln!("phs: {e}");
+                std::thread::sleep(Duration::from_secs(1));
+                continue;
+            }
+        };
+        if now_id != seen {
+            seen = now_id;
+            since = Instant::now();
+        } else if seen != tried && since.elapsed() >= Duration::from_millis(1500) {
+            let clock = crate::clock_now();
+            eprintln!("\nphs: [{clock}] รุ่นเว็บ {seen}: เอาขึ้น / putting up");
+            match deploy(root, name, false) {
+                Ok(()) => {}
+                Err(e) => eprintln!("{e}\nphs: รุ่นนี้ไม่ขึ้น รุ่นเดิมยังรันอยู่ แก้แล้วบันทึกอีกที / not put up, the running one goes on: fix and save again"),
+            }
+            // what the build wrote (phs_site.rs, ...) is not counted, but a build may touch others
+            seen = id(root).unwrap_or(seen);
+            tried = seen.clone();
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
 /// `phs deploy [DIR] [--to NAME] [--dry-run]`.
 pub fn deploy(root: &Path, name: Option<&str>, dry: bool) -> Result<(), String> {
     let package = crate::package_name(root)?;

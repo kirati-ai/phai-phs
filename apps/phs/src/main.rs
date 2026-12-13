@@ -37,7 +37,7 @@ const USAGE: &str = "ภาษาไผ่ · PHS (Phai Hypertext Server)
   phs bench URL [--conns N] [--seconds S] [--keep]   วัดคำขอต่อวินาที (--keep: ถือการเชื่อมต่อไว้แบบเบราว์เซอร์) / requests per second (--keep: connections kept, as a browser does)
   phs export [DIR] [--out OUT]    ทุกหน้าเป็นไฟล์ .html เปิดได้โดยไม่ต้องมีเซิร์ฟเวอร์ / every page as plain .html files
   phs pack [DIR] [--target T] [--program FILE] [--out FILE] [--sign NAME.key]   เว็บทั้งเว็บเป็นไฟล์ .phsa / the site as one .phsa
-  phs deploy [DIR] [--to NAME] [--dry-run]   build ลงนาม ส่งขึ้นเซิร์ฟเวอร์ที่ Cargo.toml บอก แล้วรอจนรันหรือถูกปฏิเสธ
+  phs deploy [DIR] [--to NAME] [--dry-run | --watch]   build ลงนาม ส่งขึ้นเซิร์ฟเวอร์ที่ Cargo.toml บอก แล้วรอจนรันหรือถูกปฏิเสธ
                                  / build, sign, send to the server Cargo.toml names, wait until it runs or is refused
   phs put SITE [FILE | -] [--wait S]   (บนเซิร์ฟเวอร์) วางรุ่นใหม่แล้วรอ phs serve / (on the server) put a version in and wait
   phs serve stop [--config /etc/phs]     ให้ทุกเว็บตอบที่ค้างให้จบแล้วหยุด / every site finishes its answers, then stops
@@ -138,6 +138,7 @@ fn main() -> ExitCode {
             status::versions(&e.state)?;
             status::status(&e.log)
         }),
+        "deploy" if flag("--watch") => deploy::watch(&dir(&["--to"]), value("--to").as_deref()),
         "deploy" => deploy::deploy(&dir(&["--to"]), value("--to").as_deref(), flag("--dry-run")),
         "put" => deploy::put(rest),
         "status" => serve::Engine::from_args(rest).and_then(|e| {
@@ -1156,4 +1157,10 @@ mod build_stamp_tests {
         assert_eq!(super::stamp_at(text, "000000000000"), None);
         assert_eq!(super::stamp_at("pub mod prelude {}", "a1b2c3d4e5f6"), None);
     }
+}
+
+/// The time of day in Thailand (UTC+7), `HH:MM:SS`, for lines that say when something happened.
+fn clock_now() -> String {
+    let s = SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) + 7 * 3600;
+    format!("{:02}:{:02}:{:02}", s / 3600 % 24, s / 60 % 60, s % 60)
 }
