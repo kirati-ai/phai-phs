@@ -1,0 +1,40 @@
+GET /api/uoms -> UomController::index (uoms)
+GET /api/uoms/{id} -> UomController::show (-)
+POST /api/uoms -> UomController::save (-)
+PUT /api/uoms -> UomController::save (-)
+{"who":"admin","q":"kg"}
+uom 42 as json
+{}
+App\Modules\UomController | UomController | App\Modules
+App\Routing\Program {"0":"ic","roles":["admin","stock"]} {"code":"ic","roles":["admin","stock"]}
+__construct,index,show,save,make,secret,inner
+make
+secret,inner
+3 2 App\Modules\UomController App\Modules\UomController
+true false true
+false true
+'App\\Routing\\Route' false
+true
+App\Modules\UomController
+{"who":"named","q":""}
+valid:
+  0 code: string builtin=true null=false optional=false
+  App\Rules\Length [1,10]
+  1 name: string builtin=true null=false optional=false
+  App\Rules\Length {"max":5}
+  2 factor: int = 1 builtin=true null=false optional=true
+  3 note: string = NULL builtin=true null=true optional=true
+  4 active: bool = true builtin=true null=false optional=true
+{"made":{"code":"KG","name":"กิโล","factor":1000,"note":null,"active":true}}
+invalid:
+  0 code: string builtin=true null=false optional=false
+  App\Rules\Length [1,10]
+  1 name: string builtin=true null=false optional=false
+  App\Rules\Length {"max":5}
+  2 factor: int = 1 builtin=true null=false optional=true
+  3 note: string = NULL builtin=true null=true optional=true
+  4 active: bool = true builtin=true null=false optional=true
+{"errors":{"code":"ยาว 1-10 ตัว","name":"ยาว 0-5 ตัว"}}
+ReflectionException: Class "App\Nope" does not exist
+ReflectionException: Method App\Modules\UomController::show2() does not exist
+no default: ReflectionException

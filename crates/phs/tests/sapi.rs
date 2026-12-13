@@ -218,7 +218,7 @@ fn one_session_is_held_by_one_request_at_a_time() {
     std::env::set_var("PHS_DATA", &dir);
     let threads: Vec<_> = (0..8)
         .map(|_| {
-            let (dir, id) = (dir.clone(), id.clone());
+            let id = id.clone();
             std::thread::spawn(move || {
                 let cookie = format!("PHPSESSID={id}");
                 sapi::begin(&request("GET", "/", &[("cookie", cookie.as_str())], b""));

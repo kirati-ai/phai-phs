@@ -96,6 +96,27 @@ impl Obj {
     pub fn to_array(&self) -> Array {
         self.props().clone()
     }
+
+    /// Its public properties, as code outside the class sees them (`json_encode`): none that
+    /// the class or a parent keeps private or protected, none of phs's own (`\0...`).
+    pub fn public_array(&self) -> Array {
+        let mut hidden: Vec<&str> = Vec::new();
+        let mut at = Some(self.class);
+        let mut depth = 0;
+        while let Some(c) = at {
+            hidden.extend_from_slice(c.hidden);
+            depth += 1;
+            at = if depth > 64 { None } else { c.parent.and_then(class) };
+        }
+        let mut out = Array::new();
+        for (k, x) in self.props().iter() {
+            let name = k.to_string();
+            if !name.starts_with('\0') && !hidden.contains(&name.as_str()) {
+                out.set(k.clone(), x.clone());
+            }
+        }
+        out
+    }
 }
 
 /// How the object is the object it is, for a method: `$this` and the class `static::` names.
@@ -120,13 +141,36 @@ pub const PRIVATE: u8 = 4;
 pub const PROTECTED: u8 = 8;
 
 /// One method of a class: its name in lowercase, its code, its flags, the parameters that are
-/// references (`&$x`), and its name as written.
+/// references (`&$x`), and its name as written; for Reflection (reflect.rs), its parameters and
+/// attributes as `phs convert` read them (empty for PHP's own classes written here).
 pub struct MethodInfo {
     pub lower: &'static str,
     pub name: &'static str,
     pub code: Method,
     pub flags: u8,
     pub by_ref: &'static [usize],
+    pub params: &'static [ParamInfo],
+    pub attrs: &'static [AttrInfo],
+}
+
+/// A parameter: `int $n = 5`.
+pub struct ParamInfo {
+    pub name: &'static str,
+    /// Its type as written, the classes in it by their full names (`?int`, `Phai\Core\Http\Request`,
+    /// `int|string`); empty when it has none.
+    pub ty: &'static str,
+    /// Its value when not given (evaluated each time it is asked for, as PHP).
+    pub default: Option<fn() -> R>,
+    pub by_ref: bool,
+    pub variadic: bool,
+    pub attrs: &'static [AttrInfo],
+}
+
+/// An attribute: `#[Get('/x/{id}')]`, its class by full name and its arguments (an array: a
+/// named argument under its name).
+pub struct AttrInfo {
+    pub name: &'static str,
+    pub args: fn() -> R,
 }
 
 /// A class, as `phs convert` writes it (and PHP's own classes here, as this module writes them).
@@ -143,6 +187,11 @@ pub struct ClassInfo {
     pub props: fn(&Value) -> R,
     /// Its own static properties' first values.
     pub statics: fn(&str) -> Option<R>,
+    /// Its attributes (`#[Program('ac')]`).
+    pub attrs: &'static [AttrInfo],
+    /// Its own private and protected properties: left out where only public ones are seen
+    /// (`json_encode`).
+    pub hidden: &'static [&'static str],
 }
 
 fn no_consts(_: &str) -> Option<R> {
@@ -170,7 +219,7 @@ pub type Const = (&'static str, fn() -> R);
 pub fn register(classes: &'static [ClassInfo], functions: &'static [(&'static str, Method)], consts: &'static [Const]) {
     TABLE.get_or_init(|| {
         let mut t = Table { classes: HashMap::new(), functions: HashMap::new(), consts: HashMap::new() };
-        for c in BUILTIN.iter().chain(super::datetime::CLASSES).chain(classes) {
+        for c in BUILTIN.iter().chain(super::datetime::CLASSES).chain(super::reflect::CLASSES).chain(classes) {
             t.classes.insert(c.name.to_ascii_lowercase(), c);
         }
         for (n, m) in functions {
@@ -186,7 +235,7 @@ pub fn register(classes: &'static [ClassInfo], functions: &'static [(&'static st
 fn table() -> &'static Table {
     TABLE.get_or_init(|| {
         let mut t = Table { classes: HashMap::new(), functions: HashMap::new(), consts: HashMap::new() };
-        for c in BUILTIN.iter().chain(super::datetime::CLASSES) {
+        for c in BUILTIN.iter().chain(super::datetime::CLASSES).chain(super::reflect::CLASSES) {
             t.classes.insert(c.name.to_ascii_lowercase(), c);
         }
         t
@@ -1283,15 +1332,15 @@ fn exc_text(c: &Ctx, _: &mut [Value]) -> R {
 }
 
 const EXC_METHODS: &[MethodInfo] = &[
-    MethodInfo { lower: "__construct", name: "__construct", code: exc_construct, flags: 0, by_ref: &[] },
-    MethodInfo { lower: "getmessage", name: "getMessage", code: |c, a| exc_get("message")(c, a), flags: 0, by_ref: &[] },
-    MethodInfo { lower: "getcode", name: "getCode", code: |c, a| exc_get("code")(c, a), flags: 0, by_ref: &[] },
-    MethodInfo { lower: "getprevious", name: "getPrevious", code: |c, a| exc_get("previous")(c, a), flags: 0, by_ref: &[] },
-    MethodInfo { lower: "getfile", name: "getFile", code: |c, a| exc_get("file")(c, a), flags: 0, by_ref: &[] },
-    MethodInfo { lower: "getline", name: "getLine", code: |c, a| exc_get("line")(c, a), flags: 0, by_ref: &[] },
-    MethodInfo { lower: "gettrace", name: "getTrace", code: exc_trace, flags: 0, by_ref: &[] },
-    MethodInfo { lower: "gettraceasstring", name: "getTraceAsString", code: exc_trace_text, flags: 0, by_ref: &[] },
-    MethodInfo { lower: "__tostring", name: "__toString", code: exc_text, flags: 0, by_ref: &[] },
+    MethodInfo { lower: "__construct", name: "__construct", code: exc_construct, flags: 0, by_ref: &[], params: &[], attrs: &[] },
+    MethodInfo { lower: "getmessage", name: "getMessage", code: |c, a| exc_get("message")(c, a), flags: 0, by_ref: &[], params: &[], attrs: &[] },
+    MethodInfo { lower: "getcode", name: "getCode", code: |c, a| exc_get("code")(c, a), flags: 0, by_ref: &[], params: &[], attrs: &[] },
+    MethodInfo { lower: "getprevious", name: "getPrevious", code: |c, a| exc_get("previous")(c, a), flags: 0, by_ref: &[], params: &[], attrs: &[] },
+    MethodInfo { lower: "getfile", name: "getFile", code: |c, a| exc_get("file")(c, a), flags: 0, by_ref: &[], params: &[], attrs: &[] },
+    MethodInfo { lower: "getline", name: "getLine", code: |c, a| exc_get("line")(c, a), flags: 0, by_ref: &[], params: &[], attrs: &[] },
+    MethodInfo { lower: "gettrace", name: "getTrace", code: exc_trace, flags: 0, by_ref: &[], params: &[], attrs: &[] },
+    MethodInfo { lower: "gettraceasstring", name: "getTraceAsString", code: exc_trace_text, flags: 0, by_ref: &[], params: &[], attrs: &[] },
+    MethodInfo { lower: "__tostring", name: "__toString", code: exc_text, flags: 0, by_ref: &[], params: &[], attrs: &[] },
 ];
 
 const fn exception(name: &'static str, parent: Option<&'static str>) -> ClassInfo {
@@ -1304,11 +1353,14 @@ const fn exception(name: &'static str, parent: Option<&'static str>) -> ClassInf
         consts: no_consts,
         props: if parent.is_none() { exc_props } else { no_props },
         statics: |_| None,
+        attrs: &[],
+        // protected (message, code, file, line) and private (string, trace, previous) in PHP
+        hidden: if parent.is_none() { &["message", "string", "code", "file", "line", "trace", "previous"] } else { &[] },
     }
 }
 
 const fn interface(name: &'static str) -> ClassInfo {
-    ClassInfo { name, parent: None, interfaces: &[], interface: true, methods: &[], consts: no_consts, props: no_props, statics: |_| None }
+    ClassInfo { name, parent: None, interfaces: &[], interface: true, methods: &[], consts: no_consts, props: no_props, statics: |_| None, attrs: &[], hidden: &[] }
 }
 
 /// PHP's own classes converted code uses: its exceptions (as in PHP 8's manual), and the
@@ -1345,10 +1397,10 @@ pub static BUILTIN: &[ClassInfo] = &[
     exception("DivisionByZeroError", Some("ArithmeticError")),
     exception("ArgumentCountError", Some("TypeError")),
     exception("UnhandledMatchError", Some("Error")),
-    ClassInfo { name: "stdClass", parent: None, interfaces: &[], interface: false, methods: &[], consts: no_consts, props: no_props, statics: |_| None },
-    ClassInfo { name: "ArrayObject", parent: None, interfaces: &[], interface: false, methods: &[], consts: no_consts, props: no_props, statics: |_| None },
+    ClassInfo { name: "stdClass", parent: None, interfaces: &[], interface: false, methods: &[], consts: no_consts, props: no_props, statics: |_| None, attrs: &[], hidden: &[] },
+    ClassInfo { name: "ArrayObject", parent: None, interfaces: &[], interface: false, methods: &[], consts: no_consts, props: no_props, statics: |_| None, attrs: &[], hidden: &[] },
     // `exit`: not Throwable, so no catch takes it
-    ClassInfo { name: "Phs\\Exit", parent: None, interfaces: &[], interface: false, methods: &[], consts: no_consts, props: no_props, statics: |_| None },
+    ClassInfo { name: "Phs\\Exit", parent: None, interfaces: &[], interface: false, methods: &[], consts: no_consts, props: no_props, statics: |_| None, attrs: &[], hidden: &[] },
 ];
 
 #[cfg(test)]
@@ -1381,25 +1433,29 @@ mod tests {
             interfaces: &[],
             interface: false,
             methods: &[
-                MethodInfo { lower: "__construct", name: "__construct", code: point_new, flags: 0, by_ref: &[] },
-                MethodInfo { lower: "x", name: "x", code: point_x, flags: 0, by_ref: &[] },
-                MethodInfo { lower: "make", name: "make", code: point_make, flags: STATIC, by_ref: &[] },
+                MethodInfo { lower: "__construct", name: "__construct", code: point_new, flags: 0, by_ref: &[], params: &[], attrs: &[] },
+                MethodInfo { lower: "x", name: "x", code: point_x, flags: 0, by_ref: &[], params: &[], attrs: &[] },
+                MethodInfo { lower: "make", name: "make", code: point_make, flags: STATIC, by_ref: &[], params: &[], attrs: &[] },
             ],
             consts: |n| (n == "ORIGIN").then(|| Ok(v(0))),
             props: |o| set_prop(o, "y", v(7)),
             statics: |_| None,
+            attrs: &[],
+            hidden: &[],
         },
-        ClassInfo { name: "T\\Point3", parent: Some("T\\Point"), interfaces: &[], interface: false, methods: &[], consts: no_consts, props: |o| set_prop(o, "z", v(9)), statics: |_| None },
-        ClassInfo { name: "T\\NotFound", parent: Some("RuntimeException"), interfaces: &[], interface: false, methods: &[], consts: no_consts, props: no_props, statics: |_| None },
+        ClassInfo { name: "T\\Point3", parent: Some("T\\Point"), interfaces: &[], interface: false, methods: &[], consts: no_consts, props: |o| set_prop(o, "z", v(9)), statics: |_| None, attrs: &[], hidden: &[] },
+        ClassInfo { name: "T\\NotFound", parent: Some("RuntimeException"), interfaces: &[], interface: false, methods: &[], consts: no_consts, props: no_props, statics: |_| None, attrs: &[], hidden: &[] },
         ClassInfo {
             name: "T\\Counter",
             parent: None,
             interfaces: &[],
             interface: false,
-            methods: &[MethodInfo { lower: "bump", name: "bump", code: counter_bump, flags: STATIC, by_ref: &[] }],
+            methods: &[MethodInfo { lower: "bump", name: "bump", code: counter_bump, flags: STATIC, by_ref: &[], params: &[], attrs: &[] }],
             consts: no_consts,
             props: no_props,
             statics: |n| (n == "n").then(|| Ok(v(0))),
+            attrs: &[],
+            hidden: &[],
         },
     ];
 

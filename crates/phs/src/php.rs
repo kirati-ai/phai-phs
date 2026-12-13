@@ -1019,7 +1019,7 @@ fn json_at(v: &Value, flags: i64, depth: usize, out: &mut String) {
                 let x = rt::call(v, "jsonSerialize", &mut []).unwrap_or_default();
                 json_at(&x, flags, depth, out);
             } else {
-                json_at(&Value::from(o.to_array()), flags | FORCE_OBJECT, depth, out);
+                json_at(&Value::from(o.public_array()), flags | FORCE_OBJECT, depth, out);
             }
         }
         Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
@@ -1136,6 +1136,7 @@ pub mod file;
 pub mod hash;
 pub mod preg;
 pub mod re;
+pub mod reflect;
 pub mod sapi;
 pub mod serial;
 pub mod text;

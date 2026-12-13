@@ -855,10 +855,10 @@ fn dt_consts(n: &str) -> Option<R> {
 
 macro_rules! m {
     ($lower:literal, $name:literal, $code:expr) => {
-        MethodInfo { lower: $lower, name: $name, code: $code, flags: 0, by_ref: &[] }
+        MethodInfo { lower: $lower, name: $name, code: $code, flags: 0, by_ref: &[], params: &[], attrs: &[] }
     };
     ($lower:literal, $name:literal, $code:expr, static) => {
-        MethodInfo { lower: $lower, name: $name, code: $code, flags: STATIC, by_ref: &[] }
+        MethodInfo { lower: $lower, name: $name, code: $code, flags: STATIC, by_ref: &[], params: &[], attrs: &[] }
     };
 }
 
@@ -1000,11 +1000,11 @@ const IV_METHODS: &[MethodInfo] = &[m!("__construct", "__construct", iv_construc
 
 /// PHP's date classes, put beside rt's own.
 pub static CLASSES: &[ClassInfo] = &[
-    ClassInfo { name: "DateTimeInterface", parent: None, interfaces: &[], interface: true, methods: &[], consts: dt_consts, props: no_props, statics: |_| None },
-    ClassInfo { name: "DateTimeImmutable", parent: None, interfaces: &["DateTimeInterface"], interface: false, methods: DT_METHODS, consts: dt_consts, props: no_props, statics: |_| None },
-    ClassInfo { name: "DateTime", parent: None, interfaces: &["DateTimeInterface"], interface: false, methods: DT_METHODS, consts: dt_consts, props: no_props, statics: |_| None },
-    ClassInfo { name: "DateTimeZone", parent: None, interfaces: &[], interface: false, methods: TZ_METHODS, consts: no_consts, props: no_props, statics: |_| None },
-    ClassInfo { name: "DateInterval", parent: None, interfaces: &[], interface: false, methods: IV_METHODS, consts: no_consts, props: no_props, statics: |_| None },
+    ClassInfo { name: "DateTimeInterface", parent: None, interfaces: &[], interface: true, methods: &[], consts: dt_consts, props: no_props, statics: |_| None, attrs: &[], hidden: &[] },
+    ClassInfo { name: "DateTimeImmutable", parent: None, interfaces: &["DateTimeInterface"], interface: false, methods: DT_METHODS, consts: dt_consts, props: no_props, statics: |_| None, attrs: &[], hidden: &[] },
+    ClassInfo { name: "DateTime", parent: None, interfaces: &["DateTimeInterface"], interface: false, methods: DT_METHODS, consts: dt_consts, props: no_props, statics: |_| None, attrs: &[], hidden: &[] },
+    ClassInfo { name: "DateTimeZone", parent: None, interfaces: &[], interface: false, methods: TZ_METHODS, consts: no_consts, props: no_props, statics: |_| None, attrs: &[], hidden: &[] },
+    ClassInfo { name: "DateInterval", parent: None, interfaces: &[], interface: false, methods: IV_METHODS, consts: no_consts, props: no_props, statics: |_| None, attrs: &[], hidden: &[] },
 ];
 
 /// `date_create($datetime = "now")`: a DateTime, or false.

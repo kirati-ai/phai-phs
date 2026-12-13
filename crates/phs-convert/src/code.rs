@@ -250,7 +250,7 @@ pub fn write(files: &[(String, Vec<Stmt>)], src: &HashMap<String, String>) -> Co
         registry.functions.extend(fw.reg.functions.iter().map(|(n, r)| (n.clone(), format!("{m}::{r}"))));
         registry.consts.extend(fw.reg.consts.iter().map(|(n, r)| (n.clone(), format!("{m}::{r}"))));
         let head = format!(
-            "//! {rel}, written as Rust by phs convert (Phai Studio's docs/phs_blueprint.md พ4 ก4): change the PHP and\n//! convert again, or take it as yours.\n#![allow(non_snake_case, non_upper_case_globals, unused_mut, unused_variables, unused_assignments, unused_labels, unused_parens, unused_braces, unreachable_code, unused_imports, unused_comparisons, clippy::all)]\nuse phs::php::prelude::*;\nuse phs::php::rt::{{ClassInfo, MethodInfo, ABSTRACT, PRIVATE, PROTECTED, STATIC}};\n#[allow(unused_imports)]\nuse super::*;\n\n"
+            "//! {rel}, written as Rust by phs convert (Phai Studio's docs/phs_blueprint.md พ4 ก4): change the PHP and\n//! convert again, or take it as yours.\n#![allow(non_snake_case, non_upper_case_globals, unused_mut, unused_variables, unused_assignments, unused_labels, unused_parens, unused_braces, unreachable_code, unused_imports, unused_comparisons, clippy::all)]\nuse phs::php::prelude::*;\nuse phs::php::rt::{{AttrInfo, ClassInfo, MethodInfo, ParamInfo, ABSTRACT, PRIVATE, PROTECTED, STATIC}};\n#[allow(unused_imports)]\nuse super::*;\n\n"
         );
         out.files.push((format!("code/{m}.rs"), head + &fw.out));
     }
@@ -404,6 +404,73 @@ impl<'a> FileWriter<'a> {
         }
     }
 
+    /// A type as Reflection gives it: each class in it by its full name (`?Request` is
+    /// `?Phai\\Core\\Http\\Request`), PHP's own types as written.
+    fn type_full(&self, ty: &str) -> String {
+        const OWN: &[&str] = &["int", "float", "string", "bool", "array", "mixed", "callable", "iterable", "object", "void", "null", "false", "true", "never", "self", "static", "parent"];
+        let one = |t: &str| -> String {
+            let (q, t) = match t.strip_prefix('?') {
+                Some(t) => ("?", t),
+                None => ("", t),
+            };
+            if OWN.contains(&t.to_ascii_lowercase().as_str()) {
+                format!("{q}{}", t.to_ascii_lowercase())
+            } else {
+                format!("{q}{}", resolve_class_in(&self.names, t, Some(self.index)))
+            }
+        };
+        ty.split('|').map(|t| t.split('&').map(|t| one(t.trim().trim_matches(['(', ')']))).collect::<Vec<_>>().join("&")).collect::<Vec<_>>().join("|")
+    }
+
+    /// `&[AttrInfo {..}]`: each attribute's class by its full name, its arguments made when asked.
+    fn attrs_info(&mut self, attrs: &[Attr], cx: &ClassCx, key: &str, line: u32) -> String {
+        if attrs.is_empty() {
+            return "&[]".into();
+        }
+        let mut out = Vec::new();
+        for a in attrs {
+            let name = resolve_class_in(&self.names, &a.name, Some(self.index));
+            let mut fx = Fx::new(self, Some(cx.clone()), format!("{key}#[{}]", a.name));
+            fx.line = line;
+            let parts: Vec<String> = a
+                .args
+                .iter()
+                .map(|arg| {
+                    let x = fx.expr(&arg.value);
+                    match &arg.name {
+                        Some(n) => format!("(Some(v({})), {x})", lit(n)),
+                        None => format!("(None, {x})"),
+                    }
+                })
+                .collect();
+            out.push(format!("AttrInfo {{ name: {}, args: || -> R {{ let ctx = &Ctx {{ this: NULL, class: {} }}; Ok(arr([{}])) }} }}", lit(&name), lit(&cx.full), parts.join(", ")));
+        }
+        format!("&[{}]", out.join(", "))
+    }
+
+    /// `&[ParamInfo {..}]`: names, types, defaults (made when asked), attributes.
+    fn params_info(&mut self, params: &[Param], cx: &ClassCx, key: &str, line: u32) -> String {
+        if params.is_empty() {
+            return "&[]".into();
+        }
+        let mut out = Vec::new();
+        for p in params {
+            let ty = p.ty.as_deref().map(|t| self.type_full(t)).unwrap_or_default();
+            let default = match &p.default {
+                Some(d) => {
+                    let mut fx = Fx::new(self, Some(cx.clone()), format!("{key} ${}", p.name));
+                    fx.line = line;
+                    let x = fx.expr(d);
+                    format!("Some(|| -> R {{ let ctx = &Ctx {{ this: NULL, class: {} }}; Ok({x}) }})", lit(&cx.full))
+                }
+                None => "None".into(),
+            };
+            let attrs = self.attrs_info(&p.attrs, cx, &format!("{key} ${}", p.name), line);
+            out.push(format!("ParamInfo {{ name: {}, ty: {}, default: {default}, by_ref: {}, variadic: {}, attrs: {attrs} }}", lit(&p.name), lit(&ty), p.by_ref, p.variadic));
+        }
+        format!("&[{}]", out.join(", "))
+    }
+
     fn spot(&mut self, line: u32, what: String) {
         self.spots.push(Spot { file: self.rel.clone(), line, what });
     }
@@ -485,9 +552,15 @@ impl<'a> FileWriter<'a> {
         let mut consts = Vec::new();
         let mut props = Vec::new();
         let mut statics = Vec::new();
+        // private and protected properties, promoted ones too (json_encode leaves them out)
+        let mut hidden: Vec<String> = Vec::new();
+        let not_public = |mods: &[String]| mods.iter().any(|m| m.eq_ignore_ascii_case("private") || m.eq_ignore_ascii_case("protected"));
         for m in &c.members {
             match m {
                 Member::Method { mods, func } => {
+                    if func.name.eq_ignore_ascii_case("__construct") {
+                        hidden.extend(func.params.iter().filter(|p| not_public(&p.promote)).map(|p| lit(&p.name)));
+                    }
                     let Some(_) = &func.body else { continue };
                     let rust = format!("{cn}__{}", ident(&func.name));
                     let key = format!("{}::{}::{}", self.rel, c.name, func.name);
@@ -503,8 +576,11 @@ impl<'a> FileWriter<'a> {
                     }
                     let flags = if flags.is_empty() { "0".to_string() } else { flags.join(" | ") };
                     let by_ref: Vec<String> = func.params.iter().enumerate().filter(|(_, p)| p.by_ref).map(|(i, _)| i.to_string()).collect();
+                    let key = format!("{}::{}::{}()", self.rel, c.name, func.name);
+                    let params = self.params_info(&func.params, &cx, &key, func.line);
+                    let attrs = self.attrs_info(&func.attrs, &cx, &key, func.line);
                     methods.push(format!(
-                        "        MethodInfo {{ lower: {}, name: {}, code: {rust}, flags: {flags}, by_ref: &[{}] }},\n",
+                        "        MethodInfo {{ lower: {}, name: {}, code: {rust}, flags: {flags}, by_ref: &[{}], params: {params}, attrs: {attrs} }},\n",
                         lit(&func.name.to_ascii_lowercase()),
                         lit(&func.name),
                         by_ref.join(", ")
@@ -521,6 +597,9 @@ impl<'a> FileWriter<'a> {
                 }
                 Member::Prop { mods, items, line, ty } => {
                     let is_static = mods.iter().any(|m| m.eq_ignore_ascii_case("static"));
+                    if !is_static && not_public(mods) {
+                        hidden.extend(items.iter().map(|(n, _)| lit(n)));
+                    }
                     for (n, e) in items {
                         let mut fx = Fx::new(self, Some(cx.clone()), format!("{full}::${n}"));
                         fx.line = *line;
@@ -548,14 +627,16 @@ impl<'a> FileWriter<'a> {
         let statics_fn = format!("__statics_{cn}");
         self.out.push_str(&format!("fn {statics_fn}(n: &str) -> Option<R> {{\n    let ctx = &Ctx::NONE;\n    match n {{\n{}        _ => None,\n    }}\n}}\n\n", statics.concat()));
         let ifaces: Vec<String> = interfaces.iter().map(|i| lit(i)).collect();
+        let class_attrs = self.attrs_info(&c.attrs, &cx, &format!("{}::{}", self.rel, c.name), line);
         self.out.push_str(&format!(
-            "/// `{}` ({}:{line})\npub const C_{cn}: ClassInfo = ClassInfo {{\n    name: {},\n    parent: {},\n    interfaces: &[{}],\n    interface: {interface},\n    methods: &[\n{}    ],\n    consts: {consts_fn},\n    props: {props_fn},\n    statics: {statics_fn},\n}};\n\n",
+            "/// `{}` ({}:{line})\npub const C_{cn}: ClassInfo = ClassInfo {{\n    name: {},\n    parent: {},\n    interfaces: &[{}],\n    interface: {interface},\n    methods: &[\n{}    ],\n    consts: {consts_fn},\n    props: {props_fn},\n    statics: {statics_fn},\n    attrs: {class_attrs},\n    hidden: &[{}],\n}};\n\n",
             full,
             self.rel,
             lit(&full),
             parent.as_ref().map_or("None".to_string(), |p| format!("Some({})", lit(p))),
             ifaces.join(", "),
-            methods.concat()
+            methods.concat(),
+            hidden.join(", ")
         ));
         self.reg.classes.push(format!("C_{cn}"));
     }
