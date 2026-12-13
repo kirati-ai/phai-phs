@@ -453,4 +453,49 @@ mod tests {
         std::env::remove_var("PHS_DATA");
         assert!(open_at("oracle://x@y/z").unwrap_err().to_string().starts_with("PHS_DB:"));
     }
+
+    /// Through a real SSH server to a database behind it (phai-phs's copy of phai-ssh, given to
+    /// phai-data). `PHS_DB_SSH_TRY`: the database's address as the SSH server sees it, with
+    /// `?ssh=user@host:port&ssh_key_file=...`, its password in `PHS_TEST_PASSWORD` (never in a
+    /// file). A table made and dropped again, Thai and 300 KB there and back, a transaction undone,
+    /// a different server key refused.
+    #[test]
+    #[ignore = "needs an SSH server that forwards, and a database behind it: PHS_DB_SSH_TRY"]
+    fn through_a_real_ssh_server() {
+        let at = std::env::var("PHS_DB_SSH_TRY").expect("PHS_DB_SSH_TRY");
+        let pw: String = std::env::var("PHS_TEST_PASSWORD").unwrap_or_default().bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+        let (scheme, rest) = at.split_once("://").unwrap();
+        let (user, rest) = rest.split_once('@').unwrap();
+        let at = format!("{scheme}://{user}:{pw}@{rest}");
+        let t = std::time::Instant::now();
+        let db = open_at(&at).unwrap();
+        eprintln!("{} through SSH, opened in {:?}", db.kind(), t.elapsed());
+        let _ = db.execute("DROP TABLE IF EXISTS phs_db_ssh_try", &[]);
+        db.execute("CREATE TABLE phs_db_ssh_try (id INT PRIMARY KEY, name VARCHAR(100), body MEDIUMTEXT)", &[]).unwrap();
+        let body = "ไผ่ไทย bamboo ".repeat(15_000);
+        db.execute("INSERT INTO phs_db_ssh_try VALUES (?, ?, ?)", &[&1, &"ร้านไผ่", &body]).unwrap();
+        let r = db.row("SELECT name, body FROM phs_db_ssh_try WHERE id = ?", &[&1]).unwrap().unwrap();
+        assert_eq!(r.get::<String>("name").unwrap(), "ร้านไผ่");
+        assert!(r.get::<String>("body").unwrap() == body, "the body came back different");
+        let undone: Result<()> = db.transaction(|| {
+            db.execute("INSERT INTO phs_db_ssh_try VALUES (?, ?, ?)", &[&2, &"x", &"y"])?;
+            Err("undo".into())
+        });
+        assert!(undone.is_err());
+        assert_eq!(db.value::<i64>("SELECT count(*) FROM phs_db_ssh_try", &[]).unwrap(), Some(1));
+        let t = std::time::Instant::now();
+        for _ in 0..100 {
+            db.value::<i64>("SELECT count(*) FROM phs_db_ssh_try", &[]).unwrap();
+        }
+        eprintln!("100 statements on the kept connection: {:?}", t.elapsed());
+        let t = std::time::Instant::now();
+        for _ in 0..100 {
+            db.value::<i64>("SELECT 1", &[]).unwrap();
+        }
+        eprintln!("100 statements without values: {:?}", t.elapsed());
+        db.execute("DROP TABLE phs_db_ssh_try", &[]).unwrap();
+        let e = open_at(&format!("{at}&ssh_host_key=SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")).unwrap_err().to_string();
+        eprintln!("a different server key: {e}");
+        assert!(e.contains("SHA256:AAAA"), "{e}");
+    }
 }
