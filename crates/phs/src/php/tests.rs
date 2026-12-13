@@ -144,10 +144,10 @@ fn arrays_as_php() {
     ]);
     assert_eq!(f::json_encode(&[f::array_column(&[rows.clone(), s("name"), s("id")]), v(256)]).to_string(), r#"{"3":"ก","5":"ข"}"#);
     assert_eq!(f::array_sum(&[f::array_column(&[rows.clone(), s("id")])]).to_string(), "8");
-    let doubled = f::array_map(&[func(|a| a[0].mul(&v(2))), arr([(Some(s("a")), v(1)), (Some(s("b")), v(2))])]);
+    let doubled = f::array_map(&[func(|a| a[0].mul(&v(2))), arr([(Some(s("a")), v(1)), (Some(s("b")), v(2))])]).unwrap();
     assert_eq!(f::json_encode(&[doubled]).to_string(), r#"{"a":2,"b":4}"#);
-    assert_eq!(f::json_encode(&[f::array_map(&[s("trim"), arr([(None, s(" x "))])])]).to_string(), r#"["x"]"#);
-    assert_eq!(f::json_encode(&[f::array_filter(&[arr([(None, v(0)), (None, v(1)), (None, s("")), (None, s("a"))])])]).to_string(), r#"{"1":1,"3":"a"}"#);
+    assert_eq!(f::json_encode(&[f::array_map(&[s("trim"), arr([(None, s(" x "))])]).unwrap()]).to_string(), r#"["x"]"#);
+    assert_eq!(f::json_encode(&[f::array_filter(&[arr([(None, v(0)), (None, v(1)), (None, s("")), (None, s("a"))])]).unwrap()]).to_string(), r#"{"1":1,"3":"a"}"#);
     assert_eq!(f::json_encode(&[f::array_merge(&[arr([(Some(v(5)), s("a")), (Some(s("k")), s("b"))]), arr([(Some(v(9)), s("c")), (Some(s("k")), s("d"))])])]).to_string(), r#"{"0":"a","k":"d","1":"c"}"#);
     assert_eq!(f::json_encode(&[f::array_slice(&[arr([(None, s("a")), (None, s("b")), (None, s("c"))]), v(1)])]).to_string(), r#"["b","c"]"#);
     assert_eq!(f::json_encode(&[f::array_reverse(&[arr([(None, s("a")), (Some(s("x")), s("b"))])])]).to_string(), r#"{"x":"b","0":"a"}"#);
@@ -182,4 +182,25 @@ fn escape_and_back() {
     }
     // PHP 8.2: htmlspecialchars_decode("&amp;lt; &#39; &#039; &apos; &copy;") === "&lt; ' ' &apos; &copy;"
     assert_eq!(f::htmlspecialchars_decode(&[v("&amp;lt; &#39; &#039; &apos; &copy;")]).string(), "&lt; ' ' &apos; &copy;");
+}
+
+#[test]
+fn unset_costs_no_square() {
+    // 200,000 items unset one by one, then the rest kept in order with their keys
+    let mut a = Array::new();
+    for i in 0..200_000 {
+        a.push(v(i));
+    }
+    let started = std::time::Instant::now();
+    for i in (0..200_000).step_by(2) {
+        assert!(a.remove(&Key::Int(i)).is_some());
+    }
+    assert!(started.elapsed() < std::time::Duration::from_secs(2), "{:?}", started.elapsed());
+    assert_eq!(a.len(), 100_000);
+    assert_eq!(a.get(&Key::Int(199_999)).map(Value::int), Some(199_999));
+    assert!(a.get(&Key::Int(0)).is_none());
+    assert_eq!(a.keys().take(3).cloned().collect::<Vec<_>>(), [Key::Int(1), Key::Int(3), Key::Int(5)]);
+    // the next index stays past the largest ever used, as PHP's
+    a.push(v("next"));
+    assert_eq!(a.get(&Key::Int(200_000)).map(Value::string).as_deref(), Some("next"));
 }

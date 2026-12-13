@@ -14,8 +14,8 @@ use std::sync::Arc;
 
 use crate::esc::ToJson;
 
-/// A function as a value (a closure handed to `array_map`).
-pub type Func = Arc<dyn Fn(&[Value]) -> Value + Send + Sync>;
+/// A function as a value (a closure handed to `array_map`): it may throw (`Err`), as PHP's may.
+pub type Func = Arc<dyn Fn(&mut [Value]) -> rt::R + Send + Sync>;
 
 /// A PHP value.
 #[derive(Clone, Default)]
@@ -28,6 +28,8 @@ pub enum Value {
     Str(Arc<str>),
     Array(Arc<Array>),
     Func(Func),
+    /// An object: a handle, so every copy names the same one ([`rt`]).
+    Obj(Arc<rt::Obj>),
 }
 
 /// An array's key: PHP keeps an integer-looking string as an integer.
@@ -40,9 +42,11 @@ pub enum Key {
 /// A PHP array: keys in the order they were put in.
 #[derive(Clone, Default, Debug)]
 pub struct Array {
-    items: Vec<(Key, Value)>,
+    /// The items in order; a removed one leaves `None` until the array is closed up.
+    items: Vec<Option<(Key, Value)>>,
     index: HashMap<Key, usize>,
     next: i64,
+    dead: usize,
 }
 
 /// `v(x)`: a value from a Rust literal.
@@ -125,14 +129,21 @@ impl fmt::Debug for Value {
             Value::Int(n) => write!(f, "{n}"),
             Value::Float(x) => write!(f, "{}", float_text(*x)),
             Value::Str(s) => write!(f, "{s:?}"),
-            Value::Array(a) => f.debug_map().entries(a.items.iter().map(|(k, v)| (Value::from(k.clone()), v))).finish(),
+            Value::Array(a) => f.debug_map().entries(a.iter().map(|(k, v)| (Value::from(k.clone()), v))).finish(),
             Value::Func(_) => f.write_str("Closure"),
+            Value::Obj(o) => write!(f, "{}#{} {:?}", o.class.name, o.id, Value::from(o.to_array())),
         }
     }
 }
 
-/// A function made a value: `func(|a| ...)` for `array_map`.
+/// A function made a value in a page: `func(|a| ...)` for `array_map` (a page throws nothing:
+/// what it calls that may is `.page()`'d inside).
 pub fn func(f: impl Fn(&[Value]) -> Value + Send + Sync + 'static) -> Value {
+    Value::Func(Arc::new(move |a: &mut [Value]| Ok(f(a))))
+}
+
+/// A function made a value in converted code: it may throw, as PHP's closures may.
+pub fn func_r(f: impl Fn(&mut [Value]) -> rt::R + Send + Sync + 'static) -> Value {
     Value::Func(Arc::new(f))
 }
 
@@ -146,7 +157,7 @@ impl Key {
             Value::Float(x) if x.is_finite() => Key::Int(x.trunc() as i64),
             Value::Float(_) => Key::Int(0),
             Value::Null => Key::Str("".into()),
-            Value::Array(_) | Value::Func(_) => Key::Str("".into()),
+            Value::Array(_) | Value::Func(_) | Value::Obj(_) => Key::Str("".into()),
         }
     }
 
@@ -214,15 +225,35 @@ impl Array {
     }
 
     pub fn len(&self) -> usize {
-        self.items.len()
+        self.items.len() - self.dead
     }
 
     pub fn is_empty(&self) -> bool {
-        self.items.is_empty()
+        self.len() == 0
     }
 
     pub fn get(&self, k: &Key) -> Option<&Value> {
-        self.index.get(k).map(|&i| &self.items[i].1)
+        self.index.get(k).and_then(|&i| self.items[i].as_ref()).map(|(_, v)| v)
+    }
+
+    pub fn get_mut(&mut self, k: &Key) -> Option<&mut Value> {
+        let i = *self.index.get(k)?;
+        self.items[i].as_mut().map(|(_, v)| v)
+    }
+
+    /// `$a[k]` to be written into: made (null) when it is not there.
+    pub fn slot(&mut self, k: Key) -> &mut Value {
+        if self.get(&k).is_none() {
+            self.set(k.clone(), Value::Null);
+        }
+        let i = self.index[&k];
+        &mut self.items[i].as_mut().expect("a live item").1
+    }
+
+    /// `$a[]` to be written into: the next index, made (null).
+    pub fn push_slot(&mut self) -> &mut Value {
+        let k = Key::Int(self.next);
+        self.slot(k)
     }
 
     /// `$a[k] = v`.
@@ -233,10 +264,14 @@ impl Array {
             }
         }
         match self.index.get(&k) {
-            Some(&i) => self.items[i].1 = v,
+            Some(&i) => {
+                if let Some(item) = self.items[i].as_mut() {
+                    item.1 = v;
+                }
+            }
             None => {
                 self.index.insert(k.clone(), self.items.len());
-                self.items.push((k, v));
+                self.items.push(Some((k, v)));
             }
         }
     }
@@ -247,36 +282,53 @@ impl Array {
         self.set(k, v);
     }
 
-    /// `unset($a[k])`.
+    /// `unset($a[k])`: its place left empty, the array closed up when half of it is empty (so
+    /// unsetting every item of a large array costs as much as reading it, not its square).
     pub fn remove(&mut self, k: &Key) -> Option<Value> {
         let i = self.index.remove(k)?;
-        let (_, v) = self.items.remove(i);
-        for at in self.index.values_mut() {
-            if *at > i {
-                *at -= 1;
+        let (_, v) = self.items[i].take()?;
+        self.dead += 1;
+        if self.dead > 16 && self.dead * 2 > self.items.len() {
+            self.items.retain(Option::is_some);
+            self.dead = 0;
+            for (n, item) in self.items.iter().enumerate() {
+                if let Some((k, _)) = item {
+                    self.index.insert(k.clone(), n);
+                }
             }
         }
         Some(v)
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = &(Key, Value)> {
-        self.items.iter()
+    /// The pairs in their order.
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &(Key, Value)> {
+        self.items.iter().flatten()
     }
 
     pub fn keys(&self) -> impl Iterator<Item = &Key> {
-        self.items.iter().map(|(k, _)| k)
+        self.iter().map(|(k, _)| k)
     }
 
     pub fn values(&self) -> impl Iterator<Item = &Value> {
-        self.items.iter().map(|(_, v)| v)
+        self.iter().map(|(_, v)| v)
+    }
+
+    /// The pairs as a vector (to cut and turn around).
+    pub fn pairs(&self) -> Vec<&(Key, Value)> {
+        self.iter().collect()
     }
 
     /// Keys 0, 1, 2... in order: a list (JSON's array).
     pub fn is_list(&self) -> bool {
-        self.items.iter().enumerate().all(|(i, (k, _))| *k == Key::Int(i as i64))
+        self.iter().enumerate().all(|(i, (k, _))| *k == Key::Int(i as i64))
     }
 
-    fn from_values(values: impl IntoIterator<Item = Value>) -> Array {
+    /// The next integer key `$a[]` gives.
+    pub fn next_index(&self) -> i64 {
+        self.next
+    }
+
+    pub fn from_values(values: impl IntoIterator<Item = Value>) -> Array {
         let mut a = Array::new();
         for v in values {
             a.push(v);
@@ -309,7 +361,7 @@ impl Value {
             Value::Float(x) => *x != 0.0,
             Value::Str(s) => !(s.is_empty() || &**s == "0"),
             Value::Array(a) => !a.is_empty(),
-            Value::Func(_) => true,
+            Value::Func(_) | Value::Obj(_) => true,
         }
     }
 
@@ -346,9 +398,12 @@ impl Value {
         }
     }
 
-    /// `$a->name` of a value read from JSON or a row (an array here).
+    /// `$a->name`: an object's property, or of a value read from JSON or a row (an array here).
     pub fn prop(&self, name: &str) -> Value {
-        self.at(Key::Str(name.into()))
+        match self {
+            Value::Obj(o) => o.get(name),
+            _ => self.at(Key::Str(name.into())),
+        }
     }
 
     /// `$a ?? $b`.
@@ -381,7 +436,7 @@ impl Value {
     /// `foreach ($a as $k => $v)`: the pairs (none for what is not an array).
     pub fn iter(&self) -> std::vec::IntoIter<(Value, Value)> {
         match self {
-            Value::Array(a) => a.items.iter().map(|(k, v)| (Value::from(k.clone()), v.clone())).collect::<Vec<_>>().into_iter(),
+            Value::Array(a) => a.iter().map(|(k, v)| (Value::from(k.clone()), v.clone())).collect::<Vec<_>>().into_iter(),
             _ => Vec::new().into_iter(),
         }
     }
@@ -389,17 +444,14 @@ impl Value {
     /// `foreach ($a as $v)`.
     pub fn values(&self) -> std::vec::IntoIter<Value> {
         match self {
-            Value::Array(a) => a.items.iter().map(|(_, v)| v.clone()).collect::<Vec<_>>().into_iter(),
+            Value::Array(a) => a.values().cloned().collect::<Vec<_>>().into_iter(),
             _ => Vec::new().into_iter(),
         }
     }
 
-    /// Calls a function value (`$f(...)`).
-    pub fn call(&self, args: &[Value]) -> Value {
-        match self {
-            Value::Func(f) => f(args),
-            _ => Value::Null,
-        }
+    /// Calls a function value (`$f(...)`), or anything PHP calls a callable ([`rt::invoke`]).
+    pub fn call(&self, args: &[Value]) -> rt::R {
+        rt::invoke(self, &mut args.to_vec())
     }
 
     /// `(int)`.
@@ -415,7 +467,7 @@ impl Value {
                 None => 0,
             },
             Value::Array(a) => !a.is_empty() as i64,
-            Value::Func(_) => 1,
+            Value::Func(_) | Value::Obj(_) => 1,
         }
     }
 
@@ -533,7 +585,7 @@ impl Value {
             (Value::Int(a), Value::Int(b)) => a == b,
             (Value::Float(a), Value::Float(b)) => a == b,
             (Value::Str(a), Value::Str(b)) => a == b,
-            (Value::Array(a), Value::Array(b)) => a.len() == b.len() && a.items.iter().zip(b.items.iter()).all(|((ka, va), (kb, vb))| ka == kb && va.same(vb)),
+            (Value::Array(a), Value::Array(b)) => a.len() == b.len() && a.iter().zip(b.iter()).all(|((ka, va), (kb, vb))| ka == kb && va.same(vb)),
             (Value::Func(a), Value::Func(b)) => Arc::ptr_eq(a, b),
             _ => false,
         }
@@ -613,6 +665,10 @@ impl Value {
             (Array(_), _) => Some(std::cmp::Ordering::Greater),
             (_, Array(_)) => Some(std::cmp::Ordering::Less),
             (Func(_), _) | (_, Func(_)) => None,
+            // two objects of one class: their properties, one by one, as PHP compares them
+            (Obj(a), Obj(b)) if Arc::ptr_eq(a, b) => Some(std::cmp::Ordering::Equal),
+            (Obj(a), Obj(b)) if a.class.name == b.class.name => Value::from(a.to_array()).cmp_loose(&Value::from(b.to_array())),
+            (Obj(_), _) | (_, Obj(_)) => None,
         }
     }
 }
@@ -868,6 +924,11 @@ impl fmt::Display for Value {
             Value::Str(s) => f.write_str(s),
             Value::Array(_) => f.write_str("Array"),
             Value::Func(_) => f.write_str("Closure"),
+            // `(string) $o`: its __toString (an object without one is a TypeError in PHP: its class's name here)
+            Value::Obj(o) => match rt::call(self, "__toString", &mut []) {
+                Ok(s) => fmt::Display::fmt(&s, f),
+                Err(_) => f.write_str(o.class.name),
+            },
         }
     }
 }
@@ -895,6 +956,15 @@ fn json_at(v: &Value, flags: i64, depth: usize, out: &mut String) {
     use json_flags::*;
     match v {
         Value::Null | Value::Func(_) => out.push_str(if matches!(v, Value::Func(_)) { "{}" } else { "null" }),
+        // JsonSerializable: what jsonSerialize() gives; another object: its properties as an object
+        Value::Obj(o) => {
+            if rt::find_method(o.class, "jsonSerialize").is_some() {
+                let x = rt::call(v, "jsonSerialize", &mut []).unwrap_or_default();
+                json_at(&x, flags, depth, out);
+            } else {
+                json_at(&Value::from(o.to_array()), flags | FORCE_OBJECT, depth, out);
+            }
+        }
         Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
         Value::Int(n) => out.push_str(&n.to_string()),
         Value::Float(x) => {
@@ -1002,10 +1072,12 @@ impl ToJson for Value {
 /// PHP's functions the converted pages use, each taking its arguments as a list (as PHP passes
 /// them): a missing argument is PHP's default.
 pub mod f;
+pub mod rt;
 
 /// What a converted page sees: the value, its makers and PHP's functions.
 pub mod prelude {
-    pub use super::{arr, func, v, Array, Key, Value, NULL};
+    pub use super::rt::{self, Ctx, Page, Throw, K, R};
+    pub use super::{arr, func, func_r, v, Array, Key, Value, NULL};
     pub use super::f;
 }
 

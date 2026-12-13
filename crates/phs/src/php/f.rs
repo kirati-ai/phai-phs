@@ -5,7 +5,7 @@
 
 use std::sync::atomic::{AtomicI64, Ordering};
 
-use super::{json, round as php_round, Array, Key, Value};
+use super::{json, round as php_round, rt, Array, Key, Value};
 
 fn arg(a: &[Value], i: usize) -> Value {
     a.get(i).cloned().unwrap_or_default()
@@ -873,36 +873,32 @@ pub fn sizeof(a: &[Value]) -> Value {
 }
 
 /// Calls a callback value: a function, or the name of PHP's own function.
-pub fn call(f: &Value, args: &[Value]) -> Value {
-    match f {
-        Value::Func(func) => func(args),
-        Value::Str(n) => by_name(n).map(|g| g(args)).unwrap_or_default(),
-        _ => Value::Null,
-    }
+pub fn call(f: &Value, args: &[Value]) -> rt::R {
+    rt::invoke(f, &mut args.to_vec())
 }
 
 /// `array_map($f, $a, ...)`: one list keeps its keys (string keys too); several give a list.
-pub fn array_map(a: &[Value]) -> Value {
+pub fn array_map(a: &[Value]) -> rt::R {
     let f = arg(a, 0);
     if a.len() <= 2 {
         let mut out = Array::new();
         for (k, v) in list(a, 1).iter() {
-            out.set(k.clone(), if f.is_null() { v.clone() } else { call(&f, std::slice::from_ref(v)) });
+            out.set(k.clone(), if f.is_null() { v.clone() } else { call(&f, std::slice::from_ref(v))? });
         }
-        return Value::from(out);
+        return Ok(Value::from(out));
     }
     let lists: Vec<Vec<Value>> = (1..a.len()).map(|i| arg(a, i).values().collect()).collect();
     let n = lists.iter().map(Vec::len).max().unwrap_or(0);
     let mut out = Array::new();
     for i in 0..n {
         let args: Vec<Value> = lists.iter().map(|l| l.get(i).cloned().unwrap_or_default()).collect();
-        out.push(if f.is_null() { Value::from(Array::from_values(args)) } else { call(&f, &args) });
+        out.push(if f.is_null() { Value::from(Array::from_values(args)) } else { call(&f, &args)? });
     }
-    Value::from(out)
+    Ok(Value::from(out))
 }
 
 /// `array_filter($a, $f = null, $mode = 0)`: keys kept; mode 2 = USE_KEY, 1 = USE_BOTH.
-pub fn array_filter(a: &[Value]) -> Value {
+pub fn array_filter(a: &[Value]) -> rt::R {
     let f = arg(a, 1);
     let mode = arg(a, 2).int();
     let mut out = Array::new();
@@ -911,9 +907,9 @@ pub fn array_filter(a: &[Value]) -> Value {
             v.truthy()
         } else {
             match mode {
-                2 => call(&f, &[Value::from(k.clone())]),
-                1 => call(&f, &[v.clone(), Value::from(k.clone())]),
-                _ => call(&f, std::slice::from_ref(v)),
+                2 => call(&f, &[Value::from(k.clone())])?,
+                1 => call(&f, &[v.clone(), Value::from(k.clone())])?,
+                _ => call(&f, std::slice::from_ref(v))?,
             }
             .truthy()
         };
@@ -921,7 +917,7 @@ pub fn array_filter(a: &[Value]) -> Value {
             out.set(k.clone(), v.clone());
         }
     }
-    Value::from(out)
+    Ok(Value::from(out))
 }
 
 pub fn array_keys(a: &[Value]) -> Value {
@@ -941,7 +937,7 @@ pub fn array_values(a: &[Value]) -> Value {
 pub fn array_reverse(a: &[Value]) -> Value {
     let keep = arg(a, 1).truthy();
     let mut out = Array::new();
-    for (k, v) in list(a, 0).items.iter().rev() {
+    for (k, v) in list(a, 0).iter().rev() {
         match k {
             Key::Int(_) if !keep => out.push(v.clone()),
             k => out.set(k.clone(), v.clone()),
@@ -1047,7 +1043,7 @@ pub fn array_slice(a: &[Value]) -> Value {
     let (st, end) = span(x.len() as i64, arg(a, 1).int(), has(a, 2).then(|| arg(a, 2).int()));
     let keep = arg(a, 3).truthy();
     let mut out = Array::new();
-    for (k, v) in x.items[st..end].iter() {
+    for (k, v) in x.pairs()[st..end].iter().copied() {
         match k {
             Key::Int(_) if !keep => out.push(v.clone()),
             k => out.set(k.clone(), v.clone()),
@@ -1060,7 +1056,7 @@ pub fn array_chunk(a: &[Value]) -> Value {
     let size = arg(a, 1).int().max(1) as usize;
     let keep = arg(a, 2).truthy();
     let mut out = Array::new();
-    for chunk in list(a, 0).items.chunks(size) {
+    for chunk in list(a, 0).pairs().chunks(size) {
         let mut c = Array::new();
         for (k, v) in chunk {
             if keep {
@@ -1356,7 +1352,42 @@ pub fn checkdate(a: &[Value]) -> Value {
 }
 
 /// PHP's own function of a name (as a callback string names one), for `array_map('trim', ...)`.
-pub fn by_name(name: &str) -> Option<fn(&[Value]) -> Value> {
+/// One of PHP's functions here: one that cannot throw, or one that calls back and may.
+#[derive(Clone, Copy)]
+pub enum Fun {
+    V(fn(&[Value]) -> Value),
+    R(fn(&[Value]) -> rt::R),
+}
+
+impl Fun {
+    pub fn call(self, a: &[Value]) -> rt::R {
+        match self {
+            Fun::V(f) => Ok(f(a)),
+            Fun::R(f) => f(a),
+        }
+    }
+}
+
+/// PHP's functions here that call back (they may throw): `f::array_map(...)?`.
+pub const CALLS_BACK: &[&str] = &["array_map", "array_filter"];
+
+pub fn by_name(name: &str) -> Option<Fun> {
+    let name = name.trim_start_matches('\\').to_ascii_lowercase();
+    if let Some(f) = by_name_r(&name) {
+        return Some(Fun::R(f));
+    }
+    by_name_v(&name).map(Fun::V)
+}
+
+fn by_name_r(name: &str) -> Option<fn(&[Value]) -> rt::R> {
+    Some(match name {
+        "array_map" => array_map,
+        "array_filter" => array_filter,
+        _ => return None,
+    })
+}
+
+fn by_name_v(name: &str) -> Option<fn(&[Value]) -> Value> {
     let name = name.trim_start_matches('\\').to_ascii_lowercase();
     Some(match name.as_str() {
         "htmlspecialchars" => htmlspecialchars,
@@ -1415,8 +1446,6 @@ pub fn by_name(name: &str) -> Option<fn(&[Value]) -> Value> {
         "is_callable" => is_callable,
         "count" => count,
         "sizeof" => sizeof,
-        "array_map" => array_map,
-        "array_filter" => array_filter,
         "array_keys" => array_keys,
         "array_values" => array_values,
         "array_reverse" => array_reverse,

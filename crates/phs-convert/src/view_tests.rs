@@ -64,7 +64,7 @@ fn values_where_they_land() {
     assert_eq!(w.look.len(), 1, "{:?}", w.look);
     // escaped by a closure of the view, in an attribute: read back, then escaped again
     let p = phs("<?php $T = fn ($k) => e(t($k)); ?><b title=\"<?= $T('x') ?>\"><?= $T('y') ?></b>");
-    assert!(p.contains("title=\"<?= f::htmlspecialchars_decode(&[T.call(&[v(\"x\")])]) ?>\""), "{p}");
+    assert!(p.contains("title=\"<?= f::htmlspecialchars_decode(&[T.call(&[v(\"x\")]).page()]) ?>\""), "{p}");
 }
 
 #[test]
@@ -73,7 +73,7 @@ fn html_chosen_by_a_condition() {
     assert!(p.contains("<option value=\"1\"<?phs if on.truthy() { ?> selected<?phs } ?>>"), "{p}");
     // a closure that writes attributes: its body where it is called
     let p = phs("<?php $tip = fn (string $l) => ' title=\"' . e($l) . '\"'; ?><button<?= $tip(t('x')) ?>>b</button>");
-    assert!(p.contains("<button<?phs let l_1 = app::t_(&[v(\"x\")]); ?> title=\"<?= l_1 ?>\">b</button>"), "{p}");
+    assert!(p.contains("<button<?phs let l_1 = app::t_(&[v(\"x\")]).page(); ?> title=\"<?= l_1 ?>\">b</button>"), "{p}");
     // a concatenation: each piece where it lands
     let p = phs("<svg><?php foreach ($ps as $p) { echo '<circle cx=\"' . $p . '\"/>'; } ?></svg>");
     assert!(p.contains("<circle cx=\"<?= p ?>\"/>"), "{p}");
@@ -137,4 +137,5 @@ fn php_functions_a_page_calls_are_there() {
     for n in F_NAMES {
         assert!(phs::php::f::NAMES.contains(n), "{n} is not in phs::php::f");
     }
+    assert_eq!(CALLS_BACK, phs::php::f::CALLS_BACK);
 }

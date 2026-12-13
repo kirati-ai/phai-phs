@@ -1075,7 +1075,7 @@ impl Writer<'_> {
                 }
                 let short = n.trim_start_matches('\\').rsplit('\\').next().unwrap_or(n).to_string();
                 self.w.app.insert(AppName::Const(short.clone()));
-                format!("app::{}()", short)
+                format!("app::{}().page()", short)
             }
             Expr::Array { items, .. } => {
                 let mut out = Vec::new();
@@ -1129,7 +1129,7 @@ impl Writer<'_> {
                     return format!("v({})", lit(&c));
                 }
                 self.w.app.insert(AppName::ClassConst(c.clone(), name.clone()));
-                format!("app::{}::{}()", ident(&c), name)
+                format!("app::{}::{}().page()", ident(&c), name)
             }
             Expr::Call { func, args } => match &**func {
                 Expr::Name(n) => {
@@ -1140,21 +1140,22 @@ impl Writer<'_> {
                         format!("f::htmlspecialchars({a})")
                     } else if self.site.functions.contains(&lower) {
                         self.w.app.insert(AppName::Function(lower.clone()));
-                        format!("app::{}({a})", ident(&lower))
+                        format!("app::{}({a}).page()", ident(&lower))
                     } else if f_knows(&lower) {
-                        format!("f::{lower}({a})")
+                        // one that calls back may throw, as the function it calls
+                        format!("f::{lower}({a}){}", if CALLS_BACK.contains(&lower.as_str()) { ".page()" } else { "" })
                     } else {
                         self.todo(&format!("ฟังก์ชัน {bare}() ของ PHP ที่ phs::php ยังไม่มี"))
                     }
                 }
                 Expr::Var(v) if self.closures.contains(v) => {
                     let a = self.args(args);
-                    format!("{}.call({a})", ident(v))
+                    format!("{}.call({a}).page()", ident(v))
                 }
                 Expr::Var(_) => {
                     let fv = self.expr(func);
                     let a = self.args(args);
-                    format!("f::call(&{fv}, {a})")
+                    format!("f::call(&{fv}, {a}).page()")
                 }
                 _ => self.todo("เรียกฟังก์ชันจากค่า"),
             },
@@ -1168,7 +1169,7 @@ impl Writer<'_> {
                 }
                 let a = self.args(args);
                 self.w.app.insert(AppName::Method(c.clone(), m.clone()));
-                format!("app::{}::{}({a})", ident(&c), ident(m))
+                format!("app::{}::{}({a}).page()", ident(&c), ident(m))
             }
             Expr::New { .. } | Expr::NewClass { .. } => self.todo("new ใน view"),
             Expr::Unary { op, e } => match *op {
@@ -1429,6 +1430,9 @@ fn f_knows(name: &str) -> bool {
 }
 
 /// The functions `phs::php::f` has (kept in step with its `NAMES`; a test checks).
+/// PHP's functions in `phs::php::f` that call back and so may throw (`f::CALLS_BACK`).
+pub const CALLS_BACK: &[&str] = &["array_map", "array_filter"];
+
 pub const F_NAMES: &[&str] = &[
     "htmlspecialchars", "htmlspecialchars_decode", "nl2br", "json_encode", "json_decode", "number_format", "round", "ceil", "floor", "abs", "intval", "floatval", "doubleval", "strval", "boolval", "max", "min", "array_sum", "strlen", "mb_strlen", "trim", "rtrim", "chop", "ltrim", "strtoupper", "strtolower", "mb_strtolower", "mb_strtoupper", "ucfirst", "substr", "mb_substr", "mb_strimwidth", "strpos", "strrpos", "str_contains", "str_starts_with", "str_ends_with", "str_replace", "str_pad", "str_repeat", "explode", "implode", "join", "rawurlencode", "urlencode", "http_build_query", "sprintf", "is_array", "is_string", "is_int", "is_integer", "is_long", "is_float", "is_double", "is_bool", "is_null", "is_numeric", "is_scalar", "is_callable", "count", "sizeof", "array_map", "array_filter", "array_keys", "array_values", "array_reverse", "array_merge", "array_replace", "array_combine", "array_flip", "array_column", "in_array", "array_search", "array_key_exists", "key_exists", "array_key_first", "array_key_last", "array_slice", "array_chunk", "array_unique", "array_diff_key", "array_diff", "array_intersect_key", "array_intersect_assoc", "array_unshift", "array_fill", "range", "date", "strtotime", "time", "mktime", "checkdate",
 ];
@@ -1456,10 +1460,10 @@ pub fn app_stubs(names: &BTreeSet<AppName>) -> String {
     let mut classes: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for n in names {
         match n {
-            AppName::Function(f) => out.push_str(&format!("pub fn {}(_a: &[Value]) -> Value {{\n    f::todo(\"ก4: {f}()\")\n}}\n\n", ident(f))),
-            AppName::Const(c) => out.push_str(&format!("pub fn {c}() -> Value {{\n    f::todo(\"ก4: {c}\")\n}}\n\n")),
-            AppName::Method(c, m) => classes.entry(c.clone()).or_default().push(format!("    pub fn {}(_a: &[Value]) -> Value {{\n        f::todo(\"ก4: {c}::{m}()\")\n    }}\n", ident(m))),
-            AppName::ClassConst(c, k) => classes.entry(c.clone()).or_default().push(format!("    pub fn {k}() -> Value {{\n        f::todo(\"ก4: {c}::{k}\")\n    }}\n")),
+            AppName::Function(f) => out.push_str(&format!("pub fn {}(_a: &[Value]) -> R {{\n    Ok(f::todo(\"ก4: {f}()\"))\n}}\n\n", ident(f))),
+            AppName::Const(c) => out.push_str(&format!("pub fn {c}() -> R {{\n    Ok(f::todo(\"ก4: {c}\"))\n}}\n\n")),
+            AppName::Method(c, m) => classes.entry(c.clone()).or_default().push(format!("    pub fn {}(_a: &[Value]) -> R {{\n        Ok(f::todo(\"ก4: {c}::{m}()\"))\n    }}\n", ident(m))),
+            AppName::ClassConst(c, k) => classes.entry(c.clone()).or_default().push(format!("    pub fn {k}() -> R {{\n        Ok(f::todo(\"ก4: {c}::{k}\"))\n    }}\n")),
         }
     }
     for (c, ms) in classes {
