@@ -805,3 +805,12 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
   `tests/dump_ast.rs` เป็นของสำรวจ (ไม่ commit)
 - ที่ยังค้าง ไม่ใช่ของงานนี้: `from_phai_os` ล้มเหมือนเดิม (ดูข้างบน)
 - ต่อไป: ก4.2 ฟังก์ชันของ PHP ที่ ERP ใช้ (regex ของเราเอง ก่อน: `preg_match` 114 ครั้ง), ก4.3 route/Request/PDO, ก4.4 view ที่ทำงานเอง
+
+## 2026-12-13 (ต่อ): ด่านตรวจความเร็ว (phai-phs's session)
+
+เจ้านาย: "ทำด่านตรวจความเร็วต่อเลย"; วิธีใช้และผลที่ลองอยู่ใน docs/bench.md "ด่านตรวจความเร็ว"
+- `apps/phs/src/gate.rs` (`decide`, `median`, `mask`, `run`), `phs gate` ใน main.rs; `measure()` แยกออกจาก `bench()` ให้ใช้ร่วม
+- เทส: `the_gate_decides_by_medians`, `medians_and_masks` (bins), `tests/gate.rs` (build เดียวกันทั้งสองข้างผ่าน, build ที่ไม่มีถูกบอกชื่อ)
+- `bench/gate.sh`: ลองบน VPS ผ่าน (+2.3%) และกรณีที่ต้องไม่ผ่าน (−25.7%, exit 1); ไม่มีอะไรค้างบน VPS
+- worktree ของรอบสามยังอยู่ใน scratchpad (`git worktree list`); ลบได้เมื่อไม่ต้อง deploy จากที่นั่นแล้ว
+

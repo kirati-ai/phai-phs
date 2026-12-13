@@ -41,6 +41,9 @@ Changes from phai-os:
   run phai-os's tests (callers of `hkdf_expand` asking past 255 blocks now panic; none here does), commit. Then here:
   take the crates again with the script, and empty CHANGED_HERE in the script and in `apps/phs/tests/from_phai_os.rs`
   of what phai-os took. phai-phs's session did not change phai-os itself: another session was at work there.
+- phai-http's response head written in place for speed (2026-12-13, commit 50739dc): `Response::head_framed_kept_into`
+  and `date::push_imf_fixdate` (no `format!`, the same bytes; `imf_fixdate` now calls it). Not in TO-PHAI-OS.patch yet:
+  to go back to phai-os with it; until then the script keeps PHS's `date.rs` and the test does not count it.
 - phai-fw's test that phai-os's CD `firewall.conf` matches the defaults is left out (that file is phai-os's).
 - phai-http keeps a connection for the next request (`Response::head_framed_kept`, 2026-12-12): made here
   for PHS's keep-alive, to go back to phai-os (tell its session). Until phai-os has it, the script keeps

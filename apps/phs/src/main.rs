@@ -19,6 +19,7 @@ mod audit;
 mod conf;
 mod convert;
 mod deploy;
+mod gate;
 mod phsa;
 mod serve;
 mod sign;
@@ -36,6 +37,9 @@ const USAGE: &str = "ภาษาไผ่ · PHS (Phai Hypertext Server)
   phs audit [DIR]                 ตรวจความปลอดภัยของโค้ดเว็บ / check the site's code for what is unsafe
   phs dev [DIR] [--listen ADDR]   รัน แก้แล้วเห็นผล / run, rebuilt on every change
   phs bench URL [--conns N] [--seconds S] [--keep]   วัดคำขอต่อวินาที (--keep: ถือการเชื่อมต่อไว้แบบเบราว์เซอร์) / requests per second (--keep: connections kept, as a browser does)
+  phs gate BEFORE AFTER --root DIR [--path P]... [--rounds N] [--seconds S] [--conns N] [--slower PCT]
+                                  ด่านตรวจความเร็ว: สอง build ของเว็บเดียวกัน วัดสลับกันบนเครื่องนี้ AFTER ช้าลงเกิน 5% หรือตอบผิด = ไม่ผ่าน
+                                  / the speed gate: two builds of one site measured in turns here; AFTER more than 5% slower, or failing, fails
   phs export [DIR] [--out OUT]    ทุกหน้าเป็นไฟล์ .html เปิดได้โดยไม่ต้องมีเซิร์ฟเวอร์ / every page as plain .html files
   phs pack [DIR] [--target T] [--program FILE] [--out FILE] [--sign NAME.key]   เว็บทั้งเว็บเป็นไฟล์ .phsa / the site as one .phsa
   phs deploy [DIR] [--to NAME] [--dry-run | --watch]   build ลงนาม ส่งขึ้นเซิร์ฟเวอร์ที่ Cargo.toml บอก แล้วรอจนรันหรือถูกปฏิเสธ
@@ -112,6 +116,31 @@ fn main() -> ExitCode {
         "bench" => match rest.first() {
             Some(url) => bench(url, value("--conns").and_then(|v| v.parse().ok()).unwrap_or(16), value("--seconds").and_then(|v| v.parse().ok()).unwrap_or(10), rest.iter().any(|a| a == "--keep")),
             None => Err("phs bench http://HOST:PORT/PATH [--conns N] [--seconds S] [--keep]".into()),
+        },
+        "gate" => match (rest.first(), rest.get(1)) {
+            (Some(before), Some(after)) if !before.starts_with("--") && !after.starts_with("--") => {
+                let paths: Vec<String> = rest.windows(2).filter(|w| w[0] == "--path").map(|w| w[1].clone()).collect();
+                let num = |f: &str, d: f64| value(f).and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(d);
+                let ask = gate::Ask {
+                    before: PathBuf::from(before),
+                    after: PathBuf::from(after),
+                    root: PathBuf::from(value("--root").unwrap_or_else(|| ".".into())),
+                    paths: if paths.is_empty() { vec!["/".into()] } else { paths },
+                    rounds: num("--rounds", 5.0) as usize,
+                    seconds: num("--seconds", 4.0) as u64,
+                    conns: (num("--conns", 8.0) as usize).max(1),
+                    slower: num("--slower", 5.0),
+                };
+                match gate::run(&ask) {
+                    Ok(true) => {
+                        println!("phs gate: ผ่าน / passed");
+                        Ok(())
+                    }
+                    Ok(false) => Err("phs gate: ไม่ผ่าน / failed".into()),
+                    Err(e) => Err(e),
+                }
+            }
+            _ => Err("phs gate BEFORE AFTER --root DIR [--path P]... [--rounds N] [--seconds S] [--conns N] [--slower PCT]".into()),
         },
         "export" => export(&dir(&["--out"]), value("--out").map(PathBuf::from)),
         "pack" => pack(&dir(&["--target", "--program", "--out", "--sign"]), value("--target"), value("--program"), value("--out"), value("--sign")),
@@ -584,6 +613,31 @@ fn read_answer(s: &mut impl std::io::Read, buf: &mut Vec<u8>) -> std::io::Result
 /// go) is opened again, and a request that found its kept connection already closed is asked once
 /// more on a new one, as browsers do for a GET. Without it every request opens its own connection.
 fn bench(url: &str, conns: usize, seconds: u64, keep: bool) -> Result<(), String> {
+    let m = measure(url, conns, seconds, keep)?;
+    println!(
+        "{url}: {} คำขอใน {:.1} วินาที = {:.0} ต่อวินาที, {conns} การเชื่อมต่อพร้อมกัน, ผิด {}, เฉลี่ย {:.1} KB/คำขอ, p50 {:.2} ms, p99 {:.2} ms\n  ({} requests, {:.0}/s, p50 {:.2} ms, p99 {:.2} ms, {} failed)",
+        m.requests, m.secs, m.per_sec, m.errors, m.kb, m.p50, m.p99, m.requests, m.per_sec, m.p50, m.p99, m.errors,
+    );
+    Ok(())
+}
+
+/// What one run of [`measure`] saw.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Measured {
+    pub requests: usize,
+    pub secs: f64,
+    pub per_sec: f64,
+    pub errors: u64,
+    /// KB a request, on average
+    pub kb: f64,
+    /// milliseconds within which half, and 99 in 100, were answered
+    pub p50: f64,
+    pub p99: f64,
+}
+
+/// `conns` connections asking for `url` as fast as it answers, for `seconds`; `keep` holds each
+/// connection open between requests (as a browser does). Used by `phs bench` and `phs gate`.
+pub(crate) fn measure(url: &str, conns: usize, seconds: u64, keep: bool) -> Result<Measured, String> {
     use std::io::Write;
     let rest = url.strip_prefix("http://").ok_or("phs bench: http:// only")?;
     let (host, path) = match rest.find('/') {
@@ -655,19 +709,15 @@ fn bench(url: &str, conns: usize, seconds: u64, keep: bool) -> Result<(), String
     let secs = started.elapsed().as_secs_f64().max(0.001);
     times.sort();
     let pct = |p: f64| times.get(((times.len() as f64 * p) as usize).min(times.len().saturating_sub(1))).map(|d| d.as_secs_f64() * 1000.0).unwrap_or(0.0);
-    println!(
-        "{url}: {} คำขอใน {secs:.1} วินาที = {:.0} ต่อวินาที, {conns} การเชื่อมต่อพร้อมกัน, ผิด {errors}, เฉลี่ย {:.1} KB/คำขอ, p50 {:.2} ms, p99 {:.2} ms\n  ({} requests, {:.0}/s, p50 {:.2} ms, p99 {:.2} ms, {errors} failed)",
-        times.len(),
-        times.len() as f64 / secs,
-        bytes as f64 / times.len().max(1) as f64 / 1024.0,
-        pct(0.5),
-        pct(0.99),
-        times.len(),
-        times.len() as f64 / secs,
-        pct(0.5),
-        pct(0.99),
-    );
-    Ok(())
+    Ok(Measured {
+        requests: times.len(),
+        secs,
+        per_sec: times.len() as f64 / secs,
+        errors,
+        kb: bytes as f64 / times.len().max(1) as f64 / 1024.0,
+        p50: pct(0.5),
+        p99: pct(0.99),
+    })
 }
 
 /// `phs export`: builds the site, runs it on a free port, asks it for every page that has no
