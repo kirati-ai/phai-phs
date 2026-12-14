@@ -233,10 +233,12 @@ pub fn register(classes: &'static [ClassInfo], functions: &'static [(&'static st
     // test running beside another does) are found as a late library's are; a site's functions
     // and constants come before anything runs (its ready()).
     if TABLE.get().is_some() {
-        register_lib(classes);
+        late(classes, functions, consts);
         return;
     }
+    let mut made = false;
     TABLE.get_or_init(|| {
+        made = true;
         let mut t = Table { classes: HashMap::new(), functions: HashMap::new(), consts: HashMap::new() };
         let libs: Vec<&'static [ClassInfo]> = LIBS.lock().unwrap_or_else(|e| e.into_inner()).clone();
         for c in BUILTIN.iter().chain(super::datetime::CLASSES).chain(super::reflect::CLASSES).chain(super::include::CLASSES).chain(super::proc::CLASSES).chain(super::image::CLASSES).chain(super::openssl::CLASSES).chain(super::dom::CLASSES).chain(libs.into_iter().flatten()).chain(classes) {
@@ -250,6 +252,74 @@ pub fn register(classes: &'static [ClassInfo], functions: &'static [(&'static st
         }
         t
     });
+    // another thread made the table between the look and the making (a class looked up at the
+    // same moment): what was given here is kept as late, not lost
+    if made {
+        taken(functions, consts);
+    } else {
+        late(classes, functions, consts);
+    }
+}
+
+/// The lists of functions and constants already in the table or late, by address: a site's
+/// ready() gives the same ones on every request, and only the first time does anything.
+static TAKEN: std::sync::Mutex<Vec<(usize, usize)>> = std::sync::Mutex::new(Vec::new());
+
+/// Whether these lists were taken before; noted as taken now.
+fn taken(functions: &'static [(&'static str, Method)], consts: &'static [Const]) -> bool {
+    let key = (functions.as_ptr() as usize, consts.as_ptr() as usize);
+    let mut t = TAKEN.lock().unwrap_or_else(|e| e.into_inner());
+    if t.contains(&key) {
+        return true;
+    }
+    t.push(key);
+    false
+}
+
+/// Functions and constants given after the table was made, found after the table's.
+static LATE: std::sync::Mutex<(Vec<(&'static str, Method)>, Vec<Const>)> = std::sync::Mutex::new((Vec::new(), Vec::new()));
+static ANY_LATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn late(classes: &'static [ClassInfo], functions: &'static [(&'static str, Method)], consts: &'static [Const]) {
+    register_lib(classes);
+    if (functions.is_empty() && consts.is_empty()) || taken(functions, consts) {
+        return;
+    }
+    let mut l = LATE.lock().unwrap_or_else(|e| e.into_inner());
+    for (n, m) in functions {
+        let lower: &'static str = Box::leak(n.to_ascii_lowercase().into_boxed_str());
+        if !l.0.iter().any(|(k, _)| *k == lower) {
+            l.0.push((lower, *m));
+        }
+    }
+    for c in consts {
+        if !l.1.iter().any(|(k, _)| *k == c.0) {
+            l.1.push(*c);
+        }
+    }
+    ANY_LATE.store(true, std::sync::atomic::Ordering::Release);
+}
+
+/// A site's function by its lower-case name.
+fn site_fn(lower: &str) -> Option<Method> {
+    if let Some(m) = table().functions.get(lower) {
+        return Some(*m);
+    }
+    if !ANY_LATE.load(std::sync::atomic::Ordering::Acquire) {
+        return None;
+    }
+    LATE.lock().unwrap_or_else(|e| e.into_inner()).0.iter().find(|(k, _)| *k == lower).map(|(_, m)| *m)
+}
+
+/// A site's constant.
+fn site_const(n: &str) -> Option<fn() -> R> {
+    if let Some(c) = table().consts.get(n) {
+        return Some(*c);
+    }
+    if !ANY_LATE.load(std::sync::atomic::Ordering::Acquire) {
+        return None;
+    }
+    LATE.lock().unwrap_or_else(|e| e.into_inner()).1.iter().find(|(k, _)| *k == n).map(|(_, c)| *c)
 }
 
 fn table() -> &'static Table {
@@ -598,7 +668,7 @@ pub fn scall(ctx: &Ctx, class_name: &str, name: &str, args: &mut [Value]) -> R {
 pub fn fcall(name: &str, args: &mut [Value]) -> R {
     let n = name.trim_start_matches('\\');
     let lower = n.to_ascii_lowercase();
-    if let Some(m) = table().functions.get(&lower) {
+    if let Some(m) = site_fn(&lower) {
         return m(&Ctx::NONE, args);
     }
     if let Some(g) = own_function(&lower) {
@@ -732,7 +802,7 @@ pub fn own_function(lower: &str) -> Option<fn(&mut [Value]) -> R> {
         "class_exists" | "interface_exists" | "enum_exists" => |a| Ok(Value::Bool(a.first().is_some_and(|n| class(&n.string()).is_some()))),
         "function_exists" => |a| {
             let n = a.first().map(Value::string).unwrap_or_default().trim_start_matches('\\').to_ascii_lowercase();
-            Ok(Value::Bool(table().functions.contains_key(&n) || f::by_name(&n).is_some() || own_function(&n).is_some()))
+            Ok(Value::Bool(site_fn(&n).is_some() || f::by_name(&n).is_some() || own_function(&n).is_some()))
         },
         "method_exists" => |a| {
             let m = a.get(1).map(Value::string).unwrap_or_default();
@@ -771,7 +841,7 @@ pub fn own_function(lower: &str) -> Option<fn(&mut [Value]) -> R> {
             Some(Value::Func(_)) => true,
             Some(Value::Str(s)) => {
                 let n = s.trim_start_matches('\\').to_ascii_lowercase();
-                table().functions.contains_key(&n) || f::by_name(&n).is_some() || own_function(&n).is_some()
+                site_fn(&n).is_some() || f::by_name(&n).is_some() || own_function(&n).is_some()
             }
             Some(Value::Array(x)) if x.len() == 2 => {
                 let m = x.get(&Key::Int(1)).map(Value::string).unwrap_or_default();
@@ -1174,7 +1244,7 @@ pub fn cconst(class_name: &str, name: &str) -> R {
 /// `define('X', v)`: false when X is there already, as PHP's.
 pub fn define(name: &Value, v: &Value) -> Value {
     let n = name.string().trim_start_matches('\\').to_string();
-    if table().consts.contains_key(n.as_str()) || DEFINES.with(|d| d.borrow().contains_key(&n)) {
+    if site_const(n.as_str()).is_some() || DEFINES.with(|d| d.borrow().contains_key(&n)) {
         return Value::Bool(false);
     }
     DEFINES.with(|d| d.borrow_mut().insert(n, v.clone()));
@@ -1185,7 +1255,7 @@ pub fn define(name: &Value, v: &Value) -> Value {
 pub fn defined(name: &Value) -> Value {
     let n = name.string();
     let n = n.trim_start_matches('\\');
-    Value::Bool(table().consts.contains_key(n) || DEFINES.with(|d| d.borrow().contains_key(n)) || php_const(n).is_some())
+    Value::Bool(site_const(n).is_some() || DEFINES.with(|d| d.borrow().contains_key(n)) || php_const(n).is_some())
 }
 
 static ROOT: OnceLock<String> = OnceLock::new();
@@ -1208,7 +1278,7 @@ pub fn gconst(name: &str) -> R {
     if let Some(v) = DEFINES.with(|d| d.borrow().get(n).cloned()) {
         return Ok(v);
     }
-    if let Some(c) = table().consts.get(n) {
+    if let Some(c) = site_const(n) {
         return c();
     }
     php_const(n).ok_or_else(|| error("Error", &format!("Undefined constant \"{n}\"")))

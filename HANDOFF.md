@@ -1007,8 +1007,10 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
     OpenSSLAsymmetricKey, OPENSSL_ALGO_*. test: ไฟล์ของ php82 อ่านได้ PEM เดียวกัน, ลายเซ็นเท่ากันทุกไบต์, procs.php เท่า PHP.
     **ยังไม่มี:** ไฟล์ .p12 แบบเก่า (3DES/RC2 ของ CA ไทยบางราย: บอกเป็นคำใน openssl_error_string), `hash`/`purposes` ของ x509_parse,
     `var_dump` (phs ไม่มีเลย!), แล้ว DOMDocument + DOMXPath + C14N
-  - flaky: `php::rt::tests::objects_classes_and_exceptions` ตกครั้งหนึ่ง ("Class t\point not found") ตอนรันทั้งชุด, ผ่านเดี่ยวและทั้งชุดอีก
-    2 รอบ: ลำดับระหว่าง test ที่ใช้ TABLE ร่วมกัน (register vs table() ที่ init ก่อน), ยังไม่ได้แก้
+  - **แก้แล้ว:** `rt::register` แข่งกับ `table()`: ถ้าอีก thread สร้างตารางระหว่างที่ดูกับที่สร้าง class, function, const ของรอบนี้หาย
+    (เทสต์ objects_classes_and_exceptions ตกบางครั้ง; เว็บจริงก็โดนได้ถ้ามีการหา class ก่อน ready()). ตอนนี้ที่ให้มาช้าเก็บเป็น late
+    และหาได้หลังตาราง; รายการเดิมที่ให้ซ้ำทุก request ตรวจด้วย address ครั้งเดียว. `route::tests::many_routes_stay_fast` วัดเวลา:
+    ตกได้ตอนเครื่องหนัก (e2e วิ่งอยู่), เดี่ยวผ่าน 3/3
   - **DOM ใน phs แล้ว (2026-12-14):** `crates/phs/src/php/dom.rs`: DOMDocument (createElement/NS, createTextNode, appendChild,
     insertBefore, removeChild, saveXML, loadXML, C14N, getElementsByTagName), DOMElement (set/get/has/removeAttribute,
     setAttributeNS ของ xmlns), DOMText, DOMNodeList (item, length), DOMXPath (registerNamespace, query/evaluate ของ path แบบ
