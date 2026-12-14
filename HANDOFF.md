@@ -931,3 +931,24 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
     finally 7 แบบ, Maps แบบ PdfKit Writer, holders แบบ PettyCash, alias ใน if) ผลเทียบ php82 ตรงทุกบรรทัด
   - ERP: แปลงใหม่ 139 หน้า ยังเหมือน PHP 107 หน้าเท่าเดิม (ที่ต่างคือ PDF/zip ดังข้างบน); สั่ง MRP (`POST /api/mrp/run`) ทั้งสองฝั่ง
     แล้ว `/api/mrp` ตรงกัน (เว้นเวลา): 6 รายการ ระดับ BOM จาก `$walk` ตรงกัน
+
+## 2026-12-14: พ4 ก5 เริ่ม: proc_open, ZipArchive, zlib (Studio's session)
+- **phs::php::proc** (ใหม่): `proc_open` (array = เรียกโปรแกรมตรง, string = ผ่าน shell `/bin/sh -c` / `cmd.exe /s /c`; descriptor `pipe`
+  และ `file`; ตัวที่ไม่ให้มาไม่สืบจาก server แต่เป็น null; Windows ไม่เปิดหน้าต่าง console), `proc_close`, `is_resource` (resource เป็น
+  object ของคลาส `Phs\Process`/`Phs\Stream` ที่ PHP ไม่เห็นชื่อ, `is_object` ตอบ false), `fclose`, `stream_get_contents`, `fread`, `fgets`,
+  `feof`, `fwrite`/`fputs`, `getmypid`. ของที่ request ทิ้งไว้ (child ที่ยังรัน) ถูกหยุดเมื่อ request ถัดไปเริ่ม. ยังไม่มี `fopen` ของไฟล์
+  (stream ทั้งหมดอยู่ที่เดียวกัน เพิ่มได้ง่าย)
+- **ZipArchive** ตาม APPNOTE.TXT: open (CREATE, EXCL, OVERWRITE, ไฟล์ว่าง = ใหม่, ER_*), addFromString, addFile, getFromName,
+  getNameIndex, locateName, deleteName, count, numFiles, close (ไม่มี entry = ไม่เขียน); deflate ด้วย **phai-gzip** (คัดจาก phai-os
+  `f56d693` ไม่แก้: crates/phai-gzip, อยู่ในสคริปต์ from-phai-os.sh และ FROM-PHAI-OS.md แล้ว); อ่าน zip ที่ PHP (libzip) เขียน (test
+  `reads_what_php_wrote`) และ php82 เปิด zip ที่ phs เขียนด้วย CHECKCONS ได้ Python `testzip` ผ่าน (ไม่ทำ ZIP64, เข้ารหัส)
+- **zlib**: `gzdeflate/gzinflate`, `gzcompress/gzuncompress` (RFC 1950, Adler-32), `gzencode/gzdecode`; อ่าน bytes ที่ php82 ทำได้
+- แก้ระหว่างทาง: `(string)` และ `strval()` ทำ bytes ที่ไม่ใช่ UTF-8 เสีย (PDF ที่อ่านจากไฟล์ออกมาเป็น EF BF BD) → `Value::strval()`
+  เก็บ bytes ไว้; `"\xff"`/`"\377"` ในโค้ด PHP เคยเป็นตัวอักษร Latin-1 → ตอนนี้เป็น byte (`lex::raw_bytes`; ที่เป็น UTF-8 กลายเป็นข้อความ
+  เช่น `"\xe0\xb8\x81"` = ก ตาม PHP); root ของเว็บเป็น path เต็ม (`__DIR__` ของ PHP เต็มเสมอ: Pdf.php ส่ง `file:///` ให้ Edge)
+- tests/php/procs.php เทียบ php82 ตรง (pipe, exit code, stderr, fgets, file descriptor, bytes, ZipArchive 29 ค่า, zlib)
+- ERP: แปลงใหม่ 139 หน้า **เหมือน PHP 127 หน้า**; ที่เหลือ 12 คือ PDF จาก Edge: ขนาดเท่ากัน ต่างแค่ `/CreationDate` และเลข node
+  ภายในของ Edge ที่เปลี่ยนเองระหว่างรอบ (หน้าเดียวกันขอ 3 ครั้งทั้งสองฝั่ง: ตรงกันทุกไบต์เมื่อไม่นับวันที่; รอบสองหน้าที่ "ต่าง" สลับกันไป)
+  CONVERT.md: ฟังก์ชันที่ยังไม่มี 31 → 21 (curl_*, openssl_*, getimagesizefromstring, stream_socket_* ...)
+- ต้องรู้: Edge ครั้งแรกของเครื่องช้า (PHP ครั้งแรก 78 วินาที) phs dev ตัดหน้าที่เกิน 30 วินาที (503) ครั้งต่อไป ~10 วินาที. เครื่องที่ใช้
+  `phai-pdf` (Phai Server) ไม่มีปัญหานี้

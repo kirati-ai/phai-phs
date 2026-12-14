@@ -14,6 +14,8 @@ phai-http = { path = "../../crates/phai-http" }
 phai-crypto = { path = "../../crates/phai-crypto" }
 # random bytes from the kernel (getrandom(2), RtlGenRandom), never a weaker stand-in: phai-os's crate
 phai-sys = { path = "../../crates/phai-sys" }
+# DEFLATE (RFC 1951) for ZipArchive: phai-os's crate
+phai-gzip = { path = "../../crates/phai-gzip" }
 
 # musl (a site built for every Linux) has one heap behind one lock: most of a page's time on 4
 # cores (perf, 2026-12-13). Phai's own allocator in front of it, there only (crates/phai-alloc)

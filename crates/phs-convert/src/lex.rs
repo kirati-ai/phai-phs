@@ -699,8 +699,34 @@ fn tmpl(parts: Vec<Part>) -> T {
 
 /// A byte from `\x..` or `\0..`: as the character when it is ASCII; above that, PHP's string is
 /// bytes and ours is text, so the Latin-1 character stands for it (rare in a web site's code).
+/// A byte an escape gave (`\xff`, `\377`): ASCII as it is, any other as a character of its own in
+/// Unicode's last private-use plane (U+10FF00 + byte), which no PHP source holds, so the code writer
+/// puts the bytes back together ([`raw_bytes`]): UTF-8 they spell is text (`"\xe0\xb8\x81"` is ก,
+/// as in PHP), else a string of bytes.
 fn push_byte(s: &mut String, v: u8) {
-    s.push(v as char);
+    if v < 0x80 {
+        s.push(v as char);
+    } else {
+        s.push(char::from_u32(RAW + v as u32).unwrap_or('\u{fffd}'));
+    }
+}
+
+const RAW: u32 = 0x10_FF00;
+
+/// The bytes of a literal the lexer read: `Some` when it holds bytes an escape gave
+/// ([`push_byte`]), its characters as UTF-8 and those bytes as themselves.
+pub fn raw_bytes(s: &str) -> Option<Vec<u8>> {
+    if !s.chars().any(|c| (RAW + 0x80..=RAW + 0xff).contains(&(c as u32))) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(s.len());
+    for c in s.chars() {
+        match c as u32 {
+            n @ 0x10_FF80..=0x10_FFFF => out.push((n - RAW) as u8),
+            _ => out.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes()),
+        }
+    }
+    Some(out)
 }
 
 fn utf8_len(first: u8) -> usize {

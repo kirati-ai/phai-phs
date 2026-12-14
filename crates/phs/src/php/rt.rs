@@ -239,7 +239,7 @@ pub fn register(classes: &'static [ClassInfo], functions: &'static [(&'static st
     TABLE.get_or_init(|| {
         let mut t = Table { classes: HashMap::new(), functions: HashMap::new(), consts: HashMap::new() };
         let libs: Vec<&'static [ClassInfo]> = LIBS.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        for c in BUILTIN.iter().chain(super::datetime::CLASSES).chain(super::reflect::CLASSES).chain(super::include::CLASSES).chain(libs.into_iter().flatten()).chain(classes) {
+        for c in BUILTIN.iter().chain(super::datetime::CLASSES).chain(super::reflect::CLASSES).chain(super::include::CLASSES).chain(super::proc::CLASSES).chain(libs.into_iter().flatten()).chain(classes) {
             t.classes.insert(c.name.to_ascii_lowercase(), c);
         }
         for (n, m) in functions {
@@ -255,7 +255,7 @@ pub fn register(classes: &'static [ClassInfo], functions: &'static [(&'static st
 fn table() -> &'static Table {
     TABLE.get_or_init(|| {
         let mut t = Table { classes: HashMap::new(), functions: HashMap::new(), consts: HashMap::new() };
-        for c in BUILTIN.iter().chain(super::datetime::CLASSES).chain(super::reflect::CLASSES).chain(super::include::CLASSES) {
+        for c in BUILTIN.iter().chain(super::datetime::CLASSES).chain(super::reflect::CLASSES).chain(super::include::CLASSES).chain(super::proc::CLASSES) {
             t.classes.insert(c.name.to_ascii_lowercase(), c);
         }
         t
@@ -308,6 +308,7 @@ pub fn begin_request() {
     OUT.with(|o| *o.borrow_mut() = vec![Vec::new()]);
     NEXT_ID.with(|n| n.set(1));
     super::include::reset();
+    super::proc::reset();
 }
 
 // ---- cells: globals, superglobals, a function's static variables ----------------------------
@@ -696,7 +697,7 @@ pub fn own_function(lower: &str) -> Option<fn(&mut [Value]) -> R> {
             Ok(c.and_then(|c| c.parent).map(Value::from).unwrap_or(Value::Bool(false)))
         },
         "get_object_vars" => |a| Ok(to_array(&a.first().cloned().unwrap_or_default())),
-        "is_object" => |a| Ok(Value::Bool(matches!(a.first(), Some(Value::Obj(_) | Value::Func(_))))),
+        "is_object" => |a| Ok(Value::Bool(matches!(a.first(), Some(Value::Obj(_) | Value::Func(_))) && !a.first().is_some_and(super::proc::is_res_obj))),
         "is_a" | "is_subclass_of" => |a| {
             let want = a.get(1).map(Value::string).unwrap_or_default();
             let c = match a.first() {
@@ -774,6 +775,7 @@ pub fn own_function(lower: &str) -> Option<fn(&mut [Value]) -> R> {
             }
             Ok(Value::from(out))
         },
+        "proc_open" => super::proc::proc_open,
         "preg_match" => super::preg::preg_match,
         "preg_match_all" => super::preg::preg_match_all,
         "preg_replace" => super::preg::preg_replace,

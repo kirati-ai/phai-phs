@@ -14,6 +14,7 @@ brought here so that phai-phs builds from one clone, without phai-os beside it (
 | phai-tar | `.phsa` archives (apps/phs) |
 | phai-fw | the firewall rules of `phs serve` (apps/phs) |
 | phai-ssh | a site's database reached through SSH (crates/phs-db, by phai-data); taken 2026-12-13 at phai-os `cd636f8` (the owner: "Copy phai-ssh into phai-phs"), unchanged |
+| phai-gzip | DEFLATE for `ZipArchive` (crates/phs, ก5 of Studio's phs_blueprint); taken 2026-12-14 at phai-os `f56d693`, unchanged |
 
 Changes from phai-os:
 - After Fable 5.2's review (2026-12-13), to go back to phai-os (tell its session): phai-beneath opens with

@@ -106,6 +106,7 @@ const PHP_BY_REF: &[(&str, &[usize])] = &[
     ("array_walk", &[0]),
     ("array_multisort", &[0]),
     ("preg_match", &[2]),
+    ("proc_open", &[2]),
     ("preg_match_all", &[2]),
     ("preg_replace", &[4]),
     ("preg_replace_callback", &[4]),
@@ -131,6 +132,17 @@ const TAKEN: &[&str] = &[
     "typeof", "unsized", "virtual", "yield", "try", "union", "gen", "ctx", "a_", "f", "v", "arr", "rt", "func", "func_r", "NULL", "Value", "Array", "Key", "Ctx", "Throw", "K", "R", "Ok", "Err",
     "Some", "None", "Option", "Vec", "String",
 ];
+
+/// A string literal as a value: text, or the bytes `\x`/octal escapes made when they are not UTF-8.
+pub(crate) fn str_value(s: &str) -> String {
+    match crate::lex::raw_bytes(s) {
+        None => format!("v({})", lit(s)),
+        Some(b) => match String::from_utf8(b) {
+            Ok(t) => format!("v({})", lit(&t)),
+            Err(e) => format!("Value::from_bytes(vec!{:?})", e.into_bytes()),
+        },
+    }
+}
 
 fn ident(php: &str) -> String {
     let clean: String = php.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' }).collect();
@@ -170,7 +182,7 @@ const BUILTIN_CLASSES: &[&str] = &[
     "Throwable", "Stringable", "JsonSerializable", "Countable", "ArrayAccess", "IteratorAggregate", "Traversable", "Exception", "Error", "ErrorException", "RuntimeException", "LogicException",
     "InvalidArgumentException", "DomainException", "LengthException", "OutOfRangeException", "BadFunctionCallException", "BadMethodCallException", "OutOfBoundsException", "OverflowException",
     "UnderflowException", "RangeException", "UnexpectedValueException", "JsonException", "PDOException", "TypeError", "ValueError", "ArithmeticError", "DivisionByZeroError", "ArgumentCountError",
-    "UnhandledMatchError", "stdClass", "ArrayObject", "Closure",
+    "UnhandledMatchError", "stdClass", "ArrayObject", "Closure", "ZipArchive",
 ];
 
 /// One file's names: its namespace and its `use`s.
@@ -1506,12 +1518,12 @@ impl<'w, 'a> Fx<'w, 'a> {
                     "Value::Float(f64::INFINITY)".into()
                 }
             }
-            Expr::Str(s) => format!("v({})", lit(s)),
+            Expr::Str(s) => str_value(s),
             Expr::Interp(parts) => {
                 let items: Vec<String> = parts
                     .iter()
                     .map(|p| match p {
-                        Part::Lit(s) => format!("v({})", lit(s)),
+                        Part::Lit(s) => str_value(s),
                         Part::Expr(x) => self.expr(x),
                     })
                     .collect();
@@ -1682,7 +1694,7 @@ impl<'w, 'a> Fx<'w, 'a> {
                 match ty.to_ascii_lowercase().as_str() {
                     "int" | "integer" => format!("Value::Int(({x}).int())"),
                     "float" | "double" | "real" => format!("Value::Float(({x}).float())"),
-                    "string" | "binary" => format!("Value::from(({x}).string())"),
+                    "string" | "binary" => format!("({x}).strval()"),
                     "bool" | "boolean" => format!("Value::Bool(({x}).truthy())"),
                     "array" => format!("rt::to_array(&{x})"),
                     "object" => self.q(&format!("rt::to_object(&{x})")),

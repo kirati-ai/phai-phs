@@ -714,8 +714,10 @@ pub fn serve<D: 'static>(site: Site<D>, mut cfg: Config) -> io::Result<Server> {
         }
     }
     // a site converted from PHP: its `__DIR__`s, `require`s and files are under the site's folder
-    // (php::rt::site_path), wherever the program was started from
-    crate::php::rt::set_root(&cfg.root.to_string_lossy().replace('\\', "/"));
+    // (php::rt::site_path), wherever the program was started from; a whole path, as PHP's
+    // `__DIR__` is (a page hands it to another program: a browser's file:/// link, a working folder)
+    let whole = std::path::absolute(&cfg.root).unwrap_or_else(|_| cfg.root.clone());
+    crate::php::rt::set_root(&whole.to_string_lossy().replace('\\', "/"));
     // the site's data (sessions, uploads, its database) must never be a file the world can ask for
     let public = cfg.root.join("public");
     let data = std::env::var_os("PHS_DATA").map(PathBuf::from);

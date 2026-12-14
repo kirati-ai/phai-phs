@@ -1058,12 +1058,12 @@ impl Writer<'_> {
                 let x: f64 = t.replace('_', "").parse().unwrap_or(0.0);
                 format!("v({x:?}f64)")
             }
-            Expr::Str(s) => format!("v({})", lit(s)),
+            Expr::Str(s) => crate::code::str_value(s),
             Expr::Interp(parts) => {
                 let items: Vec<String> = parts
                     .iter()
                     .map(|p| match p {
-                        Part::Lit(s) => format!("v({})", lit(s)),
+                        Part::Lit(s) => crate::code::str_value(s),
                         Part::Expr(x) => self.expr(x),
                     })
                     .collect();

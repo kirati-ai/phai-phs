@@ -518,6 +518,15 @@ impl Value {
         }
     }
 
+    /// `(string)`, `strval()`: a string as it is (bytes that are not UTF-8 kept: a PDF, a picture),
+    /// any other value as its text.
+    pub fn strval(&self) -> Value {
+        match self {
+            Value::Str(_) | Value::Bytes(_) => self.clone(),
+            other => Value::from(other.string()),
+        }
+    }
+
     /// `(string)` as bytes: a `Bytes` string's own, any other value's text.
     pub fn bytes(&self) -> std::borrow::Cow<'_, [u8]> {
         match self {
@@ -1135,6 +1144,7 @@ pub mod f;
 pub mod file;
 pub mod hash;
 pub mod preg;
+pub mod proc;
 pub mod re;
 pub mod include;
 pub mod reflect;
@@ -1148,7 +1158,7 @@ pub mod prelude {
     pub use super::rt::{self, Ctx, Page, Throw, K, R};
     pub use super::{arr, func, func_r, v, Array, Key, Value, NULL};
     pub use super::f;
-    pub use super::{datetime, file, hash, preg, sapi, serial, text};
+    pub use super::{datetime, file, hash, preg, proc, sapi, serial, text};
 }
 
 #[cfg(test)]

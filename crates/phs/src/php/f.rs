@@ -374,7 +374,7 @@ pub fn floatval(a: &[Value]) -> Value {
 }
 
 pub fn strval(a: &[Value]) -> Value {
-    Value::from(s(a, 0))
+    arg(a, 0).strval()
 }
 
 pub fn boolval(a: &[Value]) -> Value {
@@ -1404,6 +1404,9 @@ pub const MORE_R: &[More<rt::R>] = &[
     ("hash_file", "hash::hash_file", super::hash::hash_file),
     ("hash_equals", "hash::hash_equals", super::hash::hash_equals),
     ("random_bytes", "hash::random_bytes", super::hash::random_bytes),
+    ("gzdeflate", "proc::gzdeflate", super::proc::gzdeflate),
+    ("gzcompress", "proc::gzcompress", super::proc::gzcompress),
+    ("gzencode", "proc::gzencode", super::proc::gzencode),
     ("serialize", "serial::serialize", super::serial::serialize),
     ("random_int", "hash::random_int", super::hash::random_int),
     ("password_hash", "hash::password_hash", super::hash::password_hash),
@@ -1462,6 +1465,19 @@ pub const MORE_V: &[More<Value>] = &[
     ("glob", "file::glob", super::file::glob),
     ("clearstatcache", "file::clearstatcache", super::file::clearstatcache),
     ("sys_get_temp_dir", "file::sys_get_temp_dir", super::file::sys_get_temp_dir),
+    ("is_resource", "proc::is_resource", super::proc::is_resource),
+    ("getmypid", "proc::getmypid", super::proc::getmypid),
+    ("gzinflate", "proc::gzinflate", super::proc::gzinflate),
+    ("gzuncompress", "proc::gzuncompress", super::proc::gzuncompress),
+    ("gzdecode", "proc::gzdecode", super::proc::gzdecode),
+    ("proc_close", "proc::proc_close", super::proc::proc_close),
+    ("fclose", "proc::fclose", super::proc::fclose),
+    ("stream_get_contents", "proc::stream_get_contents", super::proc::stream_get_contents),
+    ("fread", "proc::fread", super::proc::fread),
+    ("fgets", "proc::fgets", super::proc::fgets),
+    ("feof", "proc::feof", super::proc::feof),
+    ("fwrite", "proc::fwrite", super::proc::fwrite),
+    ("fputs", "proc::fwrite", super::proc::fwrite),
     ("tempnam", "file::tempnam", super::file::tempnam),
     ("basename", "file::basename", super::file::basename),
     ("dirname", "file::dirname", super::file::dirname),
