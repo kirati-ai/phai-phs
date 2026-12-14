@@ -303,14 +303,16 @@ fn page_fields(dev: bool, nonce: Option<&str>, https: bool) -> Vec<(String, Stri
 
 fn send_reply(wire: &mut dyn Wire, r: Reply, root: &std::path::Path) -> io::Result<()> {
     let mut fields = r.fields;
+    let as_php = fields.iter().any(|(n, _)| n == crate::request::AS_PHP);
+    fields.retain(|(n, _)| n != crate::request::AS_PHP);
     let has = |fields: &[(String, String)], name: &str| fields.iter().any(|(n, _)| n.eq_ignore_ascii_case(name));
-    if !has(&fields, "x-content-type-options") {
+    if !has(&fields, "x-content-type-options") && !as_php {
         fields.push(("X-Content-Type-Options".into(), "nosniff".into()));
     }
     // HTML made by Reply::html (and phs's own 403, 404, 500) is a page too: the same fields as
     // a page, scripts only from the site's files since it has no nonce (the audit of 2026-12-12)
     let html = fields.iter().any(|(n, v)| n.eq_ignore_ascii_case("content-type") && v.to_ascii_lowercase().starts_with("text/html"));
-    if html {
+    if html && !as_php {
         for (n, v) in page_fields(false, None, false) {
             if !has(&fields, &n) {
                 fields.push((n, v));
@@ -2338,5 +2340,20 @@ mod reply_tests {
         assert!(field("Referrer-Policy").is_some());
         let w = sent(Reply::text("x"), std::path::Path::new("."));
         assert!(!w.fields.iter().any(|(k, _)| k == "Content-Security-Policy"), "not on plain text");
+    }
+
+    #[test]
+    fn a_page_from_php_answers_with_its_own_fields_alone() {
+        // PHP sends no Content-Security-Policy: Phai ERP's inline `window.PHAI_LANG` must run
+        let o = crate::php::sapi::Outgoing { status: 200, fields: vec![("Content-Type".into(), "text/html; charset=UTF-8".into()), ("X-Mine".into(), "1".into())], body: b"<script>x=1</script>".to_vec() };
+        let w = sent(Reply::from(o), std::path::Path::new("."));
+        let names: Vec<&str> = w.fields.iter().map(|(k, _)| k.as_str()).collect();
+        assert!(!names.iter().any(|k| k.eq_ignore_ascii_case("Content-Security-Policy") || k.eq_ignore_ascii_case("Permissions-Policy")), "{names:?}");
+        assert!(!names.iter().any(|k| k.contains('\0')), "the mark is never sent: {names:?}");
+        assert!(names.contains(&"X-Mine"));
+        // a site that sets its own policy keeps it
+        let o = crate::php::sapi::Outgoing { status: 200, fields: vec![("Content-Type".into(), "text/html".into()), ("Content-Security-Policy".into(), "default-src 'none'".into())], body: Vec::new() };
+        let w = sent(Reply::from(o), std::path::Path::new("."));
+        assert_eq!(w.fields.iter().filter(|(k, _)| k == "Content-Security-Policy").map(|(_, v)| v.as_str()).collect::<Vec<_>>(), ["default-src 'none'"]);
     }
 }

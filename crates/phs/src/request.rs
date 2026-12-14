@@ -459,9 +459,19 @@ pub struct Reply {
 impl From<crate::php::sapi::Outgoing> for Reply {
     /// What a page converted from PHP answered (php::sapi::finish), every byte of it.
     fn from(o: crate::php::sapi::Outgoing) -> Reply {
-        Reply { status: o.status, fields: o.fields, body: Body::Bytes(o.body) }
+        let mut fields = o.fields;
+        // PHP sends only what the site said: server.rs adds no page fields to it (AS_PHP)
+        fields.push((AS_PHP.to_string(), String::new()));
+        Reply { status: o.status, fields, body: Body::Bytes(o.body) }
     }
 }
+
+/// The mark a reply from a page converted from PHP carries to the server, never sent: such a
+/// page answers with what the site itself sent, as PHP does, and gets none of the fields phs adds
+/// to its own pages. Its inline scripts carry no nonce and a phs Content-Security-Policy would stop
+/// them (Phai ERP's `window.PHAI_LANG`, 2026-12-14); a Permissions-Policy would stop its camera.
+/// A NUL in the name: no header a site writes can be it.
+pub const AS_PHP: &str = "\0phs-as-php";
 
 impl Reply {
     pub fn status(status: u16) -> Reply {
