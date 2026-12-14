@@ -485,9 +485,13 @@ mod tests {
         // a command-line script: PHP, converted, not copied; a shell script beside it is a file
         put(&src, "bin/tool", "#!/usr/bin/env php\n<?php\necho count($argv), PHP_EOL;\nexit(3);\n");
         put(&src, "bin/backup", "#!/bin/sh\necho php is not this\n");
+        // a place the writer cannot write carries a remark in the Rust, file and line (the owner: "ทำ remark ในไฟล์เลย")
+        put(&src, "src/odd.php", "<?php\nfunction odd() {\n    $o = new class { public $a = 1; };\n    return $o;\n}\n");
         write_site(&src, &out, "../phs", 7 * 3600).expect("written");
         assert!(!out.join("bin/tool").exists(), "a PHP script is code, not a file");
         assert!(out.join("bin/backup").is_file());
+        let odd = std::fs::read_to_string(out.join("src/code/src_odd.rs")).unwrap();
+        assert!(odd.contains("/* ⚠ phs convert: src/odd.php:3: ") && odd.contains("new class"), "{odd}");
         let files = std::fs::read_to_string(out.join("src/code/mod.rs")).unwrap();
         assert!(files.contains("(\"bin/tool\", bin_tool::__file)"), "{files}");
         let tool = std::fs::read_to_string(out.join("src/code/bin_tool.rs")).unwrap();

@@ -205,13 +205,13 @@ struct Look {
 
 /// PHP's functions that work on names in strings or on the scope itself.
 const HARD_CALLS: &[(&str, &str)] = &[
-    ("eval", "eval: code made while the site runs"),
-    ("extract", "extract: variables made from an array's keys"),
-    ("compact", "compact: an array made from variables' names"),
-    ("create_function", "create_function: code in a string"),
-    ("get_defined_vars", "get_defined_vars: the scope as an array"),
-    ("parse_str", "parse_str with one argument: variables made from a query"),
-    ("assert", "assert with a string: code in a string"),
+    ("eval", "eval: โค้ดที่สร้างตอนเว็บทำงาน / code made while the site runs"),
+    ("extract", "extract: ตัวแปรที่สร้างจากคีย์ของ array / variables made from an array's keys"),
+    ("compact", "compact: array ที่สร้างจากชื่อตัวแปร / an array made from variables' names"),
+    ("create_function", "create_function: โค้ดอยู่ในสตริง / code in a string"),
+    ("get_defined_vars", "get_defined_vars: ตัวแปรทั้งหมดเป็น array / the scope as an array"),
+    ("parse_str", "parse_str อาร์กิวเมนต์เดียว: ตัวแปรที่สร้างจาก query / parse_str with one argument: variables made from a query"),
+    ("assert", "assert กับสตริง: โค้ดอยู่ในสตริง / assert with a string: code in a string"),
 ];
 
 impl Look {
@@ -288,7 +288,7 @@ impl Look {
             S::Global(names) => self.say(l, format!("global ${}: a variable shared by the whole site", names.join(", $"))),
             S::StaticVar(items) => items.iter().filter_map(|(_, e)| e.as_ref()).for_each(|e| self.expr(e, l)),
             S::Goto(label) => self.say(l, format!("goto {label}")),
-            S::Halt => self.say(l, "__halt_compiler: data after the code"),
+            S::Halt => self.say(l, "__halt_compiler: ข้อมูลต่อท้ายโค้ด / data after the code"),
             _ => {}
         }
     }
@@ -319,7 +319,7 @@ impl Look {
         use Expr as E;
         match e {
             E::VarVar(inner) => {
-                self.say(l, "$$: a variable named by a value");
+                self.say(l, "$$: ตัวแปรที่ชื่อมาจากค่า / a variable named by a value");
                 self.expr(inner, l);
             }
             E::Interp(parts) => parts.iter().for_each(|p| {
@@ -343,7 +343,7 @@ impl Look {
             E::Prop { base, name, .. } => {
                 self.expr(base, l);
                 if !matches!(**name, E::Name(_)) {
-                    self.say(l, "->$name: a property named by a value");
+                    self.say(l, "->$name: property ที่ชื่อมาจากค่า / a property named by a value");
                     self.expr(name, l);
                 }
             }
@@ -378,7 +378,7 @@ impl Look {
             E::MethodCall { obj, name, args, .. } => {
                 self.expr(obj, l);
                 if !matches!(**name, E::Name(_)) {
-                    self.say(l, "->$method(): a method named by a value");
+                    self.say(l, "->$method(): method ที่ชื่อมาจากค่า / a method named by a value");
                     self.expr(name, l);
                 }
                 self.args(args, l);
@@ -386,13 +386,13 @@ impl Look {
             E::StaticCall { class, name, args } => {
                 self.expr(class, l);
                 if !matches!(**name, E::Name(_)) {
-                    self.say(l, "::$method(): a method named by a value");
+                    self.say(l, "::$method(): method ที่ชื่อมาจากค่า / a method named by a value");
                 }
                 self.args(args, l);
             }
             E::New { class, args } => {
                 if !matches!(**class, E::Name(_)) {
-                    self.say(l, "new $class: a class named by a value");
+                    self.say(l, "new $class: class ที่ชื่อมาจากค่า / a class named by a value");
                 }
                 self.expr(class, l);
                 self.args(args, l);
@@ -421,7 +421,7 @@ impl Look {
             E::Exit(Some(x)) => self.expr(x, l),
             E::Include { e, .. } => {
                 if !matches!(**e, E::Str(_) | E::Binary { .. } | E::Name(_)) {
-                    self.say(l, "include of a file named by a value");
+                    self.say(l, "include ไฟล์ที่ชื่อมาจากค่า / include of a file named by a value");
                 }
                 self.expr(e, l);
             }
@@ -441,7 +441,7 @@ impl Look {
                     self.expr(&a.body, l);
                 }
             }
-            E::Shell(_) => self.say(l, "`command`: a program run on the server"),
+            E::Shell(_) => self.say(l, "`command`: รันโปรแกรมบนเซิร์ฟเวอร์ / a program run on the server"),
             _ => {}
         }
     }

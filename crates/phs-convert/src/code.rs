@@ -510,6 +510,13 @@ impl<'a> FileWriter<'a> {
     }
 
     fn spot(&mut self, line: u32, what: String) {
+        // a remark where the Rust for it is written, so one sees it in the file too (the owner,
+        // 2026-12-14: "ทำ remark ในไฟล์เลย"): a block comment, safe between any two pieces of
+        // Rust; `/*` and `*/` taken out of it, as Rust's block comments nest
+        let code = self.src.get((line as usize).wrapping_sub(1)).map(|l| l.trim()).unwrap_or("");
+        let code: String = code.chars().take(160).collect();
+        let clean = |t: &str| t.replace("*/", "* /").replace("/*", "/ *");
+        self.out.push_str(&format!(" /* ⚠ phs convert: {}:{line}: {}{} */ ", self.rel, clean(&what), if code.is_empty() { String::new() } else { format!(" · {}", clean(&code)) }));
         self.spots.push(Spot { file: self.rel.clone(), line, what });
     }
 
