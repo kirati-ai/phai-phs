@@ -165,6 +165,19 @@ function main(): void
         $o .= $s[$i];
     }
     echo $o === $s ? 'same' : 'differs', ' ', strlen($s[8]), ' ', bin2hex($s[8] . $s[-1]), "\n";
+    // .= on a variable grows it in place: a long string built byte by byte, Thai, bytes, numbers
+    $big = str_repeat("INSERT ('ก', 'x'); ", 20000);
+    $buf = '';
+    $n = strlen($big);
+    for ($i = 0; $i < $n; $i++) {
+        $buf .= $big[$i];
+    }
+    $copy = $buf;
+    $buf .= "\xff";
+    $z = null;
+    $z .= 5;
+    $z .= 1.5;
+    echo $buf === $big . "\xff" ? 'same' : 'differs', ' ', strlen($copy), ' ', $copy === $big ? 'kept' : 'changed', ' ', $z, ' ', ($w = 'a') . ($w .= 'b'), "\n";
     foreach (glob("$dir/*") as $f) {
         unlink($f);
     }

@@ -25,17 +25,86 @@ pub enum Value {
     Bool(bool),
     Int(i64),
     Float(f64),
-    Str(Arc<str>),
+    /// A string (UTF-8): a `String` so `.=` grows it in place when no one else holds it ([`Value::append`]).
+    Str(Arc<String>),
     /// A string that is not UTF-8 (PHP's strings are bytes: `random_bytes`, `pack`, a PDF read
     /// from a file): made by [`Value::from_bytes`], which gives `Str` whenever the bytes are UTF-8.
     /// What reads it as text sees it as UTF-8 with U+FFFD for what is not; what works on bytes
     /// ([`Value::bytes`]: strlen, substr, ord, `.`, hash, base64, pack, files) sees the bytes.
-    Bytes(Arc<[u8]>),
+    Bytes(Arc<Bin>),
     Array(Arc<Array>),
     Func(Func),
     /// An object: a handle, so every copy names the same one ([`rt`]).
     Obj(Arc<rt::Obj>),
 }
+
+/// The bytes of a string that is not UTF-8 ([`Value::Bytes`]).
+#[derive(Clone, Debug)]
+pub enum Bin {
+    /// Bytes that more bytes cannot make UTF-8 (a PDF, a picture, `random_bytes`).
+    Raw(Vec<u8>),
+    /// UTF-8 but for its end: a letter begun and not finished (1 to 3 bytes), as `.=` adds a Thai
+    /// letter byte by byte. Its next bytes finish the letter and it is `Str` again, nothing copied.
+    Pending { text: String, tail: Vec<u8> },
+}
+
+impl Bin {
+    /// The bytes (a letter not finished: joined, a copy).
+    pub fn bytes(&self) -> std::borrow::Cow<'_, [u8]> {
+        match self {
+            Bin::Raw(b) => std::borrow::Cow::Borrowed(b),
+            Bin::Pending { text, tail } => {
+                let mut b = Vec::with_capacity(text.len() + tail.len());
+                b.extend_from_slice(text.as_bytes());
+                b.extend_from_slice(tail);
+                std::borrow::Cow::Owned(b)
+            }
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        match self {
+            Bin::Raw(b) => b.len(),
+            Bin::Pending { text, tail } => text.len() + tail.len(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The byte at `i`, without joining a pending letter.
+    pub fn byte(&self, i: usize) -> Option<u8> {
+        match self {
+            Bin::Raw(b) => b.get(i).copied(),
+            Bin::Pending { text, tail } => text.as_bytes().get(i).copied().or_else(|| tail.get(i - text.len()).copied()),
+        }
+    }
+}
+
+/// `text` (UTF-8) and then `more`: `Str`, `Bytes` pending a letter, or raw bytes; only `more`
+/// (and up to 3 bytes before it) is looked at, `text` is moved, not copied.
+fn joined(mut text: String, mut pending: Vec<u8>, more: &[u8]) -> Value {
+    pending.extend_from_slice(more);
+    match std::str::from_utf8(&pending) {
+        Ok(t) => {
+            text.push_str(t);
+            Value::Str(Arc::new(text))
+        }
+        Err(e) => {
+            let ok = e.valid_up_to();
+            text.push_str(std::str::from_utf8(&pending[..ok]).unwrap_or_default());
+            if e.error_len().is_none() {
+                Value::Bytes(Arc::new(Bin::Pending { text, tail: pending[ok..].to_vec() }))
+            } else {
+                let mut b = text.into_bytes();
+                b.extend_from_slice(&pending[ok..]);
+                Value::Bytes(Arc::new(Bin::Raw(b)))
+            }
+        }
+    }
+}
+
 
 /// An array's key: PHP keeps an integer-looking string as an integer.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -89,7 +158,7 @@ impl From<f64> for Value {
 }
 impl From<&str> for Value {
     fn from(s: &str) -> Value {
-        Value::Str(s.into())
+        Value::Str(Arc::new(s.to_owned()))
     }
 }
 impl From<String> for Value {
@@ -99,7 +168,7 @@ impl From<String> for Value {
 }
 impl From<&String> for Value {
     fn from(s: &String) -> Value {
-        Value::Str(s.as_str().into())
+        Value::Str(Arc::new(s.clone()))
     }
 }
 impl From<Array> for Value {
@@ -121,7 +190,7 @@ impl From<Key> for Value {
     fn from(k: Key) -> Value {
         match k {
             Key::Int(n) => Value::Int(n),
-            Key::Str(s) => Value::Str(s),
+            Key::Str(s) => Value::Str(Arc::new(s.to_string())),
         }
     }
 }
@@ -134,7 +203,7 @@ impl fmt::Debug for Value {
             Value::Int(n) => write!(f, "{n}"),
             Value::Float(x) => write!(f, "{}", float_text(*x)),
             Value::Str(s) => write!(f, "{s:?}"),
-            Value::Bytes(b) => write!(f, "b{:?}", String::from_utf8_lossy(b)),
+            Value::Bytes(b) => write!(f, "b{:?}", String::from_utf8_lossy(&b.bytes())),
             Value::Array(a) => f.debug_map().entries(a.iter().map(|(k, v)| (Value::from(k.clone()), v))).finish(),
             Value::Func(_) => f.write_str("Closure"),
             Value::Obj(o) => write!(f, "{}#{} {:?}", o.class.name, o.id, Value::from(o.to_array())),
@@ -159,7 +228,7 @@ impl Key {
         match v {
             Value::Int(n) => Key::Int(*n),
             Value::Str(s) => Key::of_str(s),
-            Value::Bytes(b) => Key::of_str(&String::from_utf8_lossy(b)),
+            Value::Bytes(b) => Key::of_str(&String::from_utf8_lossy(&b.bytes())),
             Value::Bool(b) => Key::Int(*b as i64),
             Value::Float(x) if x.is_finite() => Key::Int(x.trunc() as i64),
             Value::Float(_) => Key::Int(0),
@@ -406,10 +475,9 @@ impl Value {
             Value::Bytes(b) => match k {
                 Key::Int(n) => {
                     let i = if n < 0 { b.len() as i64 + n } else { n };
-                    if i >= 0 && (i as usize) < b.len() {
-                        Value::from_bytes(vec![b[i as usize]])
-                    } else {
-                        Value::Null
+                    match (i >= 0).then(|| b.byte(i as usize)).flatten() {
+                        Some(x) => Value::from_bytes(vec![x]),
+                        None => Value::Null,
                     }
                 }
                 Key::Str(_) => Value::Null,
@@ -487,7 +555,7 @@ impl Value {
                 None => 0,
             },
             Value::Array(a) => !a.is_empty() as i64,
-            Value::Bytes(b) => Value::from(String::from_utf8_lossy(b).into_owned()).int(),
+            Value::Bytes(b) => Value::from(String::from_utf8_lossy(&b.bytes()).into_owned()).int(),
             Value::Func(_) | Value::Obj(_) => 1,
         }
     }
@@ -501,7 +569,7 @@ impl Value {
                 Some(Num::Float(x)) => x,
                 None => 0.0,
             },
-            Value::Bytes(b) => Value::from(String::from_utf8_lossy(b).into_owned()).float(),
+            Value::Bytes(b) => Value::from(String::from_utf8_lossy(&b.bytes()).into_owned()).float(),
             other => other.int() as f64,
         }
     }
@@ -514,9 +582,49 @@ impl Value {
     /// A string of bytes as PHP keeps it: `Str` when they are UTF-8, else `Bytes`.
     pub fn from_bytes(b: Vec<u8>) -> Value {
         match String::from_utf8(b) {
-            Ok(s) => Value::from(s),
-            Err(e) => Value::Bytes(e.into_bytes().into()),
+            Ok(s) => Value::Str(Arc::new(s)),
+            Err(e) => {
+                let ok = e.utf8_error().valid_up_to();
+                let pending = e.utf8_error().error_len().is_none();
+                let mut b = e.into_bytes();
+                if pending {
+                    let tail = b.split_off(ok);
+                    Value::Bytes(Arc::new(Bin::Pending { text: String::from_utf8(b).unwrap_or_default(), tail }))
+                } else {
+                    Value::Bytes(Arc::new(Bin::Raw(b)))
+                }
+            }
         }
+    }
+
+    /// `$x .= $y` on a variable: `$y` added to `$x` in place when no other value holds `$x`'s
+    /// string (PHP's own way), so a loop that builds a string grows it once, not copies it each
+    /// time (a 692 KB INSERT split byte by byte: 300 s and more before, as PHP after). Gives the
+    /// new string, as the expression's value.
+    pub fn append(&mut self, y: &Value) -> Value {
+        let taken = std::mem::take(self);
+        *self = match taken {
+            Value::Str(s) => {
+                let mut text = Arc::try_unwrap(s).unwrap_or_else(|s| (*s).clone());
+                match y {
+                    Value::Bytes(yb) => joined(text, Vec::new(), &yb.bytes()),
+                    _ => {
+                        text.push_str(&y.to_string());
+                        Value::Str(Arc::new(text))
+                    }
+                }
+            }
+            Value::Bytes(bin) => match Arc::try_unwrap(bin).unwrap_or_else(|bin| (*bin).clone()) {
+                Bin::Raw(mut b) => {
+                    b.extend_from_slice(&y.bytes());
+                    Value::Bytes(Arc::new(Bin::Raw(b)))
+                }
+                Bin::Pending { text, tail } => joined(text, tail, &y.bytes()),
+            },
+            Value::Null => y.strval(),
+            other => joined(other.to_string(), Vec::new(), &y.bytes()),
+        };
+        self.clone()
     }
 
     /// `(string)`, `strval()`: a string as it is (bytes that are not UTF-8 kept: a PDF, a picture),
@@ -532,7 +640,7 @@ impl Value {
     pub fn bytes(&self) -> std::borrow::Cow<'_, [u8]> {
         match self {
             Value::Str(s) => std::borrow::Cow::Borrowed(s.as_bytes()),
-            Value::Bytes(b) => std::borrow::Cow::Borrowed(b),
+            Value::Bytes(b) => b.bytes(),
             other => std::borrow::Cow::Owned(other.to_string().into_bytes()),
         }
     }
@@ -691,14 +799,14 @@ impl Value {
         match (self, o) {
             // a string that is not UTF-8: by its bytes against another string, else as its text
             (Bytes(_), Bytes(_) | Str(_)) | (Str(_), Bytes(_)) => Some(self.bytes().cmp(&o.bytes())),
-            (Bytes(b), _) => Value::from(String::from_utf8_lossy(b).into_owned()).cmp_loose(o),
-            (_, Bytes(b)) => self.cmp_loose(&Value::from(String::from_utf8_lossy(b).into_owned())),
+            (Bytes(b), _) => Value::from(String::from_utf8_lossy(&b.bytes()).into_owned()).cmp_loose(o),
+            (_, Bytes(b)) => self.cmp_loose(&Value::from(String::from_utf8_lossy(&b.bytes()).into_owned())),
             (Null, Null) => Some(std::cmp::Ordering::Equal),
             (Bool(_), _) | (_, Bool(_)) | (Null, _) | (_, Null) => {
                 // with null on one side a string compares as a string ("" == null)
                 match (self, o) {
                     (Null, Str(s)) => Some("".cmp(&**s)),
-                    (Str(s), Null) => Some((**s).cmp("")),
+                    (Str(s), Null) => Some(s.as_str().cmp("")),
                     _ => Some(self.truthy().cmp(&o.truthy())),
                 }
             }
@@ -712,7 +820,7 @@ impl Value {
             },
             (Str(s), Int(_) | Float(_)) => match numeric_whole(s) {
                 Some(n) => num_cmp(n, o.num()),
-                None => Some((**s).cmp(o.to_string().as_str())),
+                None => Some(s.as_str().cmp(o.to_string().as_str())),
             },
             (Int(_) | Float(_), Int(_) | Float(_)) => num_cmp(self.num(), o.num()),
             (Array(a), Array(b)) => {
@@ -988,7 +1096,7 @@ impl fmt::Display for Value {
             Value::Int(n) => write!(f, "{n}"),
             Value::Float(x) => f.write_str(&float_text(*x)),
             Value::Str(s) => f.write_str(s),
-            Value::Bytes(b) => f.write_str(&String::from_utf8_lossy(b)),
+            Value::Bytes(b) => f.write_str(&String::from_utf8_lossy(&b.bytes())),
             Value::Array(_) => f.write_str("Array"),
             Value::Func(_) => f.write_str("Closure"),
             // `(string) $o`: its __toString (an object without one is a TypeError in PHP: its class's name here)
@@ -1050,7 +1158,7 @@ fn json_at(v: &Value, flags: i64, depth: usize, out: &mut String) {
         }
         Value::Str(s) => json_str(s, flags, out),
         // not UTF-8: json_encode gives false unless JSON_INVALID_UTF8_SUBSTITUTE (f::json_encode)
-        Value::Bytes(b) => json_str(&String::from_utf8_lossy(b), flags, out),
+        Value::Bytes(b) => json_str(&String::from_utf8_lossy(&b.bytes()), flags, out),
         Value::Array(a) => {
             let pretty = flags & PRETTY_PRINT != 0;
             let nl = |out: &mut String, d: usize| {

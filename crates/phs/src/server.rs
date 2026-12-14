@@ -607,7 +607,7 @@ pub fn set_time_limit(secs: u64) -> bool {
         let now = epoch.elapsed().as_millis() as u64 + 1;
         // the clock starts again unless the watch has given up on the page already
         slot.work
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |w| matches!(w & 3, WORKING | SENT).then_some((now << 2) | (w & 3)))
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |w| matches!(w & 3, WORKING | SENT).then_some((now << 2) | (w & 3)))
             .is_ok()
     })
 }

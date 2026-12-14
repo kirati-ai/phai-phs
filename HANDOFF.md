@@ -968,3 +968,7 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
     คำสั่ง แล้ว UPDATE co_mstr ตก; log ของ phai-sql-server `--log` เห็นชัด). ตอนนี้ไฟล์ของเว็บเองที่ไม่ใช่ PHP ไปอยู่ที่เดิม (out.rs
     `the_site_s_own_files_go_with_it`), `storage/` ทำแค่โฟลเดอร์, ไม่เอา tests, vendor, dotfile, ชื่อที่ phs เขียนเอง; ลบจากเว็บแล้วลบตาม
   - phai-sql-server HEAD (build จาก git archive ใน scratchpad 19 นาที) ใช้แทนตัว release เก่าบนฝั่ง phs
+  - **ทำแล้ว:** `set_time_limit` เป็นเวลาของหน้าเอง (24123e2); `$s[$i]` เป็นไบต์อย่าง PHP (3902412: เดิมไทยกลายเป็น U+FFFD, comment ใน schema เสีย)
+  - **กำลังทำ:** `$x .= y` ของ phs คัดลอกทั้งสตริงทุกครั้ง (O(n²)): Installer::statements() ตัด seeds/10_geography.sql (692 KB, INSERT
+    เดียว) ทีละไบต์ ค้างเกิน 300 วินาที. แผน: `Value::Str(Arc<String>)`, `Value::Bytes(Arc<Bin>)` (Bin จำว่า UTF-8 ถูกถึงไหน, เสียแน่หรือแค่
+    หางไม่ครบ) และ `rt::append(&mut x, &y)` ต่อในที่เมื่อไม่มีใครถือร่วม (Arc::make_mut); converter เขียน `.=` บนตัวแปรเป็น rt::append

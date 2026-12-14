@@ -1916,6 +1916,15 @@ impl<'w, 'a> Fx<'w, 'a> {
             return format!("{{ {}let {t} = {}; if {t}.is_null() {{ let {t} = {v}; {} {t} }} else {{ {t} }} }}", lv.setup, lv.read, lv.write.replace('\u{1}', &format!("{t}.clone()")));
         }
         let v = self.expr(value);
+        // `$x .= y` on a variable of the function: grown in place (Value::append), not copied each
+        // time (a loop that builds a string, PHP's way)
+        if op == ".=" && lv.setup.is_empty() {
+            if let Some(x) = lv.read.strip_suffix(".clone()") {
+                if lv.write == format!("{x} = \u{1};") && x.chars().all(|c| c.is_alphanumeric() || c == '_') {
+                    return format!("{{ let {t} = {v}; {x}.append(&{t}) }}");
+                }
+            }
+        }
         let new = if op == "=" {
             v
         } else {

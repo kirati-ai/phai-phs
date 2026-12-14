@@ -15,7 +15,7 @@ fn obj(pairs: &[(&str, Value)]) -> Value {
 /// As cases.php's enc(): bytes as {"__hex"}, a float as {"__float": var_export}.
 fn enc(x: &Value) -> Value {
     match x {
-        Value::Bytes(b) => obj(&[("__hex", v(phai_hex(b).as_str()))]),
+        Value::Bytes(b) => obj(&[("__hex", v(phai_hex(&b.bytes()).as_str()))]),
         Value::Float(f) => obj(&[("__float", v(text::float_repr(*f).as_str()))]),
         Value::Array(a) => {
             let mut o = Array::new();
