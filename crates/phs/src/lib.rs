@@ -36,7 +36,7 @@ pub use esc::ToJson;
 pub use out::{render_html, Html, IsHtml, MemoryWire, Out, Wire};
 pub use request::{not_found, Body, Error, FieldError, FromField, FromForm, Login, NotFound, Reply, Request, Result};
 pub use route::{Route, Seg};
-pub use server::{run, serve, Answer, Config, Server, Site};
+pub use server::{run, run_php, serve, Answer, Config, Server, Site};
 pub use thai::{baht, money, t, MoneyText, thai_date, thai_date_of, thai_date_short, thai_digits};
 pub use upload::Upload;
 

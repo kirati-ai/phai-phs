@@ -239,7 +239,7 @@ pub fn register(classes: &'static [ClassInfo], functions: &'static [(&'static st
     TABLE.get_or_init(|| {
         let mut t = Table { classes: HashMap::new(), functions: HashMap::new(), consts: HashMap::new() };
         let libs: Vec<&'static [ClassInfo]> = LIBS.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        for c in BUILTIN.iter().chain(super::datetime::CLASSES).chain(super::reflect::CLASSES).chain(super::include::CLASSES).chain(super::proc::CLASSES).chain(libs.into_iter().flatten()).chain(classes) {
+        for c in BUILTIN.iter().chain(super::datetime::CLASSES).chain(super::reflect::CLASSES).chain(super::include::CLASSES).chain(super::proc::CLASSES).chain(super::image::CLASSES).chain(libs.into_iter().flatten()).chain(classes) {
             t.classes.insert(c.name.to_ascii_lowercase(), c);
         }
         for (n, m) in functions {
@@ -255,7 +255,7 @@ pub fn register(classes: &'static [ClassInfo], functions: &'static [(&'static st
 fn table() -> &'static Table {
     TABLE.get_or_init(|| {
         let mut t = Table { classes: HashMap::new(), functions: HashMap::new(), consts: HashMap::new() };
-        for c in BUILTIN.iter().chain(super::datetime::CLASSES).chain(super::reflect::CLASSES).chain(super::include::CLASSES).chain(super::proc::CLASSES) {
+        for c in BUILTIN.iter().chain(super::datetime::CLASSES).chain(super::reflect::CLASSES).chain(super::include::CLASSES).chain(super::proc::CLASSES).chain(super::image::CLASSES) {
             t.classes.insert(c.name.to_ascii_lowercase(), c);
         }
         t
@@ -1215,6 +1215,14 @@ fn php_const(n: &str) -> Option<Value> {
         "PHP_URL_FRAGMENT" => Value::Int(7),
         "ENT_XML1" => Value::Int(16),
         "FILEINFO_MIME_TYPE" => Value::Int(16),
+        "FILEINFO_NONE" => Value::Int(0),
+        "FILEINFO_MIME" => Value::Int(1040),
+        "FILEINFO_MIME_ENCODING" => Value::Int(1024),
+        "IMAGETYPE_GIF" => Value::Int(super::image::IMAGETYPE_GIF),
+        "IMAGETYPE_JPEG" => Value::Int(super::image::IMAGETYPE_JPEG),
+        "IMAGETYPE_PNG" => Value::Int(super::image::IMAGETYPE_PNG),
+        "IMAGETYPE_BMP" => Value::Int(super::image::IMAGETYPE_BMP),
+        "IMAGETYPE_WEBP" => Value::Int(super::image::IMAGETYPE_WEBP),
         // no PHP program here: a site that runs `php` finds none
         "PHP_BINARY" => Value::from(""),
         "EXTR_OVERWRITE" => Value::Int(0),

@@ -152,7 +152,11 @@ impl Config {
     /// `--root DIR`, `--dev`, `--page-limit 30`, `--fastcgi`; `PHS_LISTEN`, `PHS_ROOT`, `PHS_DEV=1`,
     /// `PHS_FASTCGI=1`.
     pub fn from_args() -> std::result::Result<Config, String> {
-        let mut c = Config::default();
+        Config::from_args_over(Config::default())
+    }
+
+    /// As [`Config::from_args`], over `c` (a kind of site's own defaults: [`run_php`]'s).
+    pub fn from_args_over(mut c: Config) -> std::result::Result<Config, String> {
         if let Ok(v) = std::env::var("PHS_LISTEN") {
             c.listen = v;
         }
@@ -824,7 +828,23 @@ pub fn serve<D: 'static>(site: Site<D>, mut cfg: Config) -> io::Result<Server> {
 
 /// Serves until the process ends: what a site's `main` calls.
 pub fn run<D: 'static>(site: Site<D>) {
-    let cfg = match Config::from_args() {
+    run_over(site, Config::default())
+}
+
+/// [`run`] for a site converted from PHP: PHP's own defaults where they differ from phs's, so the
+/// site takes what it took under PHP (a body up to `post_max_size`, 8 MB: a logo or a file sent
+/// as a data URL in JSON). `--max-body` still says otherwise.
+pub fn run_php<D: 'static>(site: Site<D>) {
+    let mut base = Config::default();
+    base.limits.body = base.limits.body.max(PHP_POST_MAX);
+    run_over(site, base)
+}
+
+/// PHP's `post_max_size` as it comes (8M).
+pub const PHP_POST_MAX: usize = 8 << 20;
+
+fn run_over<D: 'static>(site: Site<D>, base: Config) {
+    let cfg = match Config::from_args_over(base) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("phs: {e}");

@@ -178,6 +178,19 @@ function main(): void
     $z .= 5;
     $z .= 1.5;
     echo $buf === $big . "\xff" ? 'same' : 'differs', ' ', strlen($copy), ' ', $copy === $big ? 'kept' : 'changed', ' ', $z, ' ', ($w = 'a') . ($w .= 'b'), "\n";
+    // a picture's size and a file's kind from its bytes, as PHP's getimagesize and finfo
+    $png = hex2bin('89504e470d0a1a0a0000000d494844520000012c000000c80806000000') . str_repeat("\0", 20);
+    $gif = 'GIF89a' . hex2bin('4001c800f70000') . str_repeat("\0", 20);
+    $jpg = hex2bin('ffd8ffe00010') . str_repeat("\0", 14) . hex2bin('ffc0001108' . '01e0' . '0280' . '03') . str_repeat("\0", 20);
+    $webp = 'RIFF' . hex2bin('00000000') . 'WEBPVP8X' . hex2bin('0a000000000000003f0100c70000') . str_repeat("\0", 20);
+    foreach (['png' => $png, 'gif' => $gif, 'jpg' => $jpg, 'webp' => $webp, 'text' => 'not a picture'] as $k => $b) {
+        echo $k, ' ', json_encode(@getimagesizefromstring($b)), "\n";
+    }
+    $fi = new finfo(FILEINFO_MIME_TYPE);
+    foreach (['png' => $png, 'jpg' => $jpg, 'gif' => $gif, 'webp' => $webp, 'pdf' => "%PDF-1.7\n%\xe2\xe3\xcf\xd3\n1 0 obj\n", 'text' => "hello\nworld\n", 'bin' => "\x00\x01\x02\x03\xff", 'html' => "<!DOCTYPE html>\n<html><body>x</body></html>\n"] as $k => $b) {
+        echo $k, ' ', $fi->buffer($b), "\n";
+    }
+    echo finfo_buffer(finfo_open(FILEINFO_MIME), "สวัสดี\n"), ' ', image_type_to_mime_type(IMAGETYPE_WEBP), "\n";
     foreach (glob("$dir/*") as $f) {
         unlink($f);
     }

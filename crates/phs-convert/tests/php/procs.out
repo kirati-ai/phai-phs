@@ -10,3 +10,17 @@ into a file [0,2]
 [true,true,false]
 same 1 2778
 same 420000 kept 51.5 aab
+png {"0":300,"1":200,"2":3,"3":"width=\"300\" height=\"200\"","bits":8,"mime":"image\/png"}
+gif {"0":320,"1":200,"2":1,"3":"width=\"320\" height=\"200\"","bits":8,"channels":3,"mime":"image\/gif"}
+jpg {"0":640,"1":480,"2":2,"3":"width=\"640\" height=\"480\"","bits":8,"channels":3,"mime":"image\/jpeg"}
+webp {"0":320,"1":200,"2":18,"3":"width=\"320\" height=\"200\"","bits":8,"mime":"image\/webp"}
+text false
+png image/png
+jpg image/jpeg
+gif image/gif
+webp image/webp
+pdf application/pdf
+text text/plain
+bin application/octet-stream
+html text/html
+text/plain; charset=utf-8 image/webp

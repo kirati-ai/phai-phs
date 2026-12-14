@@ -278,7 +278,7 @@ pub fn write_site(root: &Path, out: &Path, phs_crate: &str, zone: i32) -> Result
             ),
         ),
         (format!("{pkg}.phj"), format!("# Phai Studio project: a website of ภาษาไผ่ · PHS converted from PHP (phs convert).\nlanguage = \"phs\"\nname = \"{}\"\nabout = \"แปลงจาก PHP ด้วย phs convert\"\ncargo = \"Cargo.toml\"\nopen = \"CONVERT.md\"\n", title.replace('"', ""))),
-        ("src/main.rs".into(), "// A site of ภาษาไผ่ · PHS converted from PHP by phs convert: phs writes src/phs_site.rs from its pages.\n#![forbid(unsafe_code)]\nmod phs_site;\n\nfn main() {\n    phs::run(phs_site::SITE);\n}\n".into()),
+        ("src/main.rs".into(), "// A site of ภาษาไผ่ · PHS converted from PHP by phs convert: phs writes src/phs_site.rs from its pages.\n#![forbid(unsafe_code)]\nmod phs_site;\n\nfn main() {\n    phs::run_php(phs_site::SITE);\n}\n".into()),
         (
             "src/site.rs".into(),
             "//! What every page of this site sees: PHP's values and functions (phs::php), and the site's own\n//! code its PHP had (app, written by phs convert).\n\npub use phs::php::prelude::*;\n\n#[path = \"app.rs\"]\npub mod app;\n\n#[path = \"code/mod.rs\"]\npub mod code;\n".into(),
