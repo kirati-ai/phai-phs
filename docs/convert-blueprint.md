@@ -88,7 +88,7 @@ reqwest/ureq) ขัดกฎเขียนเองจากสเปก จ�
 | ใบที่ถูกเพิกถอน | revoke.rs | OCSP แนบมา (status_request) → ถาม OCSP (RFC 6960) → CRL (RFC 5280) จำไว้ถึง nextUpdate; `Config.revocation` Off/Soft/Hard | 1ee01e1 |
 | curl | `crates/phs/src/php/net.rs` | `curl_init/setopt/setopt_array/exec/getinfo/error/errno/close/reset/version`: POST, header, chunked, gzip, redirect, timeout, multipart | 8cbcaa9 |
 | socket | net.rs + proc.rs | `stream_socket_client` (tcp://, ssl://), `stream_socket_enable_crypto` (STARTTLS), `stream_set_timeout`; ใช้ fgets/fwrite/fclose ได้ | 8cbcaa9 |
-| http stream | net.rs + file.rs | `stream_context_create`, `file_get_contents('http(s)://…', false, $ctx)`, `http_get_last_response_headers`, `opcache_invalidate` (false) | (commit นี้) |
+| http stream | net.rs + file.rs | `stream_context_create`, `file_get_contents('http(s)://…', false, $ctx)`, `http_get_last_response_headers`, `opcache_invalidate` (false) | 356ddd8 |
 | extension_loaded | text.rs | `curl`, `openssl` ตอบ true (AI ของ ERP ตรวจก่อนเปิด) | bb2a6c4 |
 
 **วัดแล้ว (2026-12-14):**
