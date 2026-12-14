@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- แปลงโค้ดไผ่ · Phai Converter: ภาษาไผ่'s logo (docs/brand/logo, the owner's, 2026-12-12) below, and above it a page
+       of code from elsewhere ("<?", grey) with an arrow into the oval: code turned into phs. -->
+  <defs>
+    <linearGradient id="redDome" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F0565C"/><stop offset="0.45" stop-color="#D41922"/><stop offset="1" stop-color="#6E0A10"/>
+    </linearGradient>
+    <linearGradient id="greenRim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2E8B45"/><stop offset="1" stop-color="#0B3A1A"/>
+    </linearGradient>
+    <linearGradient id="greenText" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1F6B35"/><stop offset="1" stop-color="#062B12"/>
+    </linearGradient>
+    <linearGradient id="page" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7A8794"/><stop offset="1" stop-color="#4B5560"/>
+    </linearGradient>
+  </defs>
+  <rect x="70" y="40" width="330" height="290" rx="46" fill="url(#page)" stroke="#2F363D" stroke-width="10"/>
+  <path d="M190 112L120 185L190 258" fill="none" stroke="#FFFFFF" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M248 140C248 100 274 80 308 80C342 80 366 102 366 134C366 166 340 178 322 190C308 199 304 208 304 222" fill="none" stroke="#FFFFFF" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="304" cy="272" r="22" fill="#FFFFFF"/>
+  <path d="M440 170C600 120 760 170 820 330" fill="none" stroke="#FFFFFF" stroke-width="86" stroke-linecap="round"/>
+  <path d="M712 300L826 372L878 248" fill="none" stroke="#FFFFFF" stroke-width="86" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M440 170C600 120 760 170 820 330" fill="none" stroke="#145929" stroke-width="54" stroke-linecap="round"/>
+  <path d="M712 300L826 372L878 248" fill="none" stroke="#145929" stroke-width="54" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="512" cy="680" rx="490" ry="263" fill="#000000"/>
+  <ellipse cx="512" cy="680" rx="481" ry="254" fill="url(#greenRim)"/>
+  <ellipse cx="512" cy="680" rx="468" ry="241" fill="#050F08"/>
+  <ellipse cx="512" cy="680" rx="464" ry="237" fill="url(#redDome)"/>
+  <g transform="translate(528 662) scale(1.09) skewX(-13) translate(-281 0)">
+      <path fill="#FFFFFF" stroke="#FFFFFF" stroke-width="24" stroke-linejoin="round" fill-rule="evenodd" d="
+        M 0 -92 L 116 -92
+        C 162 -92 186 -64 186 -4
+        C 186 56 162 84 116 84
+        L 50 84 L 50 136 L 0 136 Z
+        M 50 -44 L 108 -44
+        C 129 -44 138 -30 138 -4
+        C 138 22 129 36 108 36
+        L 50 36 Z"/>
+      <path fill="#FFFFFF" stroke="#FFFFFF" stroke-width="24" stroke-linejoin="round" d="
+        M 192 -154 L 242 -154 L 242 -92 L 310 -92
+        C 350 -92 374 -68 374 -26
+        L 374 44 L 496 44
+        C 509 44 516 38 516 29
+        C 516 20 509 14 496 14
+        L 440 14
+        C 402 14 382 -8 382 -39
+        C 382 -70 402 -92 440 -92
+        L 552 -92 L 552 -52 L 448 -52
+        C 435 -52 428 -46 428 -39
+        C 428 -32 435 -26 448 -26
+        L 504 -26
+        C 542 -26 562 -4 562 29
+        C 562 62 542 84 504 84
+        L 324 84 L 324 -22
+        C 324 -38 315 -44 299 -44
+        L 242 -44 L 242 84 L 192 84 Z"/>
+      <path fill="url(#greenText)" fill-rule="evenodd" d="
+        M 0 -92 L 116 -92
+        C 162 -92 186 -64 186 -4
+        C 186 56 162 84 116 84
+        L 50 84 L 50 136 L 0 136 Z
+        M 50 -44 L 108 -44
+        C 129 -44 138 -30 138 -4
+        C 138 22 129 36 108 36
+        L 50 36 Z"/>
+      <path fill="url(#greenText)" d="
+        M 192 -154 L 242 -154 L 242 -92 L 310 -92
+        C 350 -92 374 -68 374 -26
+        L 374 44 L 496 44
+        C 509 44 516 38 516 29
+        C 516 20 509 14 496 14
+        L 440 14
+        C 402 14 382 -8 382 -39
+        C 382 -70 402 -92 440 -92
+        L 552 -92 L 552 -52 L 448 -52
+        C 435 -52 428 -46 428 -39
+        C 428 -32 435 -26 448 -26
+        L 504 -26
+        C 542 -26 562 -4 562 29
+        C 562 62 542 84 504 84
+        L 324 84 L 324 -22
+        C 324 -38 315 -44 299 -44
+        L 242 -44 L 242 84 L 192 84 Z"/>
+  </g>
+</svg>

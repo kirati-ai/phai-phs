@@ -5,6 +5,11 @@ edition = "2021"
 authors = ["Copyright (c) 2026 Phai Family by Monrak Net (Kirati Kittikhun)"]
 description = "แปลงโค้ดไผ่ · Phai Converter: a website in PHP (later TypeScript and more) made a phs site"
 
+[package.metadata.phai]
+# The program's icon (drawn from docs/brand/logo/phai-converter-logo.svg, ภาษาไผ่'s logo with a page of code going
+# into it: `phai-icon ico`), as Explorer, the taskbar and the window show it.
+icon = "phai-converter.ico"
+
 # Made with Phai Studio. Outside phai-phs's workspace: phs itself keeps no crate from outside.
 [workspace]
 

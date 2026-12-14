@@ -1171,3 +1171,11 @@ stream_context_create, http_get_last_response_headers, opcache_invalidate); conf
   `erp5` (แปลงล่าสุด), `net-try/standin.py` (AI + SMTP จำลอง), `net-try/drive.py` (ขับ API ของ ERP). ไม่มีเซิร์ฟเวอร์ของ session นี้ค้าง.
 - **วิธีลองซ้ำ:** `PHAI_TLS_NET=1 cargo test -p phs --lib net::` (ต่อเครื่องจริง), `cargo run -p phai-tls --example get -- HOST`
   (`PHAI_TLS_DEBUG=1` เห็นชนิด record และแหล่งที่ตอบการเพิกถอน); build ด้วย `CARGO_TARGET_DIR=target/k6` เมื่อ phs.exe ของ DesktopServer ถือ target/debug.
+
+## 2026-12-14 (ดึก): ไอคอนของแปลงโค้ดไผ่ (Studio's session)
+
+เจ้านาย: "อยากได้ icon phs converter", "ไปดู phs logo". ไอคอนทำจากโลโก้ของภาษาไผ่ที่เจ้านายใช้ (docs/brand/logo, วงรีแดง ขอบเขียว
+"phs" เขียวขอบขาว; ไม่ใช่ร่าง phs-mark.svg สีส้ม): วงรีอยู่ล่าง, หน้าโค้ดสีเทา "<?" มุมซ้ายบน, ลูกศรเขียวขอบขาวพาเข้าวงรี.
+`docs/brand/logo/phai-converter-logo.svg` (+ .png 256) → `apps/phai-converter/phai-converter.ico` ด้วย `phai-icon ico` (9 ขนาด 16-256),
+ชื่อใน Cargo.toml `[package.metadata.phai] icon`. ดูแล้ว: ไอคอนของ exe ใน Explorer และมุมหน้าต่างขึ้นถูก, 16/32/48 อ่านได้บนพื้นขาวและดำ.
+Studio ได้ skewX/skewY ใน phai-icon (ตัวอักษรเอียงของโลโก้) จากงานนี้.
