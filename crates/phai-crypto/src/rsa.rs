@@ -2,7 +2,7 @@
 //! and RSASSA-PSS (8.1.2, EMSA-PSS in 9.1.2, MGF1 in B.2.1), with SHA-256, SHA-384 and SHA-512.
 //! What certificates are signed with, and TLS 1.3's rsa_pss_rsae_* (RFC 8446 4.2.3).
 
-use crate::bignum::{cmp, from_be, to_be, Mont};
+use crate::bignum::{self, cmp, from_be, to_be, Mont};
 use crate::sha512::{sha384, Sha512};
 use crate::Sha256;
 
@@ -140,6 +140,194 @@ impl PublicKey {
         m2.extend(hash.digest(msg));
         m2.extend_from_slice(salt);
         hash.digest(&m2) == h
+    }
+}
+
+/// A private key: the public half and the primes (big-endian), with d = e^-1 mod (p-1)(q-1).
+/// From phai-os's rsa.rs (2026-12-14), its signing and reading; keys are not made here.
+#[derive(Clone)]
+pub struct PrivateKey {
+    pub n: Vec<u8>,
+    pub e: Vec<u8>,
+    pub d: Vec<u8>,
+    pub p: Vec<u8>,
+    pub q: Vec<u8>,
+}
+
+impl std::fmt::Debug for PrivateKey {
+    /// Never the secret parts in a log.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "PrivateKey({} bits)", self.n.len() * 8)
+    }
+}
+
+impl Drop for PrivateKey {
+    /// The secret parts wiped (as this crate's Limbs are).
+    fn drop(&mut self) {
+        crate::wipe(&mut self.d);
+        crate::wipe(&mut self.p);
+        crate::wipe(&mut self.q);
+    }
+}
+
+impl PrivateKey {
+    pub fn public(&self) -> PublicKey {
+        PublicKey { n: self.n.clone(), e: self.e.clone() }
+    }
+
+    /// RSASSA-PKCS1-v1_5 signing (RFC 8017 8.2.1). The message representative m is blinded
+    /// (m r^e, then times r^-1) with r from `rand`, and the signature is checked with the public
+    /// key before it is given (a fault never lets a wrong one out).
+    pub fn sign_pkcs1(&self, hash: Hash, msg: &[u8], rand: &mut dyn FnMut(&mut [u8])) -> Option<Vec<u8>> {
+        let public = self.public();
+        let k = public.k();
+        let t: Vec<u8> = hash.prefix().iter().copied().chain(hash.digest(msg)).collect();
+        if k < t.len() + 11 {
+            return None;
+        }
+        let mut em = vec![0x00, 0x01];
+        em.resize(k - t.len() - 1, 0xff);
+        em.push(0x00);
+        em.extend_from_slice(&t);
+        let limbs = k.div_ceil(4);
+        let n = from_be(&self.n, limbs)?;
+        if n[0] & 1 == 0 {
+            return None;
+        }
+        let m = Mont::new(n.clone());
+        let msg_rep = m.to(&from_be(&em, limbs)?);
+        // r: random below n, prime to n (it is, unless it shares p or q: then another)
+        let mut buf = vec![0u8; k];
+        // the primes at their own size: a modulus with high zero limbs would make reduce() crawl
+        let p_l = bignum::trim(&from_be(&self.p, limbs)?);
+        let q_l = bignum::trim(&from_be(&self.q, limbs)?);
+        if p_l[0] & 1 == 0 || q_l[0] & 1 == 0 {
+            return None;
+        }
+        let (mp, mq) = (Mont::new(p_l.clone()), Mont::new(q_l.clone()));
+        let r = loop {
+            rand(&mut buf);
+            buf[0] &= 0x7f;
+            let r = from_be(&buf, limbs)?;
+            let r = m.reduce_long(&r);
+            if bignum::bits(&r) > 64 && !bignum::is_zero(&mp.reduce_long(&r)) && !bignum::is_zero(&mq.reduce_long(&r)) {
+                break m.to(&r);
+            }
+        };
+        // r^-1 = r^(phi - 1) (Euler)
+        let (mut p1, mut q1) = (bignum::trim(&p_l), bignum::trim(&q_l));
+        bignum::sub_in(&mut p1, &[1]);
+        bignum::sub_in(&mut q1, &[1]);
+        let mut phi1 = bignum::mul(&p1, &q1);
+        bignum::sub_in(&mut phi1, &[1]);
+        let r_inv = m.pow(&r, &to_be(&phi1, phi1.len() * 4));
+        let blinded = m.mul(&msg_rep, &m.pow(&r, &self.e));
+        let s = m.mul(&m.pow(&blinded, &self.d), &r_inv);
+        let sig = to_be(&m.from(&s), k);
+        public.verify_pkcs1(hash, msg, &sig).then_some(sig)
+    }
+
+    /// RSAPrivateKey (RFC 8017 A.1.2) in DER: any of 2 primes (the CRT values unused).
+    pub fn from_der(b: &[u8]) -> Option<PrivateKey> {
+        let (body, rest) = der::take(b, 0x30)?;
+        if !rest.is_empty() {
+            return None;
+        }
+        let mut ints = Vec::new();
+        let mut r = body;
+        while !r.is_empty() {
+            let (i, more) = der::take(r, 0x02)?;
+            ints.push(der::unsigned(i));
+            r = more;
+        }
+        if ints.len() != 9 || ints[0] != [0u8; 0] && ints[0] != [0u8] {
+            return None;
+        }
+        let k = ints[1].len();
+        if !(128..=1024).contains(&k) {
+            return None;
+        }
+        let pad = |v: &[u8], len: usize| -> Option<Vec<u8>> { (v.len() <= len).then(|| [vec![0; len - v.len()], v.to_vec()].concat()) };
+        Some(PrivateKey { n: ints[1].clone(), e: ints[2].clone(), d: pad(&ints[3], k)?, p: pad(&ints[4], k / 2)?, q: pad(&ints[5], k / 2)? })
+    }
+
+    /// PrivateKeyInfo (PKCS #8, RFC 5208 5: what `BEGIN PRIVATE KEY` holds) of rsaEncryption.
+    pub fn from_pkcs8(b: &[u8]) -> Option<PrivateKey> {
+        let (body, rest) = der::take(b, 0x30)?;
+        if !rest.is_empty() {
+            return None;
+        }
+        let (_version, r) = der::take(body, 0x02)?;
+        let (alg, r) = der::take(r, 0x30)?;
+        let (oid, _) = der::take(alg, 0x06)?;
+        if oid != [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01] {
+            return None;
+        }
+        let (key, _) = der::take(r, 0x04)?;
+        PrivateKey::from_der(key)
+    }
+}
+
+/// Just enough DER (X.690) for the keys above (phai-os's).
+mod der {
+    /// An INTEGER's body as unsigned bytes (its sign byte dropped).
+    pub fn unsigned(b: &[u8]) -> Vec<u8> {
+        b[b.iter().position(|&x| x != 0).unwrap_or(b.len())..].to_vec()
+    }
+
+    /// One element with `tag`: its body and what follows. Lengths in the short or long form,
+    /// at most 4 bytes of length, never past the end.
+    pub fn take(b: &[u8], tag: u8) -> Option<(&[u8], &[u8])> {
+        if b.len() < 2 || b[0] != tag {
+            return None;
+        }
+        let (len, at) = if b[1] < 0x80 {
+            (b[1] as usize, 2)
+        } else {
+            let k = (b[1] & 0x7f) as usize;
+            if k == 0 || k > 4 || b.len() < 2 + k {
+                return None;
+            }
+            (b[2..2 + k].iter().fold(0usize, |a, &x| a << 8 | x as usize), 2 + k)
+        };
+        let end = at.checked_add(len)?;
+        (end <= b.len()).then(|| (&b[at..end], &b[end..]))
+    }
+}
+
+#[cfg(test)]
+mod private_tests {
+    use super::*;
+
+    fn unhex(s: &str) -> Vec<u8> {
+        let s = s.trim();
+        (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+    }
+
+    /// A 2048-bit key PHP 8.2's openssl made (PKCS #8) and its RSA-SHA512 signature of a Thai
+    /// message: PKCS #1 v1.5 is deterministic, so the signature made here is the same bytes, the
+    /// blinding notwithstanding (whatever r comes).
+    #[test]
+    fn signs_as_openssl_signs() {
+        let key = PrivateKey::from_pkcs8(&unhex(include_str!("../testdata/rsa-php-key.hex"))).expect("PHP's key read");
+        let want = unhex(include_str!("../testdata/rsa-php-sig-sha512.hex"));
+        let msg = "ไผ่ phai e-Tax".as_bytes();
+        for seed in [1u8, 2, 3] {
+            let mut ctr = 0u64;
+            let mut rand = |buf: &mut [u8]| {
+                for chunk in buf.chunks_mut(32) {
+                    let mut x = vec![seed];
+                    x.extend_from_slice(&ctr.to_be_bytes());
+                    ctr += 1;
+                    let h = crate::Sha256::digest(&x);
+                    chunk.copy_from_slice(&h[..chunk.len()]);
+                }
+            };
+            assert_eq!(key.sign_pkcs1(Hash::Sha512, msg, &mut rand).expect("signed"), want, "seed {seed}");
+        }
+        assert!(key.public().verify_pkcs1(Hash::Sha512, msg, &want));
+        assert!(PrivateKey::from_pkcs8(b"\x30\x03\x02\x01\x00").is_none(), "cut short");
+        assert!(format!("{key:?}").starts_with("PrivateKey(2048"), "no secret in a log");
     }
 }
 

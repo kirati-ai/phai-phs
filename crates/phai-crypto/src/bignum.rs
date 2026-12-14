@@ -96,8 +96,64 @@ pub fn is_zero(a: &[u32]) -> bool {
     a.iter().all(|&x| x == 0)
 }
 
+// ---- for RSA's private side (rsa.rs PrivateKey), from phai-os's bignum.rs (2026-12-14) ----------
+
+/// a * b, as many limbs as both together (schoolbook).
+pub fn mul(a: &[u32], b: &[u32]) -> Limbs {
+    let mut r = Limbs::zero(a.len() + b.len());
+    for (i, &x) in a.iter().enumerate() {
+        let mut c = 0u64;
+        for (j, &y) in b.iter().enumerate() {
+            let s = r[i + j] as u64 + x as u64 * y as u64 + c;
+            r[i + j] = s as u32;
+            c = s >> 32;
+        }
+        r[i + b.len()] = c as u32;
+    }
+    r
+}
+
+/// a * s, one limb longer.
+pub fn mul_small(a: &[u32], s: u32) -> Limbs {
+    let mut r = Limbs::zero(a.len() + 1);
+    let mut c = 0u64;
+    for (i, &x) in a.iter().enumerate() {
+        let t = x as u64 * s as u64 + c;
+        r[i] = t as u32;
+        c = t >> 32;
+    }
+    r[a.len()] = c as u32;
+    r
+}
+
+/// a / s and a mod s (s > 0).
+pub fn div_small(a: &[u32], s: u32) -> (Limbs, u32) {
+    let mut q = Limbs::zero(a.len());
+    let mut rem = 0u64;
+    for i in (0..a.len()).rev() {
+        let cur = (rem << 32) | a[i] as u64;
+        q[i] = (cur / s as u64) as u32;
+        rem = cur % s as u64;
+    }
+    (q, rem as u32)
+}
+
+/// The number of bits in a (0 for zero).
+pub fn bits(a: &[u32]) -> usize {
+    match a.iter().rposition(|&x| x != 0) {
+        Some(i) => 32 * i + 32 - a[i].leading_zeros() as usize,
+        None => 0,
+    }
+}
+
+/// a without its high zero limbs, at least one.
+pub fn trim(a: &[u32]) -> Limbs {
+    let n = a.iter().rposition(|&x| x != 0).map_or(1, |i| i + 1);
+    Limbs::from_slice(&a[..n])
+}
+
 /// a - b in place (a >= b); the borrow out.
-fn sub_in(a: &mut [u32], b: &[u32]) -> u32 {
+pub fn sub_in(a: &mut [u32], b: &[u32]) -> u32 {
     let mut borrow = 0i64;
     for i in 0..a.len() {
         let d = a[i] as i64 - b.get(i).copied().unwrap_or(0) as i64 - borrow;
@@ -108,7 +164,7 @@ fn sub_in(a: &mut [u32], b: &[u32]) -> u32 {
 }
 
 /// a + b in place; the carry out.
-fn add_in(a: &mut [u32], b: &[u32]) -> u32 {
+pub fn add_in(a: &mut [u32], b: &[u32]) -> u32 {
     let mut carry = 0u64;
     for i in 0..a.len() {
         let s = a[i] as u64 + b.get(i).copied().unwrap_or(0) as u64 + carry;
@@ -253,17 +309,52 @@ impl Mont {
         self.pow(x, &to_be(&e, self.n * 4))
     }
 
-    /// x mod m for any x of up to n limbs (by subtracting: for x below a few times m).
+    /// x mod m for any x of up to n limbs: by subtracting when x is below a few times m, else bit
+    /// by bit (shift and subtract), so a small m under a big x never takes long (phai-os's).
     pub fn reduce(&self, x: &[u32]) -> Limbs {
         // one buffer, big enough at once: resizing it never moves it (a longer x's high limbs
         // stay in its spare capacity, which the drop wipes too)
         let mut r = Limbs(Vec::with_capacity(self.n.max(x.len())));
         r.0.extend_from_slice(x);
         r.0.resize(self.n, 0);
-        while cmp(&r, &self.m) != std::cmp::Ordering::Less {
-            sub_in(&mut r, &self.m);
+        if bits(&r) <= bits(&self.m) + 1 {
+            while cmp(&r, &self.m) != std::cmp::Ordering::Less {
+                sub_in(&mut r, &self.m);
+            }
+            return r;
         }
-        r
+        let mut acc = Limbs::zero(self.n + 1);
+        for i in (0..bits(&r)).rev() {
+            let mut carry = (r[i / 32] >> (i % 32)) & 1;
+            for limb in acc.iter_mut() {
+                let nc = *limb >> 31;
+                *limb = (*limb << 1) | carry;
+                carry = nc;
+            }
+            if cmp(&acc, &self.m) != std::cmp::Ordering::Less {
+                sub_in(&mut acc, &self.m);
+            }
+        }
+        let mut out = Limbs::zero(self.n);
+        out.copy_from_slice(&acc[..self.n]);
+        out
+    }
+
+    /// x mod m for x of any length: its limbs taken from the top, each step x = x R + limb done as
+    /// to() of the part so far (x R mod m is mul(x, R^2) of the reduced x). From phai-os.
+    pub fn reduce_long(&self, x: &[u32]) -> Limbs {
+        let n = self.n;
+        let mut acc = Limbs::zero(n);
+        let mut chunks: Vec<&[u32]> = x.chunks(n).collect();
+        chunks.reverse();
+        for c in chunks {
+            // acc * 2^(32n) + c, mod m
+            let shifted = if is_zero(&acc) { acc.clone() } else { self.to(&acc) };
+            let mut c2 = Limbs::zero(n);
+            c2[..c.len()].copy_from_slice(c);
+            acc = self.add(&shifted, &self.reduce(&c2));
+        }
+        acc
     }
 
     pub fn limbs(&self) -> usize {

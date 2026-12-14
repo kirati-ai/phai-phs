@@ -36,6 +36,11 @@ Changes from phai-os:
   links: `conf::links`, `Ruleset::with_links`, forward and nat chains) and `conf::parse` passes over them; phai-sys's
   `account.rs` follows phai-os's VPN users. phs only parses its own firewall lines with `conf::parse`, which reads
   them as before: nothing changes for `phs serve`. Workspace tests 368 pass.
+- 2026-12-14 (ก5, e-Tax's openssl_sign): phai-os's RSA private side lifted by hand into PHS's own `rsa.rs` and
+  `bignum.rs` (both kept by the script): `PrivateKey` with `sign_pkcs1` and `from_der` (its key generation and
+  `to_der` left in phai-os), `from_pkcs8` new here; bignum's `mul`, `mul_small`, `div_small`, `bits`, `trim`,
+  `Mont::reduce_long`, and phai-os's bit-by-bit `Mont::reduce`, all on PHS's wiping `Limbs`; `PrivateKey`'s
+  secret parts wiped on drop. Test: a key and signature PHP 8.2's openssl made, signed again to the same bytes.
 - **For phai-os's session: `crates/TO-PHAI-OS.patch`** (2026-12-13, against phai-os `12e32aa`): every change above
   in one patch, 21 files of phai-http, phai-crypto, phai-sys, phai-beneath, phai-box (phai-fw's test is not in it).
   In phai-os: `git apply --ignore-whitespace ../phai-phs/crates/TO-PHAI-OS.patch` (checked: it applies cleanly),
