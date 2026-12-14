@@ -43,6 +43,8 @@ Changes from phai-os:
   secret parts wiped on drop. Test: a key and signature PHP 8.2's openssl made, signed again to the same bytes.
   Also new here (for phai-os to take): AES's inverse cipher (`Aes::decrypt`, FIPS 197 5.3) and `aes::cbc_decrypt`
   (SP 800-38A 6.2, PKCS #7 padding checked), tested on FIPS 197 C.1/C.3, SP 800-38A F.2.6 and PHP 8.2's openssl.
+  And `mac::Hash::Sha1`/`Sha512` (SHA-1 from phs's own), `mac::sha1`, `mac::pbkdf2` (RFC 8018 5.2, at most 10 million
+  iterations), tested on RFC 6070 and PHP's hash_pbkdf2 / hash_hmac.
 - **For phai-os's session: `crates/TO-PHAI-OS.patch`** (2026-12-13, against phai-os `12e32aa`): every change above
   in one patch, 21 files of phai-http, phai-crypto, phai-sys, phai-beneath, phai-box (phai-fw's test is not in it).
   In phai-os: `git apply --ignore-whitespace ../phai-phs/crates/TO-PHAI-OS.patch` (checked: it applies cleanly),

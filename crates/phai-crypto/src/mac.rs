@@ -1,6 +1,7 @@
 //! HMAC (RFC 2104, FIPS 198-1) with SHA-256 or SHA-384, and HKDF (RFC 5869): the key derivation
 //! TLS 1.3 builds its whole key schedule on (RFC 8446 section 7.1), over the hash of the cipher
-//! suite (SHA-384 for TLS_AES_256_GCM_SHA384).
+//! suite (SHA-384 for TLS_AES_256_GCM_SHA384). Also SHA-1 and SHA-512, and PBKDF2 (RFC 8018 5.2):
+//! what a PKCS #12 file's key and MAC are made with (phs's openssl_pkcs12_read).
 
 use crate::sha512::Sha512;
 use crate::Sha256;
@@ -10,6 +11,9 @@ use crate::Sha256;
 pub enum Hash {
     Sha256,
     Sha384,
+    /// Only where an old format asks for it (PKCS #12's MAC and PBKDF2's default PRF).
+    Sha1,
+    Sha512,
 }
 
 impl Hash {
@@ -18,14 +22,16 @@ impl Hash {
         match self {
             Hash::Sha256 => 32,
             Hash::Sha384 => 48,
+            Hash::Sha1 => 20,
+            Hash::Sha512 => 64,
         }
     }
 
     /// The block length HMAC pads its key to.
     fn block(self) -> usize {
         match self {
-            Hash::Sha256 => 64,
-            Hash::Sha384 => 128,
+            Hash::Sha256 | Hash::Sha1 => 64,
+            Hash::Sha384 | Hash::Sha512 => 128,
         }
     }
 
@@ -41,6 +47,9 @@ impl Hash {
 pub enum Digest {
     Sha256(Sha256),
     Sha384(Sha512),
+    /// SHA-1's input, hashed at the end (only short inputs come: HMAC's blocks).
+    Sha1(Vec<u8>),
+    Sha512(Sha512),
 }
 
 impl Digest {
@@ -48,6 +57,8 @@ impl Digest {
         match h {
             Hash::Sha256 => Digest::Sha256(Sha256::new()),
             Hash::Sha384 => Digest::Sha384(Sha512::new384()),
+            Hash::Sha1 => Digest::Sha1(Vec::new()),
+            Hash::Sha512 => Digest::Sha512(Sha512::new()),
         }
     }
 
@@ -55,6 +66,8 @@ impl Digest {
         match self {
             Digest::Sha256(s) => s.update(data),
             Digest::Sha384(s) => s.update(data),
+            Digest::Sha1(b) => b.extend_from_slice(data),
+            Digest::Sha512(s) => s.update(data),
         }
     }
 
@@ -62,8 +75,93 @@ impl Digest {
         match self {
             Digest::Sha256(s) => s.finish().to_vec(),
             Digest::Sha384(s) => s.finish()[..48].to_vec(),
+            Digest::Sha1(mut b) => {
+                let h = sha1(&b).to_vec();
+                crate::zeroize(&mut b);
+                h
+            }
+            Digest::Sha512(s) => s.finish().to_vec(),
         }
     }
+}
+
+/// SHA-1 (FIPS 180-4 6.1; phs's own, php::hash::sha1). Broken for signatures: only for the old
+/// formats that name it.
+pub fn sha1(data: &[u8]) -> [u8; 20] {
+    let mut h: [u32; 5] = [0x6745_2301, 0xEFCD_AB89, 0x98BA_DCFE, 0x1032_5476, 0xC3D2_E1F0];
+    let mut msg = data.to_vec();
+    let bits = (data.len() as u64).wrapping_mul(8);
+    msg.push(0x80);
+    while msg.len() % 64 != 56 {
+        msg.push(0);
+    }
+    msg.extend_from_slice(&bits.to_be_bytes());
+    let mut w = [0u32; 80];
+    for block in msg.chunks(64) {
+        for (t, c) in block.chunks(4).enumerate() {
+            w[t] = u32::from_be_bytes([c[0], c[1], c[2], c[3]]);
+        }
+        for t in 16..80 {
+            w[t] = (w[t - 3] ^ w[t - 8] ^ w[t - 14] ^ w[t - 16]).rotate_left(1);
+        }
+        let [mut a, mut b, mut c, mut d, mut e] = h;
+        for (t, wt) in w.iter().enumerate() {
+            let (f, k) = match t {
+                0..=19 => ((b & c) | (!b & d), 0x5A82_7999),
+                20..=39 => (b ^ c ^ d, 0x6ED9_EBA1),
+                40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1B_BCDC),
+                _ => (b ^ c ^ d, 0xCA62_C1D6),
+            };
+            let tmp = a.rotate_left(5).wrapping_add(f).wrapping_add(e).wrapping_add(k).wrapping_add(*wt);
+            e = d;
+            d = c;
+            c = b.rotate_left(30);
+            b = a;
+            a = tmp;
+        }
+        for (x, y) in h.iter_mut().zip([a, b, c, d, e]) {
+            *x = x.wrapping_add(y);
+        }
+    }
+    crate::zeroize(&mut msg);
+    let mut out = [0u8; 20];
+    for (i, x) in h.iter().enumerate() {
+        out[4 * i..4 * i + 4].copy_from_slice(&x.to_be_bytes());
+    }
+    out
+}
+
+/// Most PBKDF2 iterations taken: a file asking more (a page held for hours) is refused.
+pub const PBKDF2_MAX_ITERATIONS: u32 = 10_000_000;
+
+/// PBKDF2 (RFC 8018 5.2) with HMAC over `h`: `len` bytes; None for no iterations or more than
+/// [`PBKDF2_MAX_ITERATIONS`].
+pub fn pbkdf2(h: Hash, password: &[u8], salt: &[u8], iterations: u32, len: usize) -> Option<Vec<u8>> {
+    if iterations == 0 || iterations > PBKDF2_MAX_ITERATIONS {
+        return None;
+    }
+    let mut out = Vec::with_capacity(len);
+    let mut block = 1u32;
+    while out.len() < len {
+        let mut s = salt.to_vec();
+        s.extend_from_slice(&block.to_be_bytes());
+        let mut u = hmac(h, password, &s);
+        let mut t = u.clone();
+        for _ in 1..iterations {
+            let next = hmac(h, password, &u);
+            crate::zeroize(&mut u);
+            u = next;
+            for (x, y) in t.iter_mut().zip(&u) {
+                *x ^= y;
+            }
+        }
+        crate::zeroize(&mut u);
+        let take = (len - out.len()).min(t.len());
+        out.extend_from_slice(&t[..take]);
+        crate::zeroize(&mut t);
+        block += 1;
+    }
+    Some(out)
 }
 
 /// HMAC of `data` under `key` with the hash `h`.
@@ -219,5 +317,27 @@ mod tests {
         let prk = hkdf_extract(&[], &[0x0b; 22]);
         assert_eq!(hex(&prk), "19ef24a32c717b167f33a91d6f648bdf96596776afdb6377ac434c1c293ccb04");
         assert_eq!(hex(&hkdf_expand(&prk, &[], 42)), "8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8");
+    }
+
+    /// PBKDF2: RFC 6070's SHA-1 vectors, and SHA-256 / SHA-512 (a Thai password) as PHP 8.2's
+    /// hash_pbkdf2 gives them; HMAC-SHA-512 as PHP's hash_hmac; SHA-1 of FIPS 180's "abc".
+    #[test]
+    fn pbkdf2_as_rfc_6070_and_php() {
+        let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+        assert_eq!(hex(&sha1(b"abc")), "a9993e364706816aba3e25717850c26c9cd0d89d");
+        assert_eq!(hex(&pbkdf2(Hash::Sha1, b"password", b"salt", 1, 20).unwrap()), "0c60c80f961f0e71f3a9b524af6012062fe037a6");
+        assert_eq!(hex(&pbkdf2(Hash::Sha1, b"password", b"salt", 2, 20).unwrap()), "ea6c014dc72d6f8ccd1ed92ace1d41f0d8de8957");
+        assert_eq!(hex(&pbkdf2(Hash::Sha1, b"password", b"salt", 4096, 20).unwrap()), "4b007901b765489abead49d926f721d065a429c1");
+        assert_eq!(hex(&pbkdf2(Hash::Sha256, b"password", b"salt", 4096, 32).unwrap()), "c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134a");
+        assert_eq!(
+            hex(&pbkdf2(Hash::Sha512, "ไผ่".as_bytes(), b"salt", 1000, 64).unwrap()),
+            "b781ae38263e69784c15a499d9d8a047f45585bd69f5372b418a93e316b5317cc124ecd1f6d4b1eab937dc1a1af06d9e24ed74046e5bc2f205a72ebc4f9f645b"
+        );
+        assert_eq!(
+            hex(&hmac(Hash::Sha512, b"key", b"data")),
+            "3c5953a18f7303ec653ba170ae334fafa08e3846f2efe317b87efce82376253cb52a8c31ddcde5a3a2eee183c2b34cb91f85e64ddbc325f7692b199473579c58"
+        );
+        assert_eq!(pbkdf2(Hash::Sha256, b"p", b"s", 0, 32), None);
+        assert_eq!(pbkdf2(Hash::Sha256, b"p", b"s", PBKDF2_MAX_ITERATIONS + 1, 32), None, "a file asking for hours");
     }
 }
