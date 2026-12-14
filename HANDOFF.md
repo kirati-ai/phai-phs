@@ -1057,3 +1057,16 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
 - 09 11: AI ปิด (PHP เองล้มทั้งชุด) · 11 11: `php bin/phai` ตรง ๆ (ทดสอบของ ERP ต้องรับคำสั่งจาก env) · 07: ข้อเดียวกับ PHP
 - 14 36: "boss signs with his saved signature" 503 เกิน 30 วินาที (`/invoices/IV2026110001/print` ก็เกิน 30 วินาทีใน e2e-phs-dev9.log): หน้าพิมพ์ช้าบน debug build: วัดกับ release
 - phs dev ของรอบนี้ยังฟังที่ 8081 (PID 13380 ของ session นี้)
+
+## 2026-12-14: Phai Converter หน้า 2 (ตรวจและแปลง) และ e-Tax บน phs
+- **Phai Converter (ad9db2d):** ฟอร์มมี `tabs` ที่ซ่อน (`pages`, แบบ template wizard ของ Studio) หน้า 0 ตั้งค่า หน้า 1 ตรวจและแปลง.
+  `src/run.rs`: ตรวจในโปรแกรม (phs_convert::read_site: ตัวเลข + รายการจุดต้องดู สูงสุด 3,000 แถว) แล้ว `phs convert --out` เป็นโปรแกรมแยก
+  (หยุดได้) แล้ว `phs convert-db` เมื่อย้ายฐาน (รหัสผ่านทาง env PHS_DB_PASSWORD เท่านั้น). `run_one` ยกมาจาก Studio apps/studio/src/php_convert.rs.
+  เทสต์ 7 ตัวผ่าน; บนหน้าต่างจริงกับสำเนา ERP: 598 ไฟล์ 57,211 บรรทัด อ่านไม่ได้ 0 จุดต้องดู 24, เขียนเสร็จ 6.1 วินาที.
+  **ยังไม่ทำ:** คำอธิบายจุดต้องดู (Hard.what) เป็นอังกฤษ: ให้ phs-convert ให้ภาษาไทยก่อน; ตัวเลข 24 (จุดในโค้ด) ต่างจาก 119 ในรายงาน
+  (จุดในหน้าจอ views) ควรแสดงทั้งสองแบบ; ตรวจขั้น 1 หยุดกลางทางไม่ได้ (ผลถูกทิ้ง); หน้า 3 ลองรัน, หน้า 4 ผล; ลากโฟลเดอร์มาวาง.
+- **e-Tax (898ccee):** สาเหตุที่ชุด 08 ได้ JSON แทน XML: Xades.php ทำ UUID ด้วย `$b[6] = chr(...)` บน random_bytes (เขียนสตริงตามตำแหน่ง)
+  ที่ phs ไม่รองรับ และ createElement('ram:ID') ที่ phs โยน Namespace Error. แก้ทั้งสอง ตรงกับ PHP ทุกไบต์ (procs.php),
+  ลายเซ็น XAdES ที่ phs ทำ ตรวจด้วย openssl_verify ของ PHP ผ่าน (1). ยังต้องรันชุด 08 ทั้งชุดอีกรอบ (phs dev ต้องเริ่มด้วย
+  `PHS_DB=mysql://phs:...@127.0.0.1:3397` ไม่งั้นเว็บเขียนฐานลง data/ ของตัวเอง).
+- ข้อสังเกต: PHP 8 `$s = ''; $s['k'] = 1` ไม่แปลงเป็น array แล้ว (Error) แต่ rt ยังแปลง (set_path แถว `Value::Str(s) if s.is_empty()`) ยังไม่แก้
