@@ -768,6 +768,9 @@ mod tests {
         assert_eq!(resolve("https://a.com/x/y?z", "n"), "https://a.com/x/n");
         assert_eq!(resolve("https://a.com/x/y", "//b.com/m"), "https://b.com/m");
         assert_eq!(resolve("https://a.com", "http://c.com/"), "http://c.com/");
+        // the ERP's AI turns itself on only when curl is there (Chat::enabled)
+        assert!(super::super::text::extension_loaded(&[Value::from("curl")]).truthy());
+        assert!(super::super::text::extension_loaded(&[Value::from("openssl")]).truthy());
     }
 
     #[test]

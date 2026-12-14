@@ -1131,3 +1131,17 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
   คนอื่นเซ็น/เก่า/อนาคต/responder ที่ได้รับมอบและไม่ได้, CRL, ที่อยู่ในใบรับรอง). การเชื่อมต่อครั้งแรกช้าลง (google 137→466 ms)
 - ยังไม่ได้ทำ: stream_context_create (http),
   http_get_last_response_headers, การทดสอบผ่านหน้า ERP ที่แปลงแล้ว, กุญแจแบบทนควอนตัม (X25519MLKEM768), ECH
+
+## 2026-12-14 (ต่อ): curl และอีเมลผ่านหน้า ERP ที่แปลงแล้ว (Studio's session)
+
+เจ้านาย: "Yes, test ERP". แปลง ERP (scratchpad `erp-php`) ใหม่เป็น `erp4` ด้วย phs วันนี้ (5.4 วินาที; ฟังก์ชันที่ขาดเหลือ 3:
+stream_context_create, http_get_last_response_headers, opcache_invalidate); config และ data/site.phdb คัดลอกจาก erp3
+(port ฐานข้อมูลใน config ของสำเนาเปลี่ยนเป็น 3399 กันไม่ให้แตะ MySQL จริง 3306); `phs dev` build 298 วินาที.
+สคริปต์ `net-try/drive.py` (scratchpad, ไม่ commit) ใช้ API ของ ERP เอง: login tester, PUT /api/settings/etax, POST
+/api/settings/etax/test, PUT /api/settings/ai, POST /api/ai/chat. `ai.endpoint` ใส่ใน config ของสำเนา (หน้าตั้งค่าไม่มีช่องนี้).
+- เซิร์ฟเวอร์จำลอง (`net-try/standin.py`): อีเมลทดสอบ 200 (0.64 s) อีเมลที่รับได้ถอดหัวเรื่องและเนื้อความไทยถูก; AI 200 (1.14 s)
+  คำถามไทยไปถึงพร้อม x-api-key และ anthropic-version คำตอบกลับมาในหน้า
+- ของจริงไม่ใช้บัญชี: smtp.gmail.com:587 STARTTLS แล้ว Gmail ตอบ 530 Authentication Required กลับมาในหน้า (Gmail ตอบอย่างนี้หลัง
+  STARTTLS เท่านั้น = TLS ผ่าน stream_socket_enable_crypto จริง), api.anthropic.com ด้วย key ปลอม: 401 invalid x-api-key กลับมาเป็น 502
+- แก้: `extension_loaded('curl')` และ `'openssl'` ตอบ true (Chat::enabled ของ ERP ตรวจ curl: AI เปิดไม่ได้ถ้าไม่ตอบ)
+- หลังแปลง CSRF token ของ session ใหม่ถูกสร้างเมื่อเปิดหน้าถัดไป (เหมือน PHP)

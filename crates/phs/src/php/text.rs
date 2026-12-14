@@ -1912,7 +1912,7 @@ pub fn set_time_limit(a: &[Value]) -> Value {
 pub fn extension_loaded(a: &[Value]) -> Value {
     let n = s(a, 0).to_ascii_lowercase();
     Value::Bool(match n.as_str() {
-        "core" | "standard" | "date" | "pcre" | "json" | "mbstring" | "ctype" | "hash" | "spl" | "filter" | "random" | "zip" | "zlib" | "session" | "reflection" => true,
+        "core" | "standard" | "date" | "pcre" | "json" | "mbstring" | "ctype" | "hash" | "spl" | "filter" | "random" | "zip" | "zlib" | "session" | "reflection" | "curl" | "openssl" => true,
         "pdo" | "pdo_mysql" => super::rt::class("PDO").is_some(),
         _ => false,
     })
