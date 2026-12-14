@@ -996,3 +996,8 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
     PBKDF2 (RFC 8018 5.2) ยังไม่มี, KDF ของ PKCS#12 (RFC 7292 ภาคผนวก B.2) ยังไม่มี, 3DES (SP 800-67) และ RC2 (RFC 2268) ยังไม่มี.
     ไฟล์ทดสอบ: ทำด้วย php82 แบบ e2e 08 (openssl.cnf เล็ก ๆ ใน temp, openssl_pkcs12_export) และแบบเก่า (`'encrypt_key_cipher'`? หรือ
     php82 + legacy.dll ที่ D:\DesktopServer\php82\extras\ssl) ; ค่า OPENSSL_ALGO_SHA1=1 SHA224=6 SHA256=7 SHA384=8 SHA512=9
+  - **ความคืบหน้า openssl (2026-12-14 15:00):** phai-crypto มีแล้ว: PrivateKey sign (d403659), AES decrypt + cbc_decrypt (7823ac6),
+    HMAC SHA-1/512 + pbkdf2 (ddcdfcd). ข้อมูลทดสอบจาก php82: `crates/phs/tests/data/test.p12` (+ README, ผลของ pkcs12_read,
+    x509_parse, sign). **ขั้นต่อไป:** เขียน `crates/phs/src/php/openssl.rs` (DER, PFX → bags → PBES2 → PKCS#8 → PEM "BEGIN PRIVATE
+    KEY"; cert → PEM "BEGIN CERTIFICATE"; MAC ตรวจด้วย KDF ของ PKCS#12 ภาคผนวก B.2 (ID 3) ไม่ใช่ PBKDF2; รหัสผ่านของ MAC เป็น BMPString
+    + 00 00, ของ PBES2 เป็น UTF-8) แล้ว test เทียบ json ทั้งสามไฟล์; จากนั้น 3DES/RC2 ของไฟล์แบบเก่า, แล้ว DOMDocument + C14N
