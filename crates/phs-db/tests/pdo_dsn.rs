@@ -55,5 +55,13 @@ fn the_dsn_names_the_database_when_phs_db_names_only_the_server() {
     let byname = rt::new("PDO", &mut [v("mysql:dbname=inst"), v("phs"), v("")]).unwrap();
     let st = call(&byname, "query", &[v("SELECT co_name FROM co")]).unwrap();
     assert_eq!(call(&st, "fetchColumn", &[]).unwrap().string(), "บริษัท");
+    // a request's connections are closed at its end, as PHP's: then the database can be dropped
+    // (phai-sql refuses while a connection uses it), and no USE or SET reaches the next request
+    let other = rt::new("PDO", &mut [v("mysql:host=x"), v("phs"), v("")]).unwrap();
+    assert!(call(&other, "exec", &[v("DROP DATABASE inst")]).is_err(), "still in use by this request");
+    phs::php::rt::end_request();
+    let fresh = rt::new("PDO", &mut [v("mysql:host=x"), v("phs"), v("")]).unwrap();
+    call(&fresh, "exec", &[v("DROP DATABASE inst")]).expect("dropped once the request's connections are closed");
+    assert!(call(&fresh, "exec", &[v("CREATE TABLE t2 (x INT)")]).is_err(), "the new connection has no USE of the last request");
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -228,7 +228,10 @@ pub fn serve(req: &Incoming, entry: &str) -> Outgoing {
     begin(req);
     let mut scope = Array::new();
     let t = super::include::include("require", &rt::site_path(entry), &mut scope).err();
-    finish(t)
+    let out = finish(t);
+    drop(scope);
+    rt::end_request();
+    out
 }
 
 /// The end of the request: `t` an exception nothing caught (the site's handler gets it, else a

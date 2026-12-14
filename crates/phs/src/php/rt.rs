@@ -292,6 +292,26 @@ thread_local! {
 
 /// A new request: static properties, globals and what was echoed start again, as PHP starts
 /// every request anew.
+/// What a library lets go when a request ends (phs-db: the connections a page opened, as PHP
+/// closes them, so no `USE`, `SET` or open transaction of one request reaches the next).
+static REQUEST_END: std::sync::Mutex<Vec<fn()>> = std::sync::Mutex::new(Vec::new());
+
+/// `f` runs at the end of every request ([`end_request`]); once however often it is given.
+pub fn on_request_end(f: fn()) {
+    let mut l = REQUEST_END.lock().unwrap_or_else(|e| e.into_inner());
+    if !l.iter().any(|g| std::ptr::fn_addr_eq(*g, f)) {
+        l.push(f);
+    }
+}
+
+/// A request is over: what libraries hold for it let go ([`on_request_end`]).
+pub fn end_request() {
+    let l: Vec<fn()> = REQUEST_END.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    for f in l {
+        f();
+    }
+}
+
 pub fn begin_request() {
     // a box a closure holds that holds the closure (`$walk = function () use (&$walk)`) is a ring
     // nothing else frees: emptied here, as PHP frees what a request made

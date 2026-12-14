@@ -55,7 +55,8 @@ const ATTR_CLIENT_VERSION: i64 = 5;
 const ATTR_AUTOCOMMIT: i64 = 0;
 
 thread_local! {
-    /// The thread's connections, opened by the first `new PDO` and kept: one (key "") unless
+    /// The thread's connections, opened by the first `new PDO`, closed when the request ends
+    /// ([`close_all`]): one (key "") unless
     /// the DSN's database counts ([`dsn_database`]), then one for each database name.
     static DB: RefCell<std::collections::HashMap<String, Rc<Db>>> = RefCell::new(std::collections::HashMap::new());
 }
@@ -85,6 +86,14 @@ fn key_of(o: &Value) -> String {
 /// Gives rt PDO's classes (a converted site's `ready()` calls it before `rt::register`).
 pub fn ready() {
     rt::register_lib(CLASSES);
+    rt::on_request_end(close_all);
+}
+
+/// The thread's connections closed, as PHP closes a request's at its end (a transaction left
+/// open rolled back; the next request's `new PDO` connects again).
+pub fn close_all() {
+    let all = DB.with(|d| std::mem::take(&mut *d.borrow_mut()));
+    drop(all);
 }
 
 fn arg(a: &[Value], i: usize) -> Value {

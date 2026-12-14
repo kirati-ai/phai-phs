@@ -972,3 +972,7 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
   - **กำลังทำ:** `$x .= y` ของ phs คัดลอกทั้งสตริงทุกครั้ง (O(n²)): Installer::statements() ตัด seeds/10_geography.sql (692 KB, INSERT
     เดียว) ทีละไบต์ ค้างเกิน 300 วินาที. แผน: `Value::Str(Arc<String>)`, `Value::Bytes(Arc<Bin>)` (Bin จำว่า UTF-8 ถูกถึงไหน, เสียแน่หรือแค่
     หางไม่ครบ) และ `rt::append(&mut x, &y)` ต่อในที่เมื่อไม่มีใครถือร่วม (Arc::make_mut); converter เขียน `.=` บนตัวแปรเป็น rt::append
+  - **ทำแล้ว:** `.=` ต่อในที่ (5d5bad4): install ของ ERP บน phs ผ่านแล้ว; connection ของ PDO ปิดเมื่อจบ request อย่าง PHP (`rt::on_request_end`,
+    `pdo::close_all`): เดิมค้างไว้ข้าม request ทำให้ USE/SET/transaction ของ request ก่อนติดไป และ DROP DATABASE ของ e2e ถูก phai-sql ปฏิเสธ
+  - phai-sql (บอก session ของมัน, ไม่ได้แก้ที่นั่น): `SELECT DATABASE()` เมื่อยังไม่เลือกฐานให้ 1046 แต่ MySQL ให้ NULL; `DROP DATABASE`
+    ขณะ connection อื่นใช้อยู่ phai-sql ปฏิเสธ (1235) แต่ MySQL ทำได้
