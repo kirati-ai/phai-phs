@@ -157,6 +157,7 @@ function main(): void
     echo bin2hex($raw), ' ', strlen($raw), ' ', bin2hex(strval("\xff\xfe")), ' ', bin2hex((string) "\xc3"), "\n";
     echo json_encode(zips($dir), JSON_UNESCAPED_UNICODE), "\n";
     echo json_encode(zlib()), "\n";
+    echo json_encode([extension_loaded('zip'), extension_loaded('zlib'), extension_loaded('no_such_thing')]), "\n";
     foreach (glob("$dir/*") as $f) {
         unlink($f);
     }

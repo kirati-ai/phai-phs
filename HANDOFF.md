@@ -952,3 +952,15 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
   CONVERT.md: ฟังก์ชันที่ยังไม่มี 31 → 21 (curl_*, openssl_*, getimagesizefromstring, stream_socket_* ...)
 - ต้องรู้: Edge ครั้งแรกของเครื่องช้า (PHP ครั้งแรก 78 วินาที) phs dev ตัดหน้าที่เกิน 30 วินาที (503) ครั้งต่อไป ~10 วินาที. เครื่องที่ใช้
   `phai-pdf` (Phai Server) ไม่มีปัญหานี้
+- **ต่อ ก5 (2026-12-14 บ่าย): tests/e2e ของบัญชีไผ่** (กำลังทำ; ทุกอย่างใน scratchpad ของ session ไม่ใช่ที่เก็บ):
+  - phs-db: เมื่อ `PHS_DB` ชี้ MySQL server **โดยไม่ระบุฐาน** (`mysql://user:pw@host:port`) PDO ใช้ `dbname` ใน DSN อย่าง PHP (ตัวติดตั้งของเว็บ:
+    ต่อ server, `CREATE DATABASE`, แล้วต่อด้วยชื่อ) connection แยกตามชื่อ; `PHS_DB` ที่ระบุฐานหรือไฟล์ของเว็บเอง: เหมือนเดิม (tests/pdo_dsn.rs)
+  - `extension_loaded`: pdo/pdo_mysql (เมื่อมี phs-db), zip, zlib, session, reflection ตอบ true (ตัวติดตั้งของ ERP ตรวจ pdo_mysql)
+  - วิธีรัน e2e: สำเนา ERP `e2e-php` (tests/e2e แก้ใน **สำเนา** เท่านั้น: `PHAI_DB_PORT` เพราะ DSN เดิมไม่มี port = 3306 คือ MySQL จริงของ
+    DesktopServer ห้ามแตะ; `PHAI_SITE` = โฟลเดอร์ของเว็บที่ทดสอบ สำหรับ config.php/storage) ฝั่ง PHP: php -S 8097 + phai-sql-server
+    `e2e-data` :3398; ฝั่ง phs: `phs convert e2e-php --out e2e-phs`, phai-sql-server `e2e-data2` :3397, `PHS_DB=mysql://phs:PW@127.0.0.1:3397 phs dev --listen 127.0.0.1:8081`
+  - ผล PHP (baseline บน phai-sql-server): install 39, master 78, inventory 98, purchase 99, sales 97 ok; production 80 ok + 1 FAIL
+    (URL ภาษาไทยไป php -S), accounting 182, ai 0 (FAIL ใน PHP เอง) ...
+  - phs: install ตกที่ `Table 'phaierp_e2e.co_mstr' doesn't exist` หลังสร้าง schema; ทำซ้ำใน test กับ phai-sql ปัจจุบันไม่เจอ
+    (tests/pdo_dsn.rs ผ่าน) ตัว phai-sql-server.exe release ที่ใช้เป็นของ 2026-12-13 13:37 (เก่ากว่า HEAD): กำลัง build จาก HEAD
+    (git archive, ไม่เอางานค้างของ session อื่นใน src/server) แล้วลองใหม่

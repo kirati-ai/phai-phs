@@ -7,7 +7,9 @@
 //! Which database: the site's, as every phs site's (`PHS_DB`, else `data/site.phdb`); the DSN the
 //! PHP gives (`mysql:host=...;dbname=...`), its user and its password are not used: a converted
 //! site's database is phs's to say (ก2 made its MySQL a Phai SQL file), and its password is never
-//! in its code. A site that wants another gives `PHS_DB`. A Phai SQL file is reached through
+//! in its code. A site that wants another gives `PHS_DB`. When `PHS_DB` names a MySQL server and no
+//! database on it (`mysql://user:password@host:port`), the DSN's `dbname` says which, as in PHP (a
+//! site that installs itself: `CREATE DATABASE`, then connects to it by name), one connection each. A Phai SQL file is reached through
 //! phai-sql's own MySQL server, in this process ([`address`]): the site's SQL is MySQL's, and
 //! phai-sql answers it as MySQL does (DECIMAL with its digits, SHOW COLUMNS, which table a
 //! column came from, MySQL's error codes), once, there.
@@ -53,8 +55,31 @@ const ATTR_CLIENT_VERSION: i64 = 5;
 const ATTR_AUTOCOMMIT: i64 = 0;
 
 thread_local! {
-    /// The thread's connection, opened by the first `new PDO` and kept.
-    static DB: RefCell<Option<Rc<Db>>> = const { RefCell::new(None) };
+    /// The thread's connections, opened by the first `new PDO` and kept: one (key "") unless
+    /// the DSN's database counts ([`dsn_database`]), then one for each database name.
+    static DB: RefCell<std::collections::HashMap<String, Rc<Db>>> = RefCell::new(std::collections::HashMap::new());
+}
+
+/// Whether the DSN's `dbname` picks the database: `PHS_DB` names a MySQL server with no database.
+fn dsn_counts() -> bool {
+    let a = crate::address();
+    let Some((_, rest)) = a.split_once("://") else { return false };
+    let place = rest.rsplit_once('@').map_or(rest, |(_, p)| p);
+    a.split_once("://").is_some_and(|(k, _)| matches!(k.to_ascii_lowercase().as_str(), "mysql" | "mariadb" | "phai-sql-server")) && place.split_once('/').is_none_or(|(_, d)| d.is_empty())
+}
+
+/// The DSN's `dbname=` (`mysql:host=...;port=...;dbname=x;charset=...`), "" without one.
+fn dsn_database(dsn: &str) -> String {
+    let body = dsn.split_once(':').map_or(dsn, |(_, b)| b);
+    body.split(';').find_map(|kv| kv.split_once('=').filter(|(k, _)| k.trim().eq_ignore_ascii_case("dbname")).map(|(_, v)| v.trim().to_string())).unwrap_or_default()
+}
+
+/// The connection key an object holds (a PDO, or a statement made by one).
+fn key_of(o: &Value) -> String {
+    match rt::prop(o, "\0db") {
+        Value::Null => String::new(),
+        k => k.string().to_string(),
+    }
 }
 
 /// Gives rt PDO's classes (a converted site's `ready()` calls it before `rt::register`).
@@ -168,12 +193,19 @@ fn address() -> Result<String, Throw> {
     .map_err(|e| pdo_error("HY000", 2002, &format!("phai-sql: {e}")))
 }
 
-fn db() -> Result<Rc<Db>, Throw> {
-    if let Some(d) = DB.with(|d| d.borrow().clone()) {
+fn db(key: &str) -> Result<Rc<Db>, Throw> {
+    if let Some(d) = DB.with(|d| d.borrow().get(key).cloned()) {
         return Ok(d);
     }
-    let d = Rc::new(crate::open_at(&address()?).map_err(|e| pdo_error("HY000", 2002, &e.to_string()))?);
-    DB.with(|x| *x.borrow_mut() = Some(d.clone()));
+    let at = if key.is_empty() || !dsn_counts() {
+        address()?
+    } else {
+        // the server PHS_DB names, the DSN's database on it (escaped as an address part)
+        let name: String = key.bytes().map(|b| if b.is_ascii_alphanumeric() || b"_-$".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+        format!("{}/{name}", address()?.trim_end_matches('/'))
+    };
+    let d = Rc::new(crate::open_at(&at).map_err(|e| pdo_error("HY000", 2002, &e.to_string()))?);
+    DB.with(|x| x.borrow_mut().insert(key.to_string(), d.clone()));
     Ok(d)
 }
 
@@ -255,7 +287,9 @@ fn param(x: &Value) -> Result<Option<String>, Throw> {
 // ---- PDO -------------------------------------------------------------------------------------
 
 fn pdo_construct(ctx: &Ctx, a: &mut [Value]) -> R {
-    let d = db()?;
+    let key = if dsn_counts() { dsn_database(&arg(a, 0).string()) } else { String::new() };
+    rt::set_prop(&ctx.this, "\0db", v(key.as_str()))?;
+    let d = db(&key)?;
     // a transaction an earlier request of this thread left open: undone
     if d.in_transaction() {
         let _ = d.rollback();
@@ -293,7 +327,7 @@ fn pdo_get_attribute(ctx: &Ctx, a: &mut [Value]) -> R {
         ATTR_EMULATE_PREPARES => Value::Bool(false),
         ATTR_AUTOCOMMIT => Value::Bool(true),
         ATTR_DRIVER_NAME => rt::prop(&ctx.this, "\0driver"),
-        ATTR_SERVER_VERSION => v(format!("8.0.0 ({})", db()?.kind()).as_str()),
+        ATTR_SERVER_VERSION => v(format!("8.0.0 ({})", db(&key_of(&ctx.this))?.kind()).as_str()),
         ATTR_CLIENT_VERSION => v("phs-db"),
         _ => NULL,
     })
@@ -309,6 +343,7 @@ fn statement(pdo: &Value, sql: &str) -> R {
     rt::set_prop(&st, "\0fetch", rt::prop(pdo, "\0fetch"))?;
     rt::set_prop(&st, "\0stringify", rt::prop(pdo, "\0stringify"))?;
     rt::set_prop(&st, "\0at", Value::Int(0))?;
+    rt::set_prop(&st, "\0db", rt::prop(pdo, "\0db"))?;
     Ok(st)
 }
 
@@ -333,7 +368,7 @@ fn connection_only(sql: &str) -> bool {
 
 fn pdo_exec(ctx: &Ctx, a: &mut [Value]) -> R {
     let sql = arg(a, 0).string();
-    let d = db()?;
+    let d = db(&key_of(&ctx.this))?;
     if d.is_file() && connection_only(&sql) {
         return Ok(Value::Int(0));
     }
@@ -343,13 +378,13 @@ fn pdo_exec(ctx: &Ctx, a: &mut [Value]) -> R {
     Ok(Value::Int(n as i64))
 }
 
-fn pdo_last_id(_: &Ctx, _: &mut [Value]) -> R {
-    let d = db()?;
+fn pdo_last_id(ctx: &Ctx, _: &mut [Value]) -> R {
+    let d = db(&key_of(&ctx.this))?;
     Ok(v(d.last_insert_id().map(|n| n.to_string()).unwrap_or_else(|_| "0".into()).as_str()))
 }
 
-fn pdo_begin(_: &Ctx, _: &mut [Value]) -> R {
-    let d = db()?;
+fn pdo_begin(ctx: &Ctx, _: &mut [Value]) -> R {
+    let d = db(&key_of(&ctx.this))?;
     if d.in_transaction() {
         return Err(pdo_error("HY000", 0, "There is already an active transaction"));
     }
@@ -357,8 +392,8 @@ fn pdo_begin(_: &Ctx, _: &mut [Value]) -> R {
     Ok(Value::Bool(true))
 }
 
-fn pdo_commit(_: &Ctx, _: &mut [Value]) -> R {
-    let d = db()?;
+fn pdo_commit(ctx: &Ctx, _: &mut [Value]) -> R {
+    let d = db(&key_of(&ctx.this))?;
     if !d.in_transaction() {
         return Err(pdo_error("HY000", 0, "There is no active transaction"));
     }
@@ -366,8 +401,8 @@ fn pdo_commit(_: &Ctx, _: &mut [Value]) -> R {
     Ok(Value::Bool(true))
 }
 
-fn pdo_rollback(_: &Ctx, _: &mut [Value]) -> R {
-    let d = db()?;
+fn pdo_rollback(ctx: &Ctx, _: &mut [Value]) -> R {
+    let d = db(&key_of(&ctx.this))?;
     if !d.in_transaction() {
         return Err(pdo_error("HY000", 0, "There is no active transaction"));
     }
@@ -375,8 +410,8 @@ fn pdo_rollback(_: &Ctx, _: &mut [Value]) -> R {
     Ok(Value::Bool(true))
 }
 
-fn pdo_in_transaction(_: &Ctx, _: &mut [Value]) -> R {
-    Ok(Value::Bool(db()?.in_transaction()))
+fn pdo_in_transaction(ctx: &Ctx, _: &mut [Value]) -> R {
+    Ok(Value::Bool(db(&key_of(&ctx.this))?.in_transaction()))
 }
 
 /// `quote()`: in quotes, a quote doubled (what every database takes).
@@ -429,7 +464,7 @@ fn run(st: &Value, given: &Value) -> R {
             }
         }
     }
-    let d = db()?;
+    let d = db(&key_of(st))?;
     let original = rt::prop(st, "queryString").string();
     if d.is_file() && connection_only(&sql) {
         set_result(st, Vec::new(), Vec::new(), Vec::new(), Vec::new(), 0)?;

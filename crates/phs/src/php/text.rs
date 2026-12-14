@@ -1818,10 +1818,15 @@ pub fn set_time_limit(_: &[Value]) -> Value {
     Value::Bool(true)
 }
 
-/// `extension_loaded($name)`: what phs does itself.
+/// `extension_loaded($name)`: what phs does itself; PDO and pdo_mysql when the site has phs-db
+/// (its `PDO` class given to rt).
 pub fn extension_loaded(a: &[Value]) -> Value {
     let n = s(a, 0).to_ascii_lowercase();
-    Value::Bool(matches!(n.as_str(), "core" | "standard" | "date" | "pcre" | "json" | "mbstring" | "ctype" | "hash" | "spl" | "filter" | "random"))
+    Value::Bool(match n.as_str() {
+        "core" | "standard" | "date" | "pcre" | "json" | "mbstring" | "ctype" | "hash" | "spl" | "filter" | "random" | "zip" | "zlib" | "session" | "reflection" => true,
+        "pdo" | "pdo_mysql" => super::rt::class("PDO").is_some(),
+        _ => false,
+    })
 }
 
 /// `set_error_handler`, `set_exception_handler`: the old handler (none). phs writes PHP's
