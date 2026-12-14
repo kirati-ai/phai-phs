@@ -29,3 +29,21 @@ text/plain; charset=utf-8 image/webp
 [["12 0 obj\n<<",15]] ff204f424a  false 4 NULL 4
 false false true
 true 1180 1704 key บริษัท ทดสอบ จำกัด E2E Test Co 777 2592000 true d8ea17922ec38b6dfcb128fa7f39904a 1 0
+<rsm:TaxInvoice_CrossIndustryInvoice xmlns:ram="urn:etda:uncefact:data:standard:TaxInvoice_ReusableAggregateBusinessInformationEntity:2" xmlns:rsm="urn:etda:uncefact:data:standard:TaxInvoice_CrossIndustryInvoice:2"><ram:ID a="1" schemeAgencyID="ETDA &amp; &quot;co&quot; &lt;x>&#xA;&#x9;">ใบกำกับ &lt;1&gt; &amp; "2" &#xD;	&gt;</ram:ID><ram:Empty></ram:Empty></rsm:TaxInvoice_CrossIndustryInvoice>
+<xades:SignedProperties xmlns:ds="http://www.w3.org/2000/09/xmldsig#" xmlns:ram="urn:etda:uncefact:data:standard:TaxInvoice_ReusableAggregateBusinessInformationEntity:2" xmlns:rsm="urn:etda:uncefact:data:standard:TaxInvoice_CrossIndustryInvoice:2" xmlns:xades="http://uri.etsi.org/01903/v1.3.2#"><ds:DigestMethod Algorithm="x"></ds:DigestMethod></xades:SignedProperties>
+<ds:SignedInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#" xmlns:ram="urn:etda:uncefact:data:standard:TaxInvoice_ReusableAggregateBusinessInformationEntity:2" xmlns:rsm="urn:etda:uncefact:data:standard:TaxInvoice_CrossIndustryInvoice:2"><ds:DigestValue>abc&lt;</ds:DigestValue></ds:SignedInfo>
+<?xml version="1.0" encoding="UTF-8"?>
+<rsm:TaxInvoice_CrossIndustryInvoice xmlns:rsm="urn:etda:uncefact:data:standard:TaxInvoice_CrossIndustryInvoice:2" xmlns:ram="urn:etda:uncefact:data:standard:TaxInvoice_ReusableAggregateBusinessInformationEntity:2"><ram:ID schemeAgencyID="ETDA &amp; &quot;co&quot; &lt;x&gt;&#10;&#9;" a="1">ใบกำกับ &lt;1&gt; &amp; "2" &#13;	&gt;</ram:ID><ram:Empty/><ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#" Id="sig1"><ds:SignedInfo><ds:DigestValue>abc&lt;</ds:DigestValue></ds:SignedInfo><ds:Object><xades:QualifyingProperties xmlns:xades="http://uri.etsi.org/01903/v1.3.2#"><xades:SignedProperties><ds:DigestMethod Algorithm="x"/></xades:SignedProperties></xades:QualifyingProperties></ds:Object></ds:Signature></rsm:TaxInvoice_CrossIndustryInvoice>
+<ram:ID schemeAgencyID="ETDA &amp; &quot;co&quot; &lt;x&gt;&#10;&#9;" a="1">ใบกำกับ &lt;1&gt; &amp; "2" &#13;	&gt;</ram:ID>
+<rsm:TaxInvoice_CrossIndustryInvoice xmlns:ram="urn:etda:uncefact:data:standard:TaxInvoice_ReusableAggregateBusinessInformationEntity:2" xmlns:rsm="urn:etda:uncefact:data:standard:TaxInvoice_CrossIndustryInvoice:2"><ram:ID a="1" schemeAgencyID="ETDA &amp; &quot;co&quot; &lt;x>&#xA;&#x9;">ใบกำกับ &lt;1&gt; &amp; "2" &#xD;	&gt;</ram:ID><ram:Empty></ram:Empty><ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#" Id="sig1"><ds:SignedInfo><ds:DigestValue>abc&lt;</ds:DigestValue></ds:SignedInfo><ds:Object><xades:QualifyingProperties xmlns:xades="http://uri.etsi.org/01903/v1.3.2#"><xades:SignedProperties><ds:DigestMethod Algorithm="x"></ds:DigestMethod></xades:SignedProperties></xades:QualifyingProperties></ds:Object></ds:Signature></rsm:TaxInvoice_CrossIndustryInvoice>
+true
+DOMElement sig1 abc< 1 NULL 1 0
+<xades:SignedProperties xmlns:ds="http://www.w3.org/2000/09/xmldsig#" xmlns:ram="urn:etda:uncefact:data:standard:TaxInvoice_ReusableAggregateBusinessInformationEntity:2" xmlns:rsm="urn:etda:uncefact:data:standard:TaxInvoice_CrossIndustryInvoice:2" xmlns:xades="http://uri.etsi.org/01903/v1.3.2#"><ds:DigestMethod Algorithm="x"></ds:DigestMethod></xades:SignedProperties>
+<rsm:TaxInvoice_CrossIndustryInvoice xmlns:ram="urn:etda:uncefact:data:standard:TaxInvoice_ReusableAggregateBusinessInformationEntity:2" xmlns:rsm="urn:etda:uncefact:data:standard:TaxInvoice_CrossIndustryInvoice:2"><ram:ID a="1" schemeAgencyID="ETDA &amp; &quot;co&quot; &lt;x>&#xA;&#x9;">ใบกำกับ &lt;1&gt; &amp; "2" &#xD;	&gt;</ram:ID><ram:Empty></ram:Empty></rsm:TaxInvoice_CrossIndustryInvoice>
+falsefalse
+<r xmlns="urn:d" xmlns:b="urn:b" a="l1 l2" z="2" b:y="3">t&amp;ไ&lt;raw&gt;<e></e><?pi x?></r>|<?xml version="1.0"?>
+<!-- c -->
+<r xmlns="urn:d" xmlns:b="urn:b" z="2" b:y="3" a="l1 l2">t&amp;&#xE44;<![CDATA[<raw>]]><e/><?pi x?></r>
+|t&ไ<raw>|t&ไ
+<?xml version="1.0"?>
+<t>&#xE44;&#xE1C;&#xE48; &amp; &lt;</t>

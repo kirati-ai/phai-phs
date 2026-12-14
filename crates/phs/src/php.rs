@@ -489,6 +489,7 @@ impl Value {
     /// `$a->name`: an object's property, or of a value read from JSON or a row (an array here).
     pub fn prop(&self, name: &str) -> Value {
         match self {
+            Value::Obj(o) if o.class.name.starts_with("DOM") => dom::get(o, name).unwrap_or_else(|| o.get(name)),
             Value::Obj(o) => o.get(name),
             _ => self.at(Key::Str(name.into())),
         }
@@ -1254,6 +1255,7 @@ pub mod file;
 pub mod hash;
 pub mod preg;
 pub mod proc;
+pub mod dom;
 pub mod image;
 pub mod openssl;
 pub mod re;

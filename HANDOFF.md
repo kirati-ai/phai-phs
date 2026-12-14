@@ -1009,3 +1009,10 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
     `var_dump` (phs ไม่มีเลย!), แล้ว DOMDocument + DOMXPath + C14N
   - flaky: `php::rt::tests::objects_classes_and_exceptions` ตกครั้งหนึ่ง ("Class t\point not found") ตอนรันทั้งชุด, ผ่านเดี่ยวและทั้งชุดอีก
     2 รอบ: ลำดับระหว่าง test ที่ใช้ TABLE ร่วมกัน (register vs table() ที่ init ก่อน), ยังไม่ได้แก้
+  - **DOM ใน phs แล้ว (2026-12-14):** `crates/phs/src/php/dom.rs`: DOMDocument (createElement/NS, createTextNode, appendChild,
+    insertBefore, removeChild, saveXML, loadXML, C14N, getElementsByTagName), DOMElement (set/get/has/removeAttribute,
+    setAttributeNS ของ xmlns), DOMText, DOMNodeList (item, length), DOMXPath (registerNamespace, query/evaluate ของ path แบบ
+    child step, `//`, `.`, `..`, `[@a="v"]`, `[n]`); property สด (textContent, parentNode, documentElement...) ผ่าน hook ใน
+    Value::prop และ rt::set_prop. namespace ตอน appendChild ตามที่ php_dom (dom_reconcile_ns) ทำ, C14N 1.0 แบบ inclusive,
+    saveXML ตาม libxml; ตัวอ่านจำกัดความลึก 256 อย่าง libxml, ไม่อ่าน DTD. procs.php dom_case เท่า PHP 8.2 ทุกไบต์.
+    **ยังไม่มี:** formatOutput, DOMAttr, ฟังก์ชันและ axis อื่นของ XPath, C14N exclusive/with comments (โยน Error บอก)

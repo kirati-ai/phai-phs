@@ -239,7 +239,7 @@ pub fn register(classes: &'static [ClassInfo], functions: &'static [(&'static st
     TABLE.get_or_init(|| {
         let mut t = Table { classes: HashMap::new(), functions: HashMap::new(), consts: HashMap::new() };
         let libs: Vec<&'static [ClassInfo]> = LIBS.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        for c in BUILTIN.iter().chain(super::datetime::CLASSES).chain(super::reflect::CLASSES).chain(super::include::CLASSES).chain(super::proc::CLASSES).chain(super::image::CLASSES).chain(super::openssl::CLASSES).chain(libs.into_iter().flatten()).chain(classes) {
+        for c in BUILTIN.iter().chain(super::datetime::CLASSES).chain(super::reflect::CLASSES).chain(super::include::CLASSES).chain(super::proc::CLASSES).chain(super::image::CLASSES).chain(super::openssl::CLASSES).chain(super::dom::CLASSES).chain(libs.into_iter().flatten()).chain(classes) {
             t.classes.insert(c.name.to_ascii_lowercase(), c);
         }
         for (n, m) in functions {
@@ -255,7 +255,7 @@ pub fn register(classes: &'static [ClassInfo], functions: &'static [(&'static st
 fn table() -> &'static Table {
     TABLE.get_or_init(|| {
         let mut t = Table { classes: HashMap::new(), functions: HashMap::new(), consts: HashMap::new() };
-        for c in BUILTIN.iter().chain(super::datetime::CLASSES).chain(super::reflect::CLASSES).chain(super::include::CLASSES).chain(super::proc::CLASSES).chain(super::image::CLASSES).chain(super::openssl::CLASSES) {
+        for c in BUILTIN.iter().chain(super::datetime::CLASSES).chain(super::reflect::CLASSES).chain(super::include::CLASSES).chain(super::proc::CLASSES).chain(super::image::CLASSES).chain(super::openssl::CLASSES).chain(super::dom::CLASSES) {
             t.classes.insert(c.name.to_ascii_lowercase(), c);
         }
         t
@@ -330,6 +330,7 @@ pub fn begin_request() {
     super::include::reset();
     super::proc::reset();
     super::openssl::reset();
+    super::dom::reset();
 }
 
 // ---- cells: globals, superglobals, a function's static variables ----------------------------
@@ -1037,7 +1038,7 @@ pub fn is_exit(t: &Throw) -> bool {
 /// `$obj->name` (null when not set).
 pub fn prop(obj: &Value, name: &str) -> Value {
     match obj {
-        Value::Obj(o) => o.get(name),
+        Value::Obj(_) => obj.prop(name),
         _ => NULL,
     }
 }
@@ -1061,7 +1062,9 @@ pub fn class_name_of(v: &Value) -> String {
 pub fn set_prop(obj: &Value, name: &str, v: Value) -> R {
     match obj {
         Value::Obj(o) => {
-            o.set(name, v.clone());
+            if !(o.class.name.starts_with("DOM") && super::dom::set(o, name, &v)) {
+                o.set(name, v.clone());
+            }
             Ok(v)
         }
         _ => Err(error("Error", &format!("Attempt to assign property \"{name}\" on {}", type_name(obj)))),

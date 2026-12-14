@@ -222,6 +222,63 @@ function main(): void
         unlink($f);
     }
     rmdir($dir);
+    dom_case();
 }
+
+// DOM as Xades and EtaxXml use it: namespaces kept as libxml keeps them, saveXML, C14N, loadXML, XPath
+function dom_case()
+{
+    $DS = 'http://www.w3.org/2000/09/xmldsig#'; $X = 'http://uri.etsi.org/01903/v1.3.2#';
+    $R = 'urn:etda:uncefact:data:standard:TaxInvoice_CrossIndustryInvoice:2'; $A = 'urn:etda:uncefact:data:standard:TaxInvoice_ReusableAggregateBusinessInformationEntity:2';
+    $doc = new DOMDocument('1.0', 'UTF-8');
+    $root = $doc->createElementNS($R, 'rsm:TaxInvoice_CrossIndustryInvoice');
+    $root->setAttributeNS('http://www.w3.org/2000/xmlns/', 'xmlns:ram', $A);
+    $doc->appendChild($root);
+    $id = $doc->createElementNS($A, 'ram:ID');
+    $id->appendChild($doc->createTextNode('ใบกำกับ <1> & "2" ' . "\r\t>"));
+    $id->setAttribute('schemeAgencyID', 'ETDA & "co" <x>' . "\n\t");
+    $id->setAttribute('a', '1');
+    $root->appendChild($id);
+    $root->appendChild($doc->createElementNS($A, 'ram:Empty'));
+    $sig = $doc->createElementNS($DS, 'ds:Signature');
+    $sig->setAttribute('Id', 'sig1');
+    echo $root->C14N(), "\n";
+    $root->appendChild($sig);
+    $info = $doc->createElementNS($DS, 'ds:SignedInfo');
+    $sig->appendChild($info);
+    $qp = $doc->createElementNS($X, 'xades:QualifyingProperties');
+    $obj = $doc->createElementNS($DS, 'ds:Object');
+    $sig->appendChild($obj);
+    $obj->appendChild($qp);
+    $p = $doc->createElementNS($X, 'xades:SignedProperties');
+    $qp->appendChild($p);
+    $dm = $doc->createElementNS($DS, 'ds:DigestMethod');
+    $p->appendChild($dm);
+    $dm->setAttribute('Algorithm', 'x');
+    $v = $doc->createElementNS($DS, 'ds:DigestValue');
+    $info->appendChild($v);
+    $v->textContent = 'abc<';
+    echo $p->C14N(), "\n", $info->C14N(), "\n", $doc->saveXML();
+    echo $doc->saveXML($id), "\n", $doc->C14N(), "\n";
+    $d2 = new DOMDocument();
+    echo var_export($d2->loadXML($doc->saveXML()), true), "\n";
+    $x = new DOMXPath($d2);
+    $x->registerNamespace('ds', $DS);
+    $x->registerNamespace('xades', $X);
+    $s = $x->query('/*/ds:Signature')->item(0);
+    echo get_class($s), ' ', $s->getAttribute('Id'), ' ', $x->query('ds:SignedInfo/ds:DigestValue', $s)->item(0)->textContent, ' ', $x->query('ds:Object/xades:QualifyingProperties/xades:SignedProperties', $s)->length, ' ';
+    echo var_export($x->query('ds:Nope', $s)->item(0), true), ' ', $x->query('ds:Object/xades:QualifyingProperties/xades:SignedProperties/ds:DigestMethod[@Algorithm="x"]', $s)->length, ' ', $x->query('ds:Object/xades:QualifyingProperties/xades:SignedProperties/ds:DigestMethod[@Algorithm="y"]', $s)->length, "\n";
+    echo $x->query('ds:Object/xades:QualifyingProperties/xades:SignedProperties', $s)->item(0)->C14N(), "\n";
+    $s->parentNode->removeChild($s);
+    echo $d2->documentElement->C14N(), "\n";
+    $d3 = new DOMDocument();
+    echo var_export(@$d3->loadXML('<a x="1"><b>'), true), var_export(@$d3->loadXML('not xml'), true), "\n";
+    $d3->loadXML("<?xml version=\"1.0\"?>\r\n<!-- c --><r xmlns=\"urn:d\" z=\"2\" b:y=\"3\" xmlns:b=\"urn:b\" a=\"l1\nl2\">t&amp;&#x0E44;<![CDATA[<raw>]]><e/><?pi x?></r>");
+    echo $d3->C14N(), "|", $d3->saveXML(), "|", $d3->documentElement->textContent, "|", $d3->documentElement->firstChild->nodeValue, "\n";
+    $d4 = new DOMDocument();
+    $d4->appendChild($d4->createElement('t', 'ไผ่ &amp; &lt;'));
+    echo $d4->saveXML();
+}
+
 
 main();
