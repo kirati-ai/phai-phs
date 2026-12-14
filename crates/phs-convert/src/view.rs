@@ -1144,6 +1144,9 @@ impl Writer<'_> {
                     } else if let Some(path) = phs::php::f::rust_path(&lower) {
                         // one that may throw (it calls back, or PHP 8 throws from it): `.page()`
                         format!("{path}({a}){}", if phs::php::f::throws(&lower) { ".page()" } else { "" })
+                    } else if phs::php::rt::own_function(&lower).is_some() && !crate::code::writes_args(&lower, args.len()) {
+                        // one of rt's own (preg_replace, ob_get_clean...): called by its name
+                        format!("phs::php::rt::fcall({}, &mut {}).page()", lit(&lower), a.trim_start_matches('&'))
                     } else {
                         self.todo(&format!("ฟังก์ชัน {bare}() ของ PHP ที่ phs::php ยังไม่มี"))
                     }

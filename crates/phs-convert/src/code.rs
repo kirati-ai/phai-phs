@@ -85,6 +85,12 @@ impl FnMeta {
 }
 
 /// PHP's functions that write into an argument, and which.
+/// Whether a call of PHP's function with `given` arguments writes into one of them (`preg_match`'s
+/// `$m`, `preg_replace`'s `$count` when it is passed): a page cannot call it by name alone.
+pub(crate) fn writes_args(lower: &str, given: usize) -> bool {
+    PHP_BY_REF.iter().any(|(n, at)| *n == lower && at.iter().any(|&i| i < given))
+}
+
 const PHP_BY_REF: &[(&str, &[usize])] = &[
     ("sort", &[0]),
     ("rsort", &[0]),

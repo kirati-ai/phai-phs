@@ -32,6 +32,16 @@ fn phs(php: &str) -> String {
     w.phs.unwrap_or_else(|| panic!("not written: {:?}", w.cannot))
 }
 
+/// PHP's functions rt keeps itself (preg_replace, ob_get_clean) are called by name; one that
+/// writes into its argument (preg_match's `$m`) is still for a person to look at.
+#[test]
+fn rt_s_own_functions_are_called_by_name() {
+    let p = phs("<p><?= preg_replace('/\\D/', '', $tax) ?></p>");
+    assert!(p.contains("phs::php::rt::fcall(\"preg_replace\", &mut [") && !p.contains("f::todo"), "{p}");
+    let w = part("<?php if (preg_match('/^a/', $x, $m)): ?><b>a</b><?php endif ?>");
+    assert!(format!("{:?}", w.look).contains("preg_match"), "{:?}", w.look);
+}
+
 #[test]
 fn the_site_is_learned() {
     let s = site();
