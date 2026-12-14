@@ -901,7 +901,9 @@ fn element_from(doc: i64, ns: Option<String>, q: &str, value: Option<String>, me
     if !valid_name(q) {
         return Err(rt::error("DOMException", "Invalid Character Error"));
     }
-    let (prefix, local) = split_qname(q);
+    // createElement keeps `ram:ID` whole, a name with no namespace (libxml's xmlNewDocNode);
+    // only createElementNS reads a prefix and wants its namespace
+    let (prefix, local) = if method == "createElement" { (None, q.to_string()) } else { split_qname(q) };
     if prefix.is_some() && ns.is_none() {
         return Err(rt::error("DOMException", "Namespace Error"));
     }

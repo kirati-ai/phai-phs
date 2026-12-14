@@ -1457,9 +1457,56 @@ pub fn set_path(base: &mut Value, path: &[K], v: Value) -> Result<(), Throw> {
             };
             set_path(slot, rest, v)
         }
-        Value::Str(_) => Err(error("Error", "Cannot write into a string offset")),
+        Value::Str(_) | Value::Bytes(_) => set_offset(base, first, rest.is_empty(), v),
         other => Err(error("Error", &format!("Cannot use a scalar value as an array ({})", type_name(other)))),
     }
+}
+
+/// `$s[i] = v` on a string, as PHP 8: one byte put at `i` (from the end when negative), the string
+/// padded with spaces when `i` is past its end, the first byte of `v` only. A UUID's version bits
+/// (`$b[6] = chr(...)` over random_bytes) are written so.
+fn set_offset(base: &mut Value, k: &K, last: bool, v: Value) -> Result<(), Throw> {
+    let K::Key(k) = k else {
+        return Err(error("Error", "[] operator not supported for strings"));
+    };
+    if !last {
+        return Err(error("Error", "Cannot use string offset as an array"));
+    }
+    let i = match k {
+        Value::Int(i) => *i,
+        Value::Bool(b) => *b as i64,
+        Value::Float(f) => *f as i64,
+        Value::Null => 0,
+        other => match other.string().trim().parse::<i64>() {
+            Ok(i) if other.string().trim() == other.string() => i,
+            _ => return Err(error("TypeError", &format!("Cannot access offset of type {} on string", type_name(other)))),
+        },
+    };
+    let put = v.bytes();
+    let Some(&byte) = put.first() else {
+        return Err(error("Error", "Cannot assign an empty string to a string offset"));
+    };
+    if put.len() > 1 {
+        eprintln!("PHP Warning: Only the first byte will be assigned to the string offset");
+    }
+    let mut b = base.bytes().into_owned();
+    let at = if i < 0 { b.len() as i64 + i } else { i };
+    if at < 0 {
+        eprintln!("PHP Warning: Illegal string offset {i}");
+        return Ok(());
+    }
+    let at = at as usize;
+    if at >= b.len() {
+        b.resize(at, b' ');
+        b.push(byte);
+    } else {
+        b[at] = byte;
+    }
+    *base = match String::from_utf8(b) {
+        Ok(t) => Value::from(t),
+        Err(e) => Value::Bytes(Arc::new(super::Bin::Raw(e.into_bytes()))),
+    };
+    Ok(())
 }
 
 /// `unset($a[k1][k2])`.
@@ -1774,9 +1821,14 @@ mod tests {
         assert_eq!(b.at(&v(5)).string(), "five");
         unset_path(&mut b, &[v("x"), v("y")]);
         assert_eq!(f::json_encode(&[b.clone()]).string(), r#"{"k":1,"x":[],"5":"five"}"#);
-        // a string cannot be written into as an array
+        // a string is written into a byte at a time, as PHP; [] and a nested write are refused
         let mut s = v("abc");
-        assert!(set_path(&mut s, &[K::Key(v(0))], v("x")).is_err());
+        set_path(&mut s, &[K::Key(v(0))], v("x")).unwrap();
+        set_path(&mut s, &[K::Key(v(5))], v("!")).unwrap();
+        assert_eq!(s.string(), "xbc  !");
+        assert!(set_path(&mut s, &[K::Push], v("y")).is_err());
+        assert!(set_path(&mut s, &[K::Key(v(0)), K::Key(v(1))], v("y")).is_err());
+        assert!(set_path(&mut s, &[K::Key(v(1))], v("")).is_err());
         // a property's array, written into (the object is a handle)
         register(CLASSES, &[], &[]);
         let p = new("T\\Point", &mut [v(1)]).unwrap();

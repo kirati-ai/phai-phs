@@ -278,6 +278,18 @@ function dom_case()
     echo $d3->C14N(), "|", $d3->saveXML(), "|", $d3->documentElement->textContent, "|", $d3->documentElement->firstChild->nodeValue, "\n";
     $d4 = new DOMDocument();
     $d4->appendChild($d4->createElement('t', 'ไผ่ &amp; &lt;'));
+    // createElement keeps a prefixed name whole, with no namespace (as libxml): e-Tax's ram:ID
+    $d5 = new DOMDocument('1.0', 'UTF-8');
+    $r5 = $d5->appendChild($d5->createElementNS('urn:x', 'rsm:Doc'));
+    $r5->appendChild($d5->createElement('ram:ID', '388'));
+    echo $d5->saveXML(), $r5->C14N(), "\n";
+    // a string written into by position (a UUID's version bits over random bytes)
+    $s = "abcdef"; $s[1] = 'X'; $s[-1] = 'Z'; $s[8] = '!'; $s[0] = 'l';
+    $b = "\x00\x11\x22\x33\x44\x55\x66\x77\x88\x99";
+    $b[6] = chr(ord($b[6]) & 0x0f | 0x40); $b[8] = chr(ord($b[8]) & 0x3f | 0x80);
+    echo $s, '|', bin2hex($b), "\n";
+    try { $s[] = 'y'; } catch (Error $e) { echo get_class($e), ': ', $e->getMessage(), "\n"; }
+    try { $s[2] = ''; } catch (Error $e) { echo get_class($e), ': ', $e->getMessage(), "\n"; }
     echo $d4->saveXML();
 }
 
