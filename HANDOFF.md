@@ -976,3 +976,18 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
     `pdo::close_all`): เดิมค้างไว้ข้าม request ทำให้ USE/SET/transaction ของ request ก่อนติดไป และ DROP DATABASE ของ e2e ถูก phai-sql ปฏิเสธ
   - phai-sql (บอก session ของมัน, ไม่ได้แก้ที่นั่น): `SELECT DATABASE()` เมื่อยังไม่เลือกฐานให้ 1046 แต่ MySQL ให้ NULL; `DROP DATABASE`
     ขณะ connection อื่นใช้อยู่ phai-sql ปฏิเสธ (1235) แต่ MySQL ทำได้
+  - **ผล e2e บน phs รอบ 2 (14:30, ก่อน ec9a6eb..d403659 บางส่วน):** 02 install 36/39 (เดิม 10), 03 master 77/78, 04 inventory 98,
+    05 purchase 99, 06 sales 97 (= PHP ทุกตัว), 07 production 80 + 1 FAIL ตัวเดียวกับที่ PHP ตกเอง (ชื่อไทยใน URL ของ php -S).
+    รอบ 1: 08 accounting 150 (PHP 182), 09 ai 11 (PHP ล้มเองที่ 0), 10 security 40 (41), 11 demo 11, 12 petty-cash 37, 13 signatures 27
+    (ยังไม่ได้เทียบกับ PHP: baseline ใน scratchpad e2e-php-all.txt มี 10 41, 11 12, 12 39)
+  - **ทำแล้วหลังรอบ 2:** finfo/getimagesize (ec9a6eb), run_php 8 MB, preg บน bytes (f6f4b59), PATHINFO_*, inflate_init/add (3d522a1),
+    phai-crypto PrivateKey sign_pkcs1 = bytes ของ OpenSSL (d403659)
+  - **ต่อไป (e-Tax, 08 ที่เหลือ):** โมดูล `phs::php::openssl` ใหม่: `openssl_pkcs12_read` (RFC 7292: PFX, AuthenticatedSafe, bags;
+    PBES2 = PBKDF2-HMAC-SHA256 + AES-256-CBC ที่ OpenSSL 3 ใช้ (e2e ทำด้วย openssl_pkcs12_export ของ php82), และแบบเก่า
+    pbeWithSHAAnd3-KeyTripleDES-CBC / RC2-40 ของใบรับรองจาก CA ไทย: ต้องเขียน 3DES, RC2, SHA-1, KDF ของ PKCS#12 ภาคผนวก B; MAC),
+    `openssl_pkey_get_private` (PEM PKCS#8/PKCS#1 → PrivateKey::from_pkcs8/from_der), `openssl_sign`/`openssl_verify`
+    (OPENSSL_ALGO_SHA256/384/512 = 7/9/10?) ตรวจค่ากับ php82), `openssl_x509_parse` (อ่าน DER ด้วยโค้ดยกมาจาก phai-os phai-tls cert.rs),
+    `openssl_error_string`. แล้ว **DOMDocument** (createElementNS, setAttribute, appendChild, documentElement, C14N 1.0 แบบ inclusive,
+    saveXML) ที่ Xades.php และ EtaxXml.php ใช้: phs ยังไม่มี DOM เลย; phai-os phai-xml อ่านได้อย่างเดียว
+  - flaky: `one_address_cannot_hold_the_threads` (ตอบภายใน 2 วินาที) ตกครั้งหนึ่งตอนเครื่องหนัก (e2e + build พร้อมกัน); รันเดี่ยวผ่าน 3/3
+  - phai-sql (บอก session ของมัน): `SELECT DATABASE()` ไม่มีฐาน = 1046 (MySQL ให้ NULL); DROP DATABASE ขณะคนอื่นใช้ = 1235
