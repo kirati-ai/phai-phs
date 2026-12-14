@@ -1814,7 +1814,11 @@ pub fn error_reporting(a: &[Value]) -> Value {
     Value::Int(old)
 }
 
-pub fn set_time_limit(_: &[Value]) -> Value {
+/// `set_time_limit($secs)`: the page's clock starts again, `secs` from now (0: none), as PHP;
+/// phs's watch then answers 503 past it in place of `--page-limit`. True as PHP (also off a server).
+pub fn set_time_limit(a: &[Value]) -> Value {
+    let secs = a.first().map(|v| v.int()).unwrap_or(0).max(0) as u64;
+    crate::server::set_time_limit(secs);
     Value::Bool(true)
 }
 

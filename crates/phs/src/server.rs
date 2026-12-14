@@ -589,6 +589,33 @@ struct Slot {
     panicked: AtomicBool,
     conn: Mutex<Option<TcpStream>>,
     page: Mutex<&'static str>,
+    /// The page's own time limit in ms (PHP's `set_time_limit`), 0 = the server's `--page-limit`.
+    limit_ms: AtomicU64,
+}
+
+thread_local! {
+    /// The worker's slot and the server's clock, for the page's `set_time_limit`.
+    static CLOCK: std::cell::RefCell<Option<(Arc<Slot>, Instant)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// PHP's `set_time_limit($secs)` for the page running on this thread: its clock starts again and
+/// it may run `secs` seconds from now (0: no limit). False off a server's worker (a test, a tool).
+pub fn set_time_limit(secs: u64) -> bool {
+    CLOCK.with(|c| {
+        let Some((slot, epoch)) = c.borrow().clone() else { return false };
+        slot.limit_ms.store(if secs == 0 { u64::MAX } else { secs.saturating_mul(1000).max(1) }, Ordering::SeqCst);
+        let now = epoch.elapsed().as_millis() as u64 + 1;
+        // the clock starts again unless the watch has given up on the page already
+        slot.work
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |w| matches!(w & 3, WORKING | SENT).then_some((now << 2) | (w & 3)))
+            .is_ok()
+    })
+}
+
+/// The watch's question: has the request `w` (a slot's work as seen) run past its limit?
+fn past(w: u64, own_ms: u64, now: u64, server_ms: u64) -> bool {
+    let limit = if own_ms == 0 { server_ms } else { own_ms };
+    matches!(w & 3, WORKING | SENT) && now.saturating_sub(w >> 2) > limit
 }
 
 /// No request (waiting for one).
@@ -602,11 +629,12 @@ const GIVEN_UP: u64 = 3;
 
 impl Slot {
     fn new() -> Slot {
-        Slot { work: AtomicU64::new(IDLE), panicked: AtomicBool::new(false), conn: Mutex::new(None), page: Mutex::new("") }
+        Slot { work: AtomicU64::new(IDLE), panicked: AtomicBool::new(false), conn: Mutex::new(None), page: Mutex::new(""), limit_ms: AtomicU64::new(0) }
     }
 
     /// A request begins (`since` as above).
     fn begin(&self, since: u64) {
+        self.limit_ms.store(0, Ordering::SeqCst);
         self.work.store((since.max(1) << 2) | WORKING, Ordering::SeqCst);
     }
 
@@ -1081,6 +1109,7 @@ fn start_worker<D: 'static>(shared: Arc<Shared<D>>) {
 
 fn worker<D: 'static>(shared: Arc<Shared<D>>, slot: Arc<Slot>) {
     let mut db: Option<D> = None;
+    CLOCK.with(|c| *c.borrow_mut() = Some((slot.clone(), shared.epoch)));
     loop {
         // the ticket stays until the connection is done: its address's count goes down then
         let visit = {
@@ -1146,7 +1175,7 @@ fn watch<D: 'static>(shared: Arc<Shared<D>>, stop: Arc<AtomicBool>) {
             .unwrap()
             .iter()
             .map(|s| (s.clone(), s.work.load(Ordering::SeqCst)))
-            .filter(|(_, w)| matches!(w & 3, WORKING | SENT) && now.saturating_sub(w >> 2) > limit)
+            .filter(|(s, w)| past(*w, s.limit_ms.load(Ordering::SeqCst), now, limit))
             .collect();
         for (s, w) in stuck {
             // the very request seen: if it ended (or another began) meanwhile, it is not stuck
@@ -2251,6 +2280,33 @@ mod reply_tests {
         slot.begin(9);
         assert!(slot.work.compare_exchange(seen, (seen & !3) | GIVEN_UP, Ordering::SeqCst, Ordering::SeqCst).is_err());
         assert!(slot.claim() && !slot.given_up());
+    }
+
+    /// PHP's `set_time_limit`: the page's clock starts again with its own limit (0 = none); the
+    /// next request has the server's again; a page given up on stays given up.
+    #[test]
+    fn a_page_sets_its_own_time_limit() {
+        assert!(!set_time_limit(5), "no worker on this thread");
+        let slot = Arc::new(Slot::new());
+        let epoch = Instant::now() - Duration::from_secs(100);
+        CLOCK.with(|c| *c.borrow_mut() = Some((slot.clone(), epoch)));
+        slot.begin(1000);
+        let now = epoch.elapsed().as_millis() as u64;
+        assert!(past(slot.work.load(Ordering::SeqCst), slot.limit_ms.load(Ordering::SeqCst), now, 30_000), "100 s on a 30 s limit");
+        assert!(set_time_limit(300));
+        let w = slot.work.load(Ordering::SeqCst);
+        assert_eq!(w & 3, WORKING);
+        assert!(!past(w, slot.limit_ms.load(Ordering::SeqCst), now + 299_000, 30_000), "300 s from now");
+        assert!(past(w, slot.limit_ms.load(Ordering::SeqCst), now + 301_000, 30_000));
+        assert!(set_time_limit(0));
+        assert!(!past(slot.work.load(Ordering::SeqCst), slot.limit_ms.load(Ordering::SeqCst), u64::MAX >> 3, 30_000), "no limit");
+        slot.begin(5);
+        assert_eq!(slot.limit_ms.load(Ordering::SeqCst), 0, "the next request has the server's limit");
+        let w = slot.work.load(Ordering::SeqCst);
+        slot.work.store((w & !3) | GIVEN_UP, Ordering::SeqCst);
+        assert!(!set_time_limit(60), "given up on: not started again");
+        assert_eq!(slot.work.load(Ordering::SeqCst) & 3, GIVEN_UP);
+        CLOCK.with(|c| *c.borrow_mut() = None);
     }
 
     #[test]
