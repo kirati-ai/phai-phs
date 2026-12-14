@@ -104,6 +104,32 @@ struct Parsed {
     /// first (1) or last (2) day of the month.
     day_of: u8,
     noon: bool,
+    /// A day of the week (0 Monday .. 6 Sunday) and how it moves the date (PHP's relative formats).
+    weekday: Option<(i64, Wd)>,
+}
+
+/// How a day of the week moves the date, as PHP reads it (php.net, "Relative Formats").
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Wd {
+    /// `monday`, `this monday`: that day, today or after; the time 00:00
+    OnOrAfter,
+    /// `next monday`: after today
+    Next,
+    /// `last monday`, `previous monday`: before today
+    Last,
+    /// `monday this week` (next week, last week): that day of the week that runs Monday to Sunday
+    Week,
+    /// `+2 monday`, `-1 monday`: counted from today, the time kept
+    Count(i64),
+    /// `first monday of`, `second ...`, `last monday of` (0): in the month
+    Of(i64),
+}
+
+/// `monday`, `mon` ... `sunday`, `sun`: 0 Monday .. 6 Sunday.
+fn weekday_of(w: &str) -> Option<i64> {
+    const DAYS: [&str; 7] = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+    // the full name or its first three letters (PHP 8.2 reads `tues`, `thurs` as nothing)
+    DAYS.iter().position(|d| w == *d || w == &d[..3]).map(|p| p as i64)
 }
 
 const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -231,8 +257,13 @@ fn parse(text: &str) -> Option<Parsed> {
             l.space();
             let (n, _) = l.num()?;
             l.space();
-            let u = unit(&l.word())?;
+            let w = l.word();
             let n = if neg { -n } else { n };
+            if let Some(wd) = weekday_of(&w) {
+                p.weekday = Some((wd, Wd::Count(n)));
+                continue;
+            }
+            let u = unit(&w)?;
             let (k, n) = if u >= 7 { (2, n * u as i64) } else { (u, n) };
             p.rel[k] += n;
             last_rel.push((k, n));
@@ -301,7 +332,9 @@ fn parse(text: &str) -> Option<Parsed> {
                 _ => {
                     l.space();
                     let w = l.word();
-                    if let Some(u) = unit(&w) {
+                    if let Some(wd) = weekday_of(&w) {
+                        p.weekday = Some((wd, Wd::Count(n)));
+                    } else if let Some(u) = unit(&w) {
                         let (k, n) = if u >= 7 { (2, n * u as i64) } else { (u, n) };
                         p.rel[k] += n;
                         last_rel.push((k, n));
@@ -336,6 +369,24 @@ fn parse(text: &str) -> Option<Parsed> {
             }
             l.i = save;
         }
+        // `first monday of`, `second friday of`, `last sunday of` (then which month, or this one)
+        if let Some(ord) = ["last", "first", "second", "third", "fourth", "fifth"].iter().position(|o| *o == w) {
+            let save = l.i;
+            l.space();
+            if let Some(wd) = weekday_of(&l.word()) {
+                l.space();
+                if l.word() == "of" {
+                    p.day_of = if ord == 0 { 2 } else { 1 };
+                    p.weekday = Some((wd, Wd::Of(ord as i64)));
+                    continue;
+                }
+            }
+            l.i = save;
+        }
+        if let Some(wd) = weekday_of(&w) {
+            p.weekday = Some((wd, Wd::OnOrAfter));
+            continue;
+        }
         match w.as_str() {
             "now" => {}
             "today" | "midnight" => p.reset_time = true,
@@ -366,6 +417,18 @@ fn parse(text: &str) -> Option<Parsed> {
                     "this" => 0,
                     _ => -1,
                 };
+                if let Some(wd) = weekday_of(&u) {
+                    p.weekday = Some((wd, [Wd::Last, Wd::OnOrAfter, Wd::Next][(n + 1) as usize]));
+                    continue;
+                }
+                if unit(&u) == Some(7) {
+                    // `monday this week`: the day in that Monday-to-Sunday week
+                    if let Some((_, m)) = p.weekday.as_mut() {
+                        if *m == Wd::OnOrAfter {
+                            *m = Wd::Week;
+                        }
+                    }
+                }
                 match unit(&u) {
                     Some(u) => {
                         let (k, n) = if u >= 7 { (2, n * u as i64) } else { (u, n) };
@@ -439,6 +502,29 @@ pub fn apply(text: &str, base: &Dt) -> Option<Dt> {
         dd = if p.day_of == 1 { 1 } else { days_in(y, m) };
     }
     d.set_local(y, m, dd + p.rel[2], h + p.rel[3], i + p.rel[4], s + p.rel[5]);
+    if let Some((wd, how)) = p.weekday {
+        let (y, m, dd, mut h, mut i, mut s) = d.local();
+        // Monday 0 .. Sunday 6 (1970-01-01 was a Thursday)
+        let cur = (days_from_civil(y, m, dd) + 3).rem_euclid(7);
+        let ahead = (wd - cur).rem_euclid(7);
+        let back = (cur - wd).rem_euclid(7);
+        let delta = match how {
+            Wd::OnOrAfter => ahead,
+            Wd::Next => if ahead == 0 { 7 } else { ahead },
+            Wd::Last => -(if back == 0 { 7 } else { back }),
+            Wd::Week => wd - cur,
+            Wd::Count(n) if n >= 0 => ahead + 7 * (n - 1).max(0),
+            Wd::Count(n) => -(if back == 0 { 7 } else { back }) - 7 * (-n - 1),
+            Wd::Of(0) => -back,
+            Wd::Of(k) => ahead + 7 * (k - 1),
+        };
+        // a day of the week starts at 00:00, unless a time was written; a counted one keeps the time
+        if !matches!(how, Wd::Count(_)) && p.time.is_none() && !p.noon {
+            (h, i, s) = (0, 0, 0);
+            d.us = 0;
+        }
+        d.set_local(y, m, dd + delta, h, i, s);
+    }
     Some(d)
 }
 

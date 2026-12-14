@@ -20,6 +20,16 @@ function main(): void
         $r = strtotime($t, $base);
         show("strtotime($t)", $r === false ? false : date('Y-m-d H:i:s', $r));
     }
+    // days of the week (php.net "Relative Formats"), from a Saturday, a Sunday morning and a Monday afternoon
+    foreach ([$base, 1765674000, 1765789200] as $b) {
+        foreach (['monday', 'mon', 'sat', 'this saturday', 'next saturday', 'last saturday', 'previous friday', 'next mon', 'sunday',
+            'monday this week', 'sunday this week', 'monday next week', 'friday last week', '+1 monday', '+2 sat', '-1 sat', '0 sunday',
+            '2 tuesday', 'wednesday 10:00', 'monday noon', 'today monday', 'monday 2026-12-20', 'first monday of next month',
+            'second friday of january 2026', 'last sunday of this month', 'monday 10:00 next week', 'tues', 'thurs', 'MONDAY'] as $t) {
+            $r = strtotime($t, $b);
+            show(date('D', $b) . " strtotime($t)", $r === false ? false : date('D Y-m-d H:i:s', $r));
+        }
+    }
 
     $d = new DateTimeImmutable('2024-01-31');
     show('immutable +1 month', $d->modify('+1 month'));

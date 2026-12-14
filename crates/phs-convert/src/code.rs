@@ -1328,6 +1328,11 @@ impl<'w, 'a> Fx<'w, 'a> {
                 let mut out = format!("    let {d} = {value};\n");
                 let mut i = 0i64;
                 for it in items {
+                    // `[, $b] = ...`: a slot skipped, its place counted (as list() does)
+                    if it.key.is_none() && matches!(&it.value, Expr::Name(n) if n.is_empty()) {
+                        i += 1;
+                        continue;
+                    }
                     let key = match &it.key {
                         Some(k) => self.expr(k),
                         None => {

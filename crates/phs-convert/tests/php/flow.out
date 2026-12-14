@@ -6,6 +6,8 @@ ACF one two|two|three other|other
 1a 2a
 {"a":20,"b":40}
 123 ชัย 30
+0 i-a ka 2 4
+1 i-b kb 2 4
 {"a":"set","b":"new"} none set empty
 negzeropos
 3,6,9 101

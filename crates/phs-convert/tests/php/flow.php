@@ -100,6 +100,10 @@ function main(): void
     [$x, [$y, $z]] = [1, [2, 3]];
     ['name' => $name, 'age' => $age] = ['name' => 'ชัย', 'age' => 30];
     echo "$x$y$z $name $age\n";
+    [, $second, , $fourth] = [1, 2, 3, 4];
+    foreach ([['/a', 'i-a', 'ka'], ['/b', 'i-b', 'kb']] as $i => [, $icon, $key]) {
+        echo "$i $icon $key $second $fourth\n";
+    }
 
     $cfg = ['a' => null];
     $cfg['a'] ??= 'set';

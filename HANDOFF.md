@@ -909,3 +909,13 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
 - **ต่อไป:** ตามว่า `/` ตอบอะไรหลัง login (session/redirect), หาที่อยู่ของหน้าในเมนู (`#[Get('/...')]` ที่ไม่ใช่ /api), เทียบกับ PHP 8.2
   แบบ ก4.3 (`cmp_erp.py` ใน scratchpad, php82 -S + phai-sql-server บนสำเนา) ทีละหน้า, แล้วจดใน phs_blueprint ก4.4.
   ระบบทดสอบ localhost/phaierp ของเจ้านายใช้ดูหน้าตาได้ (เจ้านาย: "เป็นแค่ระบบทดสอบ"; บัญชีอยู่ใน scratchpad `erp-admin.txt` ไม่ใส่ที่นี่)
+- **ต่อ (2026-12-14 เช้า):** ข้อมูลสำหรับเทียบ: สำเนาเดิมมีแต่ seed (ไม่มีเอกสารเลย) จึงใช้ตัวโหลดข้อมูลตัวอย่างของ ERP เอง (`php bin/phai demo`:
+  บริษัทสมมติ 2 เดือน ซื้อ ผลิต ขาย จ่าย ผ่าน API ของมัน) บนฝั่ง PHP (ผ่าน phai-sql-server) แล้วคัดลอกไฟล์เดียวกันให้ฝั่ง phs.
+  เทียบ 139 หน้า (85 ไม่มีพารามิเตอร์, 54 ที่มีพารามิเตอร์เติมจากข้อมูล, ฟอร์ม `/new`): **เหมือน PHP 8.2 ทุกไบต์ 107 หน้า** (token CSRF
+  ไม่นับ); ที่ต่างทั้งหมดคือ PDF/zip: หน้าพิมพ์ PHP ส่ง PDF ที่ Edge ทำ (`Pdf::fromHtml` เรียก browser ผ่าน `proc_open`) phs ส่ง HTML
+  ให้ "Save as PDF" (phs ยังไม่มี `proc_open`), หน้าแรกต่างแค่ลิงก์ `?pdf=1`, `/etax/xml/{month}` ต้องการ `ZipArchive`. 9 แบบไม่มีข้อมูล
+  ในชุดตัวอย่าง (envelopes, files, signatures, stock-counts) ยังไม่ได้เทียบ
+- แก้: `[, $icon, $key]` (ช่องที่ข้าม) ใน `[...] =`/foreach (code.rs; tests/php/flow.php), `strtotime` วันในสัปดาห์ (`monday`,
+  `next/last/this monday`, `monday this week`, `+2 sat`, `first monday of next month`...) ตาม php.net Relative Formats (datetime.rs;
+  dates.php 87 กรณีเทียบ php82; `tues`/`thurs` PHP ไม่รับ phs ก็ไม่รับ; "<วัน> ... ago" ยังไม่ได้ดูว่า PHP ทำอย่างไร), `rt::register`
+  หลังตารางถูกสร้าง (test 2 ตัวตกตามลำดับที่รัน) เก็บแบบ library ที่มาทีหลัง

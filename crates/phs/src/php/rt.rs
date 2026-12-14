@@ -229,6 +229,13 @@ pub fn register_lib(classes: &'static [ClassInfo]) {
 }
 
 pub fn register(classes: &'static [ClassInfo], functions: &'static [(&'static str, Method)], consts: &'static [Const]) {
+    // The table is made once. Classes given after it was made (a class looked up first, as a
+    // test running beside another does) are found as a late library's are; a site's functions
+    // and constants come before anything runs (its ready()).
+    if TABLE.get().is_some() {
+        register_lib(classes);
+        return;
+    }
     TABLE.get_or_init(|| {
         let mut t = Table { classes: HashMap::new(), functions: HashMap::new(), consts: HashMap::new() };
         let libs: Vec<&'static [ClassInfo]> = LIBS.lock().unwrap_or_else(|e| e.into_inner()).clone();
