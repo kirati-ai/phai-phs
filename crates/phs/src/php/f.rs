@@ -1405,6 +1405,8 @@ pub const MORE_R: &[More<rt::R>] = &[
     ("hash_equals", "hash::hash_equals", super::hash::hash_equals),
     ("random_bytes", "hash::random_bytes", super::hash::random_bytes),
     ("gzdeflate", "proc::gzdeflate", super::proc::gzdeflate),
+    ("inflate_init", "proc::inflate_init", super::proc::inflate_init),
+    ("inflate_add", "proc::inflate_add", super::proc::inflate_add),
     ("finfo_open", "image::finfo_open", super::image::finfo_open),
     ("finfo_buffer", "image::finfo_buffer", super::image::finfo_buffer),
     ("finfo_file", "image::finfo_file", super::image::finfo_file),

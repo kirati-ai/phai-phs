@@ -23,5 +23,7 @@ pdf application/pdf
 text text/plain
 bin application/octet-stream
 html text/html
+PNG logo logo.PNG /a/b
+5100 none joined hello hello hello gz text false InflateContext
 text/plain; charset=utf-8 image/webp
 [["12 0 obj\n<<",15]] ff204f424a  false 4 NULL 4

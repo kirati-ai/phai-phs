@@ -405,6 +405,97 @@ pub fn gzuncompress(a: &[Value]) -> Value {
     }
 }
 
+/// The bytes after a gzip member's head (RFC 1952 2.3.1: its flags' extra field, name, comment
+/// and header CRC skipped), or None while the head is not all there.
+fn after_gzip_head(b: &[u8]) -> Option<Result<usize, ()>> {
+    if b.len() < 10 {
+        return None;
+    }
+    if b[0] != 0x1f || b[1] != 0x8b || b[2] != 8 {
+        return Some(Err(()));
+    }
+    let flags = b[3];
+    let mut i = 10;
+    if flags & 4 != 0 {
+        let n = u16::from_le_bytes([*b.get(i)?, *b.get(i + 1)?]) as usize;
+        i += 2 + n;
+    }
+    for bit in [8u8, 16] {
+        if flags & bit != 0 {
+            i += b.get(i..)?.iter().position(|&c| c == 0)? + 1;
+        }
+    }
+    if flags & 2 != 0 {
+        i += 2;
+    }
+    (i <= b.len()).then_some(Ok(i))
+}
+
+/// `inflate_init($encoding)`: an InflateContext (ZLIB_ENCODING_RAW -15, _DEFLATE 15, _GZIP 31).
+pub fn inflate_init(a: &[Value]) -> R {
+    let enc = arg(a, 0).int();
+    if !matches!(enc, -15 | 15 | 31) {
+        warn("inflate_init(): Encoding mode must be ZLIB_ENCODING_RAW, ZLIB_ENCODING_GZIP or ZLIB_ENCODING_DEFLATE");
+        return Ok(Value::Bool(false));
+    }
+    let o = rt::new("InflateContext", &mut [])?;
+    let _ = rt::set_prop(&o, "\0enc", Value::Int(enc));
+    let _ = rt::set_prop(&o, "\0in", Value::from(""));
+    let _ = rt::set_prop(&o, "\0given", Value::Int(0));
+    Ok(o)
+}
+
+/// `inflate_add($context, $data, $flush)`: what the input so far inflates to, past what was given
+/// before; a stream cut short gives what is there (the rest when more comes), one that ended
+/// leaves what follows it; data that is not DEFLATE: false and PHP's warning.
+pub fn inflate_add(a: &[Value]) -> R {
+    let ctx = arg(a, 0);
+    if !matches!(&ctx, Value::Obj(o) if o.class.name == "InflateContext") {
+        return Err(rt::error("TypeError", "inflate_add(): Argument #1 ($context) must be of type InflateContext"));
+    }
+    let mut all = rt::prop(&ctx, "\0in").bytes().into_owned();
+    all.extend_from_slice(&arg(a, 1).bytes());
+    let _ = rt::set_prop(&ctx, "\0in", Value::from_bytes(all.clone()));
+    let start = match rt::prop(&ctx, "\0enc").int() {
+        -15 => 0,
+        15 => {
+            if all.len() < 2 {
+                return Ok(Value::from(""));
+            }
+            if all[0] & 0x0f != 8 || (u16::from(all[0]) << 8 | u16::from(all[1])) % 31 != 0 || all[1] & 0x20 != 0 {
+                warn("inflate_add(): data error");
+                return Ok(Value::Bool(false));
+            }
+            2
+        }
+        _ => match after_gzip_head(&all) {
+            None => return Ok(Value::from("")),
+            Some(Err(())) => {
+                warn("inflate_add(): data error");
+                return Ok(Value::Bool(false));
+            }
+            Some(Ok(i)) => i,
+        },
+    };
+    let mut r = phai_gzip::InflateReader::new(&all[start..]);
+    let mut out = Vec::new();
+    let mut buf = [0u8; 16384];
+    loop {
+        match r.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => out.extend_from_slice(&buf[..n]),
+            Err(e) if e.get_ref().and_then(|x| x.downcast_ref::<phai_gzip::Error>()) == Some(&phai_gzip::Error::Short) => break,
+            Err(_) => {
+                warn("inflate_add(): data error");
+                return Ok(Value::Bool(false));
+            }
+        }
+    }
+    let given = rt::prop(&ctx, "\0given").int().max(0) as usize;
+    let _ = rt::set_prop(&ctx, "\0given", Value::Int(out.len() as i64));
+    Ok(Value::from_bytes(out.get(given..).unwrap_or_default().to_vec()))
+}
+
 /// `gzencode($data, $level = -1)`: a gzip file (RFC 1952).
 pub fn gzencode(a: &[Value]) -> R {
     let lv = level(a, 1)?;
@@ -778,6 +869,7 @@ fn zip_props(o: &Value) -> R {
 /// `ZipArchive`, and the classes of the resources (never named by PHP code).
 pub static CLASSES: &[ClassInfo] = &[
     ClassInfo { name: "ZipArchive", parent: None, interfaces: &["Countable"], interface: false, methods: ZIP_METHODS, consts: zip_consts, props: zip_props, statics: |_| None, attrs: &[], hidden: &[] },
+    ClassInfo { name: "InflateContext", parent: None, interfaces: &[], interface: false, methods: &[], consts: no_consts, props: |_| Ok(Value::Null), statics: |_| None, attrs: &[], hidden: &[] },
     ClassInfo { name: "Phs\\Process", parent: None, interfaces: &[], interface: false, methods: &[], consts: no_consts, props: |_| Ok(Value::Null), statics: |_| None, attrs: &[], hidden: &[] },
     ClassInfo { name: "Phs\\Stream", parent: None, interfaces: &[], interface: false, methods: &[], consts: no_consts, props: |_| Ok(Value::Null), statics: |_| None, attrs: &[], hidden: &[] },
 ];

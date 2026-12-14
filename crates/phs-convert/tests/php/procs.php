@@ -190,6 +190,19 @@ function main(): void
     foreach (['png' => $png, 'jpg' => $jpg, 'gif' => $gif, 'webp' => $webp, 'pdf' => "%PDF-1.7\n%\xe2\xe3\xcf\xd3\n1 0 obj\n", 'text' => "hello\nworld\n", 'bin' => "\x00\x01\x02\x03\xff", 'html' => "<!DOCTYPE html>\n<html><body>x</body></html>\n"] as $k => $b) {
         echo $k, ' ', $fi->buffer($b), "\n";
     }
+    echo pathinfo('/a/b/logo.PNG', PATHINFO_EXTENSION), ' ', pathinfo('/a/b/logo.PNG', PATHINFO_FILENAME), ' ', pathinfo('/a/b/logo.PNG', PATHINFO_BASENAME), ' ', pathinfo('/a/b/logo.PNG', PATHINFO_DIRNAME), "\n";
+    // inflate_init / inflate_add: whole, cut short (what is there), junk after the end, not DEFLATE
+    $z = gzcompress(str_repeat('ไผ่ bamboo ', 300));
+    $c = inflate_init(ZLIB_ENCODING_DEFLATE);
+    $whole = inflate_add($c, $z . 'junk', ZLIB_SYNC_FLUSH);
+    $c2 = inflate_init(ZLIB_ENCODING_DEFLATE);
+    $part = inflate_add($c2, substr($z, 0, intdiv(strlen($z), 2)), ZLIB_SYNC_FLUSH);
+    $rest = inflate_add($c2, substr($z, intdiv(strlen($z), 2)), ZLIB_SYNC_FLUSH);
+    $raw = inflate_init(ZLIB_ENCODING_RAW);
+    $r = inflate_add($raw, gzdeflate('hello hello hello'), ZLIB_FINISH);
+    $g = inflate_add(inflate_init(ZLIB_ENCODING_GZIP), gzencode('gz text'), ZLIB_FINISH);
+    $bad = @inflate_add(inflate_init(ZLIB_ENCODING_DEFLATE), "\x00\x01\x02\x03", ZLIB_SYNC_FLUSH);
+    echo strlen($whole), ' ', strlen($part) > 0 ? 'some' : 'none', ' ', $part . $rest === str_repeat('ไผ่ bamboo ', 300) ? 'joined' : 'differs', ' ', $r, ' ', $g, ' ', var_export($bad, true), ' ', get_class($c), "\n";
     echo finfo_buffer(finfo_open(FILEINFO_MIME), "สวัสดี\n"), ' ', image_type_to_mime_type(IMAGETYPE_WEBP), "\n";
     // preg on bytes that are not UTF-8 (a PDF): offsets in bytes, matches as bytes; /u refuses them
     $pdf = "%PDF-1.7\n%\xe2\xe3\xcf\xd3\n12 0 obj\n<< /Type /Catalog /A << /B 1 >> >>\nendobj\n";
