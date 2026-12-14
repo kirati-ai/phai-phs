@@ -991,3 +991,8 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
     saveXML) ที่ Xades.php และ EtaxXml.php ใช้: phs ยังไม่มี DOM เลย; phai-os phai-xml อ่านได้อย่างเดียว
   - flaky: `one_address_cannot_hold_the_threads` (ตอบภายใน 2 วินาที) ตกครั้งหนึ่งตอนเครื่องหนัก (e2e + build พร้อมกัน); รันเดี่ยวผ่าน 3/3
   - phai-sql (บอก session ของมัน): `SELECT DATABASE()` ไม่มีฐาน = 1046 (MySQL ให้ NULL); DROP DATABASE ขณะคนอื่นใช้ = 1235
+  - **ชิ้นที่ PKCS#12 ต้องการ (ตรวจแล้ว 2026-12-14):** phai-crypto มี AES แค่ encrypt (ต้องเขียน inverse cipher FIPS 197 5.3 + CBC +
+    PKCS#7 unpad), mac::Hash มีแค่ Sha256/Sha384 (ต้องเพิ่ม Sha1 และ Sha512 สำหรับ HMAC; SHA-1 มีใน phs `php::hash::sha1`),
+    PBKDF2 (RFC 8018 5.2) ยังไม่มี, KDF ของ PKCS#12 (RFC 7292 ภาคผนวก B.2) ยังไม่มี, 3DES (SP 800-67) และ RC2 (RFC 2268) ยังไม่มี.
+    ไฟล์ทดสอบ: ทำด้วย php82 แบบ e2e 08 (openssl.cnf เล็ก ๆ ใน temp, openssl_pkcs12_export) และแบบเก่า (`'encrypt_key_cipher'`? หรือ
+    php82 + legacy.dll ที่ D:\DesktopServer\php82\extras\ssl) ; ค่า OPENSSL_ALGO_SHA1=1 SHA224=6 SHA256=7 SHA384=8 SHA512=9
