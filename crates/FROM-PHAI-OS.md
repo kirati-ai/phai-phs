@@ -45,6 +45,8 @@ Changes from phai-os:
   (SP 800-38A 6.2, PKCS #7 padding checked), tested on FIPS 197 C.1/C.3, SP 800-38A F.2.6 and PHP 8.2's openssl.
   And `mac::Hash::Sha1`/`Sha512` (SHA-1 from phs's own), `mac::sha1`, `mac::pbkdf2` (RFC 8018 5.2, at most 10 million
   iterations), tested on RFC 6070 and PHP's hash_pbkdf2 / hash_hmac.
+  And `des.rs` (3DES-CBC decryption, FIPS 46-3 / SP 800-67) and `rc2.rs` (RC2-CBC decryption, RFC 2268), only to read
+  old PKCS #12 files; tested on FIPS 46's textbook block, OpenSSL's des-ede3-cbc and RFC 2268 section 5.
 - **For phai-os's session: `crates/TO-PHAI-OS.patch`** (2026-12-13, against phai-os `12e32aa`): every change above
   in one patch, 21 files of phai-http, phai-crypto, phai-sys, phai-beneath, phai-box (phai-fw's test is not in it).
   In phai-os: `git apply --ignore-whitespace ../phai-phs/crates/TO-PHAI-OS.patch` (checked: it applies cleanly),

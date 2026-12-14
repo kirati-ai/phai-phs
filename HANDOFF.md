@@ -1026,3 +1026,5 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
     php_sapi_name, STDIN/STDOUT/STDERR (echo ที่ค้างออกก่อนเพื่อลำดับถูก), exit(n) เป็นสถานะ, exception ที่ไม่มีใครจับ 255.
     test: phs tests/cli.rs, out.rs. **e2e 11-demo ยังตก** เพราะเทสต์ของ ERP เรียก `php <site>/bin/phai` ตรง ๆ (ERP อ่านอย่างเดียว):
     ต้องให้เทสต์ของ ERP รับคำสั่ง CLI จาก env (เช่น PHAI_CLI) จึงจะลองบน phs ได้; ลองด้วยมือแทน
+  - **.p12 แบบเก่าอ่านได้แล้ว:** 3DES (สองและสามกุญแจ) และ RC2 40/128 บิตของ RFC 7292 ภาคผนวก C (phai-crypto des.rs, rc2.rs ถอดอย่างเดียว);
+    ไฟล์ทดสอบ test-3des.p12, test-legacy.p12 (แบบ Windows) ทำด้วย openssl 3.5.4 ของ Git ให้กุญแจและใบรับรองเดียวกัน

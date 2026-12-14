@@ -12,6 +12,7 @@
 #![deny(unsafe_code)]
 
 pub mod aes;
+pub mod des;
 pub mod bignum;
 pub mod blake2s;
 pub mod chacha;
@@ -20,6 +21,7 @@ pub mod ecdsa;
 pub mod ed25519;
 pub mod elligator;
 pub mod mac;
+pub mod rc2;
 pub mod md;
 pub mod p256;
 pub mod rsa;

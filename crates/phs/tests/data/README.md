@@ -11,3 +11,7 @@ RSA-2048 key, a self-signed certificate (C=TH, O=บริษัท ทดสอ
 
 With the wrong password PHP gives false; `openssl_verify` of the signature with the certificate gives 1.
 The key signs nothing else and is kept only here, for the tests.
+
+Older files of the same key and certificate, made with OpenSSL 3.5.4 (Git for Windows' `openssl pkcs12 -export`):
+- `test-3des.p12`: `-keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1` (both under 3-key 3DES, MAC SHA-1)
+- `test-legacy.p12`: `-legacy` (certificates under pbeWithSHA1And40BitRC2-CBC, the key under 3DES): what Windows exports

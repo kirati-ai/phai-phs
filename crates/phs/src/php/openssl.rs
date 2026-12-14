@@ -6,8 +6,8 @@
 //! - PKCS #12 (RFC 7292): the PFX, its AuthenticatedSafe of data and encryptedData, the SafeBags
 //!   (keyBag, pkcs8ShroudedKeyBag, certBag); its MAC (HMAC with the key of B.2's KDF, ID 3, over
 //!   the password as a BMPString); PBES2 (RFC 8018 6.2: PBKDF2 with HMAC-SHA-1/256/384/512, then
-//!   AES-128/192/256-CBC), what OpenSSL 3 writes. The older pbeWithSHAAnd3-KeyTripleDES-CBC and
-//!   RC2 are refused with a word saying so (a later step);
+//!   AES-128/192/256-CBC), what OpenSSL 3 writes; and the older ones of its appendix C (3DES with
+//!   two or three keys, RC2 of 40 or 128 bits), what Windows and many CA tools write;
 //! - keys: PKCS #8 and PKCS #1 in PEM (RFC 7468) or DER; RSA signatures PKCS #1 v1.5 (RFC 8017).
 //!
 //! A key is an object of PHP 8's class `OpenSSLAsymmetricKey`, its key held here by the object's
@@ -119,6 +119,8 @@ const OID_KEY_BAG: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x0c, 0x0
 const OID_SHROUDED_KEY_BAG: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x0c, 0x0a, 0x01, 0x02];
 const OID_CERT_BAG: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x0c, 0x0a, 0x01, 0x03];
 const OID_X509_CERT: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x16, 0x01];
+/// pkcs-12PbeIds (RFC 7292 appendix C), the last number saying which.
+const OID_PKCS12_PBE: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x0c, 0x01];
 const OID_PBES2: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x05, 0x0d];
 const OID_PBKDF2: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x05, 0x0c];
 const OID_SHA1: &[u8] = &[0x2b, 0x0e, 0x03, 0x02, 0x1a];
@@ -209,6 +211,36 @@ fn alg(body: &[u8]) -> Option<(&[u8], &[u8])> {
 /// Encrypted bytes made plain with the algorithm `algorithm` (an AlgorithmIdentifier's body).
 fn decrypt(algorithm: &[u8], password: &str, data: &[u8]) -> Result<Vec<u8>, P12Error> {
     let (oid, params) = alg(algorithm).ok_or(P12Error::Bad)?;
+    // RFC 7292 appendix C's own schemes: key and IV from B.2's KDF with SHA-1;
+    // 1.2.840.113549.1.12.1.{3: 3-key 3DES, 4: 2-key 3DES, 5: 128-bit RC2, 6: 40-bit RC2}
+    if oid.len() == 10 && oid.starts_with(OID_PKCS12_PBE) && (3..=6).contains(&oid[9]) {
+        let (p, _) = take(params, 0x30).ok_or(P12Error::Bad)?;
+        let (salt, r) = take(p, 0x04).ok_or(P12Error::Bad)?;
+        let (iter, _) = take(r, 0x02).ok_or(P12Error::Bad)?;
+        let iterations = small_int(iter).ok_or(P12Error::Bad)?;
+        let key_len = match oid[9] {
+            3 => 24,
+            4 | 5 => 16,
+            _ => 5,
+        };
+        let mut key = p12_kdf(MacHash::Sha1, 1, password, salt, iterations, key_len).ok_or(P12Error::Bad)?;
+        let iv = p12_kdf(MacHash::Sha1, 2, password, salt, iterations, 8).ok_or(P12Error::Bad)?;
+        let iv: [u8; 8] = iv.try_into().map_err(|_| P12Error::Bad)?;
+        let plain = match oid[9] {
+            3 => phai_crypto::des::tdes_cbc_decrypt(&key, &iv, data),
+            4 => {
+                // two keys: K1 K2 K1
+                let mut k3 = [key.as_slice(), &key[..8]].concat();
+                let p = phai_crypto::des::tdes_cbc_decrypt(&k3, &iv, data);
+                phai_crypto::zeroize(&mut k3);
+                p
+            }
+            5 => phai_crypto::rc2::rc2_cbc_decrypt(&key, 128, &iv, data),
+            _ => phai_crypto::rc2::rc2_cbc_decrypt(&key, 40, &iv, data),
+        };
+        phai_crypto::zeroize(&mut key);
+        return plain.ok_or(P12Error::Password);
+    }
     if oid != OID_PBES2 {
         let last: Vec<String> = oid.iter().rev().take(2).rev().map(|b| b.to_string()).collect();
         return Err(P12Error::Cipher(format!("1.2.840.113549.1.12.1.{}", last.last().cloned().unwrap_or_default())));
@@ -396,7 +428,7 @@ pub fn openssl_pkcs12_read(a: &mut [Value]) -> R {
             error(&match e {
                 P12Error::Bad => "error:0A000000:PKCS12 routines::decode error".to_string(),
                 P12Error::Password => "error:11800071:PKCS12 routines::mac verify failure".to_string(),
-                P12Error::Cipher(c) => format!("error:0308010C:digital envelope routines::unsupported ({c}: phs reads PBES2 with AES)"),
+                P12Error::Cipher(c) => format!("error:0308010C:digital envelope routines::unsupported ({c}: phs reads PBES2 with AES, 3DES and RC2)"),
             });
             Ok(Value::Bool(false))
         }
@@ -797,6 +829,14 @@ mod tests {
         assert!(want.contains(&esc(&cert)), "the certificate as PHP gave it");
         assert!(want.contains(&esc(&key)), "the key as PHP gave it");
         assert_eq!(read_p12(P12, "wrong").err(), Some(P12Error::Password));
+        // the same key and certificate as OpenSSL writes them for old tools (3DES, MAC SHA-1)
+        let old = read_p12(include_bytes!("../../tests/data/test-3des.p12"), "p12-pass").expect("3DES");
+        assert_eq!(old.key, p.key);
+        assert_eq!(old.certs, p.certs);
+        assert_eq!(read_p12(include_bytes!("../../tests/data/test-3des.p12"), "wrong").err(), Some(P12Error::Password));
+        // Windows' way (OpenSSL -legacy): certificates under 40-bit RC2, the key under 3DES
+        let win = read_p12(include_bytes!("../../tests/data/test-legacy.p12"), "p12-pass").expect("RC2-40");
+        assert_eq!((win.key, win.certs), (p.key.clone(), p.certs.clone()));
         for n in [0, 1, 10, 100, P12.len() / 2, P12.len() - 1] {
             assert!(read_p12(&P12[..n], "p12-pass").is_err(), "cut at {n}");
         }
