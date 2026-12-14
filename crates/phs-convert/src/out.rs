@@ -164,6 +164,47 @@ pub fn write_site(root: &Path, out: &Path, phs_crate: &str, zone: i32) -> Result
         public.sort();
     }
     index.public = public.iter().map(|(r, _)| r.clone()).collect();
+    // the site's own files that are not PHP and not public (`database/*.sql` its installer runs, a
+    // font, a template): where they were, as its code finds them from `__DIR__`; `storage/` (what
+    // the site writes as it runs) only as folders; never tests, vendor, dotfiles or what phs writes
+    let mut own: Vec<(String, PathBuf)> = Vec::new();
+    // the new site's folder inside the old one: not walked into
+    let out_c = out.canonicalize().unwrap_or_else(|_| {
+        let abs = std::path::absolute(out).unwrap_or_else(|_| out.to_path_buf());
+        match (abs.parent().and_then(|d| d.canonicalize().ok()), abs.file_name()) {
+            (Some(d), Some(n)) => d.join(n),
+            _ => abs,
+        }
+    });
+    let mut storage_dirs: Vec<String> = Vec::new();
+    {
+        let mut dirs = vec![root.to_path_buf()];
+        while let Some(d) = dirs.pop() {
+            let Ok(rd) = std::fs::read_dir(&d) else { continue };
+            for e in rd.flatten() {
+                let Ok(ft) = e.file_type() else { continue };
+                let p = e.path();
+                let name = e.file_name().to_string_lossy().into_owned();
+                let r = rel(&root, &p);
+                if name.starts_with('.') || p == public_dir || out_c.starts_with(&p) {
+                    continue;
+                }
+                if ft.is_dir() {
+                    let skip = crate::SKIP.contains(&name.as_str()) || name.eq_ignore_ascii_case("tests") || name.eq_ignore_ascii_case("test") || (d == *root && name == "target");
+                    if r == "storage" || r.starts_with("storage/") {
+                        storage_dirs.push(r);
+                        dirs.push(p);
+                    } else if !skip {
+                        dirs.push(p);
+                    }
+                } else if ft.is_file() && !r.starts_with("storage/") && !p.extension().is_some_and(|x| x.eq_ignore_ascii_case("php")) && !written_by_phs(&r) {
+                    own.push((r, p));
+                }
+            }
+        }
+        own.sort();
+        storage_dirs.sort();
+    }
     // the folder views are rendered from (`View::partial`'s), else views/
     let folder = index.renderers.values().next().cloned().unwrap_or_else(|| "views".into());
     let views = root.join(&folder);
@@ -302,7 +343,21 @@ pub fn write_site(root: &Path, out: &Path, phs_crate: &str, zone: i32) -> Result
             std::fs::copy(p, &to).map_err(|e| format!("{}: {e}", p.display()))?;
         }
     }
-    let now: BTreeSet<String> = now.into_iter().chain(public.iter().map(|(r, _)| format!("public/{r}"))).collect();
+    // the site's own files, copied when changed; storage's folders made
+    for (r, p) in &own {
+        let to = out.join(r);
+        let same = std::fs::metadata(&to).ok().zip(std::fs::metadata(p).ok()).is_some_and(|(a, b)| a.len() == b.len()) && std::fs::read(&to).ok() == std::fs::read(p).ok();
+        if !same {
+            if let Some(d) = to.parent() {
+                std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+            }
+            std::fs::copy(p, &to).map_err(|e| format!("{}: {e}", p.display()))?;
+        }
+    }
+    for d in &storage_dirs {
+        std::fs::create_dir_all(out.join(d)).map_err(|e| format!("{d}: {e}"))?;
+    }
+    let now: BTreeSet<String> = now.into_iter().chain(public.iter().map(|(r, _)| format!("public/{r}"))).chain(own.iter().map(|(r, _)| r.clone())).collect();
     for old in earlier.unwrap_or_default() {
         if !now.contains(&old) && !old.contains("..") && !old.is_empty() {
             let _ = std::fs::remove_file(out.join(&old));
@@ -407,6 +462,43 @@ mod tests {
         std::fs::write(p, text).unwrap();
     }
 
+    /// The site's own files that are not PHP go with it, where they were (its installer's SQL, a
+    /// font under src/); storage/ only as folders; tests, vendor, dotfiles and what phs writes
+    /// itself (Cargo.toml, data/site.phdb) are not copied; a file gone from the site goes again.
+    #[test]
+    fn the_site_s_own_files_go_with_it() {
+        let src = tmp("own-src");
+        let out = tmp("own-out");
+        put(&src, "public/index.php", "<?php echo 1;");
+        put(&src, "database/schema/a.sql", "CREATE TABLE t (id INT);");
+        put(&src, "database/seeds/b.sql", "INSERT INTO t VALUES (1);");
+        put(&src, "src/Core/fonts/f.ttf", "font");
+        put(&src, "src/Core/Pdf.php", "<?php class Pdf {}");
+        put(&src, "storage/logs/old.log", "a log line");
+        put(&src, "storage/uploads/x/y.png", "png");
+        put(&src, "tests/fixture.sql", "no");
+        put(&src, "vendor/lib/readme.txt", "no");
+        put(&src, ".env", "SECRET=no");
+        put(&src, "Cargo.toml", "[package] # not this site's");
+        put(&src, "data/site.phdb", "not phs's file");
+        put(&src, "data/rates.csv", "1,2");
+        write_site(&src, &out, "../phs", 7 * 3600).expect("written");
+        for f in ["database/schema/a.sql", "database/seeds/b.sql", "src/Core/fonts/f.ttf", "data/rates.csv"] {
+            assert_eq!(std::fs::read(out.join(f)).ok(), std::fs::read(src.join(f)).ok(), "{f}");
+        }
+        assert!(out.join("storage/logs").is_dir() && out.join("storage/uploads/x").is_dir());
+        for f in ["storage/logs/old.log", "storage/uploads/x/y.png", "tests/fixture.sql", "vendor/lib/readme.txt", ".env", "src/Core/Pdf.php"] {
+            assert!(!out.join(f).exists(), "{f} not copied");
+        }
+        assert_ne!(std::fs::read_to_string(out.join("Cargo.toml")).unwrap(), "[package] # not this site's");
+        assert!(!out.join("data/site.phdb").exists() || std::fs::read_to_string(out.join("data/site.phdb")).unwrap() != "not phs's file");
+        std::fs::remove_file(src.join("database/seeds/b.sql")).unwrap();
+        write_site(&src, &out, "../phs", 7 * 3600).expect("again");
+        assert!(!out.join("database/seeds/b.sql").exists(), "gone from the site, gone here");
+        let _ = std::fs::remove_dir_all(&src);
+        let _ = std::fs::remove_dir_all(&out);
+    }
+
     #[test]
     fn a_site_written_and_written_again() {
         let src = tmp("src");
@@ -495,6 +587,16 @@ mod tests {
 /// A file of the site's settings: a PHP file at its top whose name has `config` in it
 /// (`config.php`, `config.example.php`, `app.config.php`). Never converted: it holds passwords and
 /// the site may write it (an installer); phs reads it when it runs (phs::php::include).
+/// A path `phs convert` writes in the new site: a site's own file there is not copied over it.
+fn written_by_phs(rel: &str) -> bool {
+    let top = rel.split('/').next().unwrap_or_default();
+    matches!(rel, "Cargo.toml" | "Cargo.lock" | "CONVERT.md" | "src/main.rs" | "src/app.rs" | "src/site.rs" | "src/phs_site.rs" | "data/site.phdb" | "data/_users.phdb")
+        || matches!(top, "pages" | "parts" | "target")
+        || rel.starts_with("data/sessions/")
+        || rel.starts_with("src/code/")
+        || (!rel.contains('/') && rel.ends_with(".phj"))
+}
+
 pub fn is_settings(rel: &str) -> bool {
     !rel.contains('/') && rel.to_ascii_lowercase().contains("config") && rel.to_ascii_lowercase().ends_with(".php")
 }

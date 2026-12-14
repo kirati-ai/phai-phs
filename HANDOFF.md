@@ -964,3 +964,7 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
   - phs: install ตกที่ `Table 'phaierp_e2e.co_mstr' doesn't exist` หลังสร้าง schema; ทำซ้ำใน test กับ phai-sql ปัจจุบันไม่เจอ
     (tests/pdo_dsn.rs ผ่าน) ตัว phai-sql-server.exe release ที่ใช้เป็นของ 2026-12-13 13:37 (เก่ากว่า HEAD): กำลัง build จาก HEAD
     (git archive, ไม่เอางานค้างของ session อื่นใน src/server) แล้วลองใหม่
+  - **พบและแก้:** install ตกเพราะ `phs convert` ไม่เอาไฟล์ที่ไม่ใช่ PHP ของเว็บมาด้วย (`database/schema/*.sql` ที่ตัวติดตั้งรัน: ไม่มีไฟล์ = ไม่มี
+    คำสั่ง แล้ว UPDATE co_mstr ตก; log ของ phai-sql-server `--log` เห็นชัด). ตอนนี้ไฟล์ของเว็บเองที่ไม่ใช่ PHP ไปอยู่ที่เดิม (out.rs
+    `the_site_s_own_files_go_with_it`), `storage/` ทำแค่โฟลเดอร์, ไม่เอา tests, vendor, dotfile, ชื่อที่ phs เขียนเอง; ลบจากเว็บแล้วลบตาม
+  - phai-sql-server HEAD (build จาก git archive ใน scratchpad 19 นาที) ใช้แทนตัว release เก่าบนฝั่ง phs
