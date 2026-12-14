@@ -31,8 +31,8 @@ anchor = "left top right"
 [[control]]
 kind = "tabs"
 id = "pages"
-bounds = [24, 80, 712, 30]
-visible = false
+bounds = [24, 80, 712, 2]
+tab_strip = false
 tabs = ["Settings", "Convert"]
 
 [[control]]
@@ -139,126 +139,31 @@ kind = "group"
 id = "db_box"
 text = "3  ฐานข้อมูล"
 class = "card"
-bounds = [24, 364, 712, 196]
+bounds = [24, 364, 712, 104]
 anchor = "left top right"
 page = 0
 
 [[control]]
-kind = "radio"
-id = "db_keep"
-text = "ใช้ฐานเดิม (MySQL, MariaDB)"
-group = 1
-checked = true
-bounds = [44, 392, 230, 24]
-on_click = "db_kind_changed"
-page = 0
-
-[[control]]
-kind = "radio"
-id = "db_move"
-text = "ย้ายเข้าฐานข้อมูลไผ่"
-group = 1
-bounds = [284, 392, 200, 24]
-on_click = "db_kind_changed"
-page = 0
-
-[[control]]
-kind = "radio"
-id = "db_none"
-text = "ยังไม่ต่อ"
-group = 1
-bounds = [494, 392, 150, 24]
-on_click = "db_kind_changed"
-page = 0
-
-[[control]]
 kind = "label"
-id = "host_label"
-text = "เครื่อง"
-bounds = [44, 428, 90, 24]
+id = "kind_label"
+text = "ใช้ฐาน"
+bounds = [44, 394, 90, 24]
 page = 0
 
 [[control]]
-kind = "edit"
-id = "db_host"
-text = "127.0.0.1"
-bounds = [140, 426, 250, 26]
-on_change = "db_changed"
-page = 0
-
-[[control]]
-kind = "label"
-id = "port_label"
-text = "พอร์ต"
-bounds = [410, 428, 60, 24]
-page = 0
-
-[[control]]
-kind = "edit"
-id = "db_port"
-text = "3306"
-bounds = [474, 426, 80, 26]
-on_change = "db_changed"
-page = 0
-
-[[control]]
-kind = "label"
-id = "name_label"
-text = "ชื่อฐาน"
-bounds = [44, 462, 90, 24]
-page = 0
-
-[[control]]
-kind = "edit"
-id = "db_name"
-bounds = [140, 460, 250, 26]
-on_change = "db_changed"
-page = 0
-
-[[control]]
-kind = "label"
-id = "user_label"
-text = "ผู้ใช้"
-bounds = [44, 496, 90, 24]
-page = 0
-
-[[control]]
-kind = "edit"
-id = "db_user"
-bounds = [140, 494, 250, 26]
-on_change = "db_changed"
-page = 0
-
-[[control]]
-kind = "label"
-id = "pass_label"
-text = "รหัสผ่าน"
-bounds = [410, 496, 60, 24]
-page = 0
-
-[[control]]
-kind = "edit"
-id = "db_pass"
-password = true
-bounds = [474, 494, 242, 26]
-on_change = "db_changed"
-page = 0
-
-[[control]]
-kind = "button"
-id = "db_test"
-text = "ทดสอบ"
-bounds = [620, 426, 96, 26]
-anchor = "top right"
-on_click = "db_test_clicked"
+kind = "combo"
+id = "db_kind"
+items = ["ฐานข้อมูลไผ่ (Phai SQL)", "MySQL / MariaDB"]
+bounds = [140, 392, 300, 26]
+on_change = "db_kind_changed"
 page = 0
 
 [[control]]
 kind = "label"
 id = "db_note"
-text = "รหัสผ่านใช้ตอนแปลงเท่านั้น ไม่เขียนลงไฟล์ใด"
+text = ""
 class = "hint"
-bounds = [140, 528, 576, 24]
+bounds = [140, 428, 576, 30]
 anchor = "left top right"
 page = 0
 
@@ -285,7 +190,7 @@ page = 0
 [[control]]
 kind = "label"
 id = "steps"
-text = "1 ตั้งค่า  ›  2 ตรวจและแปลง  ›  3 ลองรัน  ›  4 ผล"
+text = "1 ตั้งค่า  ›  2 แปลง  ›  3 เปิดใน Studio"
 class = "hint"
 bounds = [24, 86, 712, 22]
 anchor = "left top right"
@@ -366,7 +271,7 @@ page = 1
 kind = "label"
 id = "work_note"
 text = "กำลังเตรียม..."
-bounds = [24, 202, 712, 22]
+bounds = [24, 202, 540, 22]
 anchor = "left top right"
 page = 1
 
@@ -477,13 +382,24 @@ page = 1
 
 [[control]]
 kind = "button"
-id = "next"
-text = "ลองรัน ›"
+id = "studio"
+text = "เปิดใน Studio"
 class = "primary"
 enabled = false
 bounds = [600, 576, 136, 34]
 anchor = "right bottom"
-on_click = "next_clicked"
+on_click = "studio_clicked"
+page = 1
+
+[[control]]
+kind = "button"
+id = "get_studio"
+text = "ดาวน์โหลด Studio"
+tooltip = "phai-studio.monrak.net"
+visible = false
+bounds = [576, 196, 160, 30]
+anchor = "right top"
+on_click = "get_studio_clicked"
 page = 1
 
 [[control]]

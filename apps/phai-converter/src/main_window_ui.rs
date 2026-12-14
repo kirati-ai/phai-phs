@@ -30,19 +30,12 @@ pub const TEXTS: &[&str] = &[
     "2  ปลายทาง",
     "โปรแกรมจะเสนอให\u{e49}เม\u{e37}\u{e48}อเล\u{e37}อกต\u{e49}นทาง",
     "3  ฐานข\u{e49}อม\u{e39}ล",
-    "ใช\u{e49}ฐานเด\u{e34}ม (MySQL, MariaDB)",
-    "ย\u{e49}ายเข\u{e49}าฐานข\u{e49}อม\u{e39}ลไผ\u{e48}",
-    "ย\u{e31}งไม\u{e48}ต\u{e48}อ",
-    "เคร\u{e37}\u{e48}อง",
-    "พอร\u{e4c}ต",
-    "ช\u{e37}\u{e48}อฐาน",
-    "ผ\u{e39}\u{e49}ใช\u{e49}",
-    "รห\u{e31}สผ\u{e48}าน",
-    "ทดสอบ",
-    "รห\u{e31}สผ\u{e48}านใช\u{e49}ตอนแปลงเท\u{e48}าน\u{e31}\u{e49}น ไม\u{e48}เข\u{e35}ยนลงไฟล\u{e4c}ใด",
+    "ใช\u{e49}ฐาน",
+    "ฐานข\u{e49}อม\u{e39}ลไผ\u{e48} (Phai SQL)",
+    "MySQL / MariaDB",
     "ย\u{e31}งขาด: โฟลเดอร\u{e4c}ต\u{e49}นทาง",
     "เร\u{e34}\u{e48}มแปลง",
-    "1 ต\u{e31}\u{e49}งค\u{e48}า  ›  2 ตรวจและแปลง  ›  3 ลองร\u{e31}น  ›  4 ผล",
+    "1 ต\u{e31}\u{e49}งค\u{e48}า  ›  2 แปลง  ›  3 เป\u{e34}ดใน Studio",
     "-",
     "ไฟล\u{e4c} PHP",
     "บรรท\u{e31}ด",
@@ -60,7 +53,9 @@ pub const TEXTS: &[&str] = &[
     "หย\u{e38}ด",
     "เป\u{e34}ดโฟลเดอร\u{e4c}ผล",
     "เป\u{e34}ดรายงาน",
-    "ลองร\u{e31}น ›",
+    "เป\u{e34}ดใน Studio",
+    "ดาวน\u{e4c}โหลด Studio",
+    "phai-studio.monrak.net",
 ];
 
 const ID_LANGUAGE_CHANGED: i32 = 1000;
@@ -69,16 +64,15 @@ const ID_FROM_BROWSE_CLICKED: i32 = 1002;
 const ID_TO_CHANGED: i32 = 1003;
 const ID_TO_BROWSE_CLICKED: i32 = 1004;
 const ID_DB_KIND_CHANGED: i32 = 1005;
-const ID_DB_CHANGED: i32 = 1006;
-const ID_DB_TEST_CLICKED: i32 = 1007;
-const ID_START_CLICKED: i32 = 1008;
-const ID_SHOW_LOG_CLICKED: i32 = 1009;
-const ID_BACK_CLICKED: i32 = 1010;
-const ID_STOP_CLICKED: i32 = 1011;
-const ID_OPEN_OUT_CLICKED: i32 = 1012;
-const ID_OPEN_REPORT_CLICKED: i32 = 1013;
-const ID_NEXT_CLICKED: i32 = 1014;
-const ID_PUMP_TICKED: i32 = 1015;
+const ID_START_CLICKED: i32 = 1006;
+const ID_SHOW_LOG_CLICKED: i32 = 1007;
+const ID_BACK_CLICKED: i32 = 1008;
+const ID_STOP_CLICKED: i32 = 1009;
+const ID_OPEN_OUT_CLICKED: i32 = 1010;
+const ID_OPEN_REPORT_CLICKED: i32 = 1011;
+const ID_STUDIO_CLICKED: i32 = 1012;
+const ID_GET_STUDIO_CLICKED: i32 = 1013;
+const ID_PUMP_TICKED: i32 = 1014;
 const ID_TOOLBAR: i32 = 1999;
 const CONTROL_HEADING: i32 = 2000;
 const CONTROL_SUBHEADING: i32 = 2001;
@@ -96,45 +90,34 @@ const CONTROL_TO_FOLDER: i32 = 2012;
 const CONTROL_TO_BROWSE: i32 = 2013;
 const CONTROL_TO_NOTE: i32 = 2014;
 const CONTROL_DB_BOX: i32 = 2015;
-const CONTROL_DB_KEEP: i32 = 2016;
-const CONTROL_DB_MOVE: i32 = 2017;
-const CONTROL_DB_NONE: i32 = 2018;
-const CONTROL_HOST_LABEL: i32 = 2019;
-const CONTROL_DB_HOST: i32 = 2020;
-const CONTROL_PORT_LABEL: i32 = 2021;
-const CONTROL_DB_PORT: i32 = 2022;
-const CONTROL_NAME_LABEL: i32 = 2023;
-const CONTROL_DB_NAME: i32 = 2024;
-const CONTROL_USER_LABEL: i32 = 2025;
-const CONTROL_DB_USER: i32 = 2026;
-const CONTROL_PASS_LABEL: i32 = 2027;
-const CONTROL_DB_PASS: i32 = 2028;
-const CONTROL_DB_TEST: i32 = 2029;
-const CONTROL_DB_NOTE: i32 = 2030;
-const CONTROL_READY_NOTE: i32 = 2031;
-const CONTROL_START: i32 = 2032;
-const CONTROL_STEPS: i32 = 2033;
-const CONTROL_FILES_STAT: i32 = 2034;
-const CONTROL_LINES_STAT: i32 = 2035;
-const CONTROL_BAD_STAT: i32 = 2036;
-const CONTROL_HARD_STAT: i32 = 2037;
-const CONTROL_FILES_CAPTION: i32 = 2038;
-const CONTROL_LINES_CAPTION: i32 = 2039;
-const CONTROL_BAD_CAPTION: i32 = 2040;
-const CONTROL_HARD_CAPTION: i32 = 2041;
-const CONTROL_WORK: i32 = 2042;
-const CONTROL_WORK_NOTE: i32 = 2043;
-const CONTROL_FILES: i32 = 2044;
-const CONTROL_DETAIL: i32 = 2045;
-const CONTROL_SHOW_LOG: i32 = 2046;
-const CONTROL_CODE: i32 = 2047;
-const CONTROL_LOG: i32 = 2048;
-const CONTROL_BACK: i32 = 2049;
-const CONTROL_STOP: i32 = 2050;
-const CONTROL_OPEN_OUT: i32 = 2051;
-const CONTROL_OPEN_REPORT: i32 = 2052;
-const CONTROL_NEXT: i32 = 2053;
-const CONTROL_PUMP: i32 = 2054;
+const CONTROL_KIND_LABEL: i32 = 2016;
+const CONTROL_DB_KIND: i32 = 2017;
+const CONTROL_DB_NOTE: i32 = 2018;
+const CONTROL_READY_NOTE: i32 = 2019;
+const CONTROL_START: i32 = 2020;
+const CONTROL_STEPS: i32 = 2021;
+const CONTROL_FILES_STAT: i32 = 2022;
+const CONTROL_LINES_STAT: i32 = 2023;
+const CONTROL_BAD_STAT: i32 = 2024;
+const CONTROL_HARD_STAT: i32 = 2025;
+const CONTROL_FILES_CAPTION: i32 = 2026;
+const CONTROL_LINES_CAPTION: i32 = 2027;
+const CONTROL_BAD_CAPTION: i32 = 2028;
+const CONTROL_HARD_CAPTION: i32 = 2029;
+const CONTROL_WORK: i32 = 2030;
+const CONTROL_WORK_NOTE: i32 = 2031;
+const CONTROL_FILES: i32 = 2032;
+const CONTROL_DETAIL: i32 = 2033;
+const CONTROL_SHOW_LOG: i32 = 2034;
+const CONTROL_CODE: i32 = 2035;
+const CONTROL_LOG: i32 = 2036;
+const CONTROL_BACK: i32 = 2037;
+const CONTROL_STOP: i32 = 2038;
+const CONTROL_OPEN_OUT: i32 = 2039;
+const CONTROL_OPEN_REPORT: i32 = 2040;
+const CONTROL_STUDIO: i32 = 2041;
+const CONTROL_GET_STUDIO: i32 = 2042;
+const CONTROL_PUMP: i32 = 2043;
 
 /// The window and every control in it, by the ids the form gives them.
 pub struct MainWindowUi {
@@ -188,48 +171,12 @@ pub struct MainWindowUi {
     /// The GroupBox `db_box` on this window: `ui.db_box.` lists what it can do.
     /// ไทย: GroupBox ชื่อ db_box บนหน้าต่างนี้ - พิมพ์ ui.db_box. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
     pub db_box: phai_ui::ctl::GroupBox,
-    /// The RadioButton `db_keep` on this window: `ui.db_keep.` lists what it can do.
-    /// ไทย: RadioButton ชื่อ db_keep บนหน้าต่างนี้ - พิมพ์ ui.db_keep. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
-    pub db_keep: phai_ui::ctl::RadioButton,
-    /// The RadioButton `db_move` on this window: `ui.db_move.` lists what it can do.
-    /// ไทย: RadioButton ชื่อ db_move บนหน้าต่างนี้ - พิมพ์ ui.db_move. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
-    pub db_move: phai_ui::ctl::RadioButton,
-    /// The RadioButton `db_none` on this window: `ui.db_none.` lists what it can do.
-    /// ไทย: RadioButton ชื่อ db_none บนหน้าต่างนี้ - พิมพ์ ui.db_none. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
-    pub db_none: phai_ui::ctl::RadioButton,
-    /// The Label `host_label` on this window: `ui.host_label.` lists what it can do.
-    /// ไทย: Label ชื่อ host_label บนหน้าต่างนี้ - พิมพ์ ui.host_label. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
-    pub host_label: phai_ui::ctl::Label,
-    /// The TextBox `db_host` on this window: `ui.db_host.` lists what it can do.
-    /// ไทย: TextBox ชื่อ db_host บนหน้าต่างนี้ - พิมพ์ ui.db_host. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
-    pub db_host: phai_ui::ctl::TextBox,
-    /// The Label `port_label` on this window: `ui.port_label.` lists what it can do.
-    /// ไทย: Label ชื่อ port_label บนหน้าต่างนี้ - พิมพ์ ui.port_label. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
-    pub port_label: phai_ui::ctl::Label,
-    /// The TextBox `db_port` on this window: `ui.db_port.` lists what it can do.
-    /// ไทย: TextBox ชื่อ db_port บนหน้าต่างนี้ - พิมพ์ ui.db_port. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
-    pub db_port: phai_ui::ctl::TextBox,
-    /// The Label `name_label` on this window: `ui.name_label.` lists what it can do.
-    /// ไทย: Label ชื่อ name_label บนหน้าต่างนี้ - พิมพ์ ui.name_label. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
-    pub name_label: phai_ui::ctl::Label,
-    /// The TextBox `db_name` on this window: `ui.db_name.` lists what it can do.
-    /// ไทย: TextBox ชื่อ db_name บนหน้าต่างนี้ - พิมพ์ ui.db_name. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
-    pub db_name: phai_ui::ctl::TextBox,
-    /// The Label `user_label` on this window: `ui.user_label.` lists what it can do.
-    /// ไทย: Label ชื่อ user_label บนหน้าต่างนี้ - พิมพ์ ui.user_label. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
-    pub user_label: phai_ui::ctl::Label,
-    /// The TextBox `db_user` on this window: `ui.db_user.` lists what it can do.
-    /// ไทย: TextBox ชื่อ db_user บนหน้าต่างนี้ - พิมพ์ ui.db_user. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
-    pub db_user: phai_ui::ctl::TextBox,
-    /// The Label `pass_label` on this window: `ui.pass_label.` lists what it can do.
-    /// ไทย: Label ชื่อ pass_label บนหน้าต่างนี้ - พิมพ์ ui.pass_label. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
-    pub pass_label: phai_ui::ctl::Label,
-    /// The TextBox `db_pass` on this window: `ui.db_pass.` lists what it can do.
-    /// ไทย: TextBox ชื่อ db_pass บนหน้าต่างนี้ - พิมพ์ ui.db_pass. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
-    pub db_pass: phai_ui::ctl::TextBox,
-    /// The Button `db_test` on this window: `ui.db_test.` lists what it can do.
-    /// ไทย: Button ชื่อ db_test บนหน้าต่างนี้ - พิมพ์ ui.db_test. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
-    pub db_test: phai_ui::ctl::Button,
+    /// The Label `kind_label` on this window: `ui.kind_label.` lists what it can do.
+    /// ไทย: Label ชื่อ kind_label บนหน้าต่างนี้ - พิมพ์ ui.kind_label. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
+    pub kind_label: phai_ui::ctl::Label,
+    /// The ComboBox `db_kind` on this window: `ui.db_kind.` lists what it can do.
+    /// ไทย: ComboBox ชื่อ db_kind บนหน้าต่างนี้ - พิมพ์ ui.db_kind. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
+    pub db_kind: phai_ui::ctl::ComboBox,
     /// The Label `db_note` on this window: `ui.db_note.` lists what it can do.
     /// ไทย: Label ชื่อ db_note บนหน้าต่างนี้ - พิมพ์ ui.db_note. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
     pub db_note: phai_ui::ctl::Label,
@@ -299,9 +246,12 @@ pub struct MainWindowUi {
     /// The Button `open_report` on this window: `ui.open_report.` lists what it can do.
     /// ไทย: Button ชื่อ open_report บนหน้าต่างนี้ - พิมพ์ ui.open_report. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
     pub open_report: phai_ui::ctl::Button,
-    /// The Button `next` on this window: `ui.next.` lists what it can do.
-    /// ไทย: Button ชื่อ next บนหน้าต่างนี้ - พิมพ์ ui.next. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
-    pub next: phai_ui::ctl::Button,
+    /// The Button `studio` on this window: `ui.studio.` lists what it can do.
+    /// ไทย: Button ชื่อ studio บนหน้าต่างนี้ - พิมพ์ ui.studio. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
+    pub studio: phai_ui::ctl::Button,
+    /// The Button `get_studio` on this window: `ui.get_studio.` lists what it can do.
+    /// ไทย: Button ชื่อ get_studio บนหน้าต่างนี้ - พิมพ์ ui.get_studio. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
+    pub get_studio: phai_ui::ctl::Button,
     /// The Timer `pump` on this window: `ui.pump.` lists what it can do.
     /// ไทย: Timer ชื่อ pump บนหน้าต่างนี้ - พิมพ์ ui.pump. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
     pub pump: phai_ui::ctl::Timer,
@@ -318,15 +268,14 @@ pub trait MainWindowEvents {
     fn to_changed(&mut self, ui: &MainWindowUi) {}
     fn to_browse_clicked(&mut self, ui: &MainWindowUi) {}
     fn db_kind_changed(&mut self, ui: &MainWindowUi) {}
-    fn db_changed(&mut self, ui: &MainWindowUi) {}
-    fn db_test_clicked(&mut self, ui: &MainWindowUi) {}
     fn start_clicked(&mut self, ui: &MainWindowUi) {}
     fn show_log_clicked(&mut self, ui: &MainWindowUi) {}
     fn back_clicked(&mut self, ui: &MainWindowUi) {}
     fn stop_clicked(&mut self, ui: &MainWindowUi) {}
     fn open_out_clicked(&mut self, ui: &MainWindowUi) {}
     fn open_report_clicked(&mut self, ui: &MainWindowUi) {}
-    fn next_clicked(&mut self, ui: &MainWindowUi) {}
+    fn studio_clicked(&mut self, ui: &MainWindowUi) {}
+    fn get_studio_clicked(&mut self, ui: &MainWindowUi) {}
     fn pump_ticked(&mut self, ui: &MainWindowUi) {}
     fn closed(&mut self, ui: &MainWindowUi) {}
     fn file_chosen(&mut self, ui: &MainWindowUi) {}
@@ -447,8 +396,8 @@ impl MainWindowUi {
         layout.add(subheading, Item { bounds: Rect::new(24, 52, 712, 22), dock: Dock::None, anchor: Anchor { left: true, top: true, right: true, bottom: false } });
         let pages = controls::tabs(hwnd, CONTROL_PAGES, font, &[t("Settings"), t("Convert")]);
         win::set_css(pages, "", "pages");
-        win::set_held(pages, true);
-        layout.add(pages, Item { bounds: Rect::new(24, 80, 712, 30), dock: Dock::None, anchor: Anchor { left: true, top: true, right: false, bottom: false } });
+        phai_ui::props::tab_strip(pages, false);
+        layout.add(pages, Item { bounds: Rect::new(24, 80, 712, 2), dock: Dock::None, anchor: Anchor { left: true, top: true, right: false, bottom: false } });
         let from_box = controls::group(hwnd, t("1  ต\u{e49}นทาง"), CONTROL_FROM_BOX, font);
         win::set_css(from_box, "card", "from_box");
         layout.add(from_box, Item { bounds: Rect::new(24, 86, 712, 150), dock: Dock::None, anchor: Anchor { left: true, top: true, right: true, bottom: false } });
@@ -487,52 +436,16 @@ impl MainWindowUi {
         layout.add(to_note, Item { bounds: Rect::new(140, 312, 576, 30), dock: Dock::None, anchor: Anchor { left: true, top: true, right: true, bottom: false } });
         let db_box = controls::group(hwnd, t("3  ฐานข\u{e49}อม\u{e39}ล"), CONTROL_DB_BOX, font);
         win::set_css(db_box, "card", "db_box");
-        layout.add(db_box, Item { bounds: Rect::new(24, 364, 712, 196), dock: Dock::None, anchor: Anchor { left: true, top: true, right: true, bottom: false } });
-        let db_keep = win::radio(hwnd, t("ใช\u{e49}ฐานเด\u{e34}ม (MySQL, MariaDB)"), CONTROL_DB_KEEP, font, 1, true);
-        win::set_css(db_keep, "", "db_keep");
-        layout.add(db_keep, Item { bounds: Rect::new(44, 392, 230, 24), dock: Dock::None, anchor: Anchor { left: true, top: true, right: false, bottom: false } });
-        let db_move = win::radio(hwnd, t("ย\u{e49}ายเข\u{e49}าฐานข\u{e49}อม\u{e39}ลไผ\u{e48}"), CONTROL_DB_MOVE, font, 1, false);
-        win::set_css(db_move, "", "db_move");
-        layout.add(db_move, Item { bounds: Rect::new(284, 392, 200, 24), dock: Dock::None, anchor: Anchor { left: true, top: true, right: false, bottom: false } });
-        let db_none = win::radio(hwnd, t("ย\u{e31}งไม\u{e48}ต\u{e48}อ"), CONTROL_DB_NONE, font, 1, false);
-        win::set_css(db_none, "", "db_none");
-        layout.add(db_none, Item { bounds: Rect::new(494, 392, 150, 24), dock: Dock::None, anchor: Anchor { left: true, top: true, right: false, bottom: false } });
-        let host_label = win::label(hwnd, t("เคร\u{e37}\u{e48}อง"), CONTROL_HOST_LABEL, font);
-        win::set_css(host_label, "", "host_label");
-        layout.add(host_label, Item { bounds: Rect::new(44, 428, 90, 24), dock: Dock::None, anchor: Anchor { left: true, top: true, right: false, bottom: false } });
-        let db_host = win::edit(hwnd, "127.0.0.1", CONTROL_DB_HOST, font, false);
-        win::set_css(db_host, "", "db_host");
-        layout.add(db_host, Item { bounds: Rect::new(140, 426, 250, 26), dock: Dock::None, anchor: Anchor { left: true, top: true, right: false, bottom: false } });
-        let port_label = win::label(hwnd, t("พอร\u{e4c}ต"), CONTROL_PORT_LABEL, font);
-        win::set_css(port_label, "", "port_label");
-        layout.add(port_label, Item { bounds: Rect::new(410, 428, 60, 24), dock: Dock::None, anchor: Anchor { left: true, top: true, right: false, bottom: false } });
-        let db_port = win::edit(hwnd, "3306", CONTROL_DB_PORT, font, false);
-        win::set_css(db_port, "", "db_port");
-        layout.add(db_port, Item { bounds: Rect::new(474, 426, 80, 26), dock: Dock::None, anchor: Anchor { left: true, top: true, right: false, bottom: false } });
-        let name_label = win::label(hwnd, t("ช\u{e37}\u{e48}อฐาน"), CONTROL_NAME_LABEL, font);
-        win::set_css(name_label, "", "name_label");
-        layout.add(name_label, Item { bounds: Rect::new(44, 462, 90, 24), dock: Dock::None, anchor: Anchor { left: true, top: true, right: false, bottom: false } });
-        let db_name = win::edit(hwnd, "", CONTROL_DB_NAME, font, false);
-        win::set_css(db_name, "", "db_name");
-        layout.add(db_name, Item { bounds: Rect::new(140, 460, 250, 26), dock: Dock::None, anchor: Anchor { left: true, top: true, right: false, bottom: false } });
-        let user_label = win::label(hwnd, t("ผ\u{e39}\u{e49}ใช\u{e49}"), CONTROL_USER_LABEL, font);
-        win::set_css(user_label, "", "user_label");
-        layout.add(user_label, Item { bounds: Rect::new(44, 496, 90, 24), dock: Dock::None, anchor: Anchor { left: true, top: true, right: false, bottom: false } });
-        let db_user = win::edit(hwnd, "", CONTROL_DB_USER, font, false);
-        win::set_css(db_user, "", "db_user");
-        layout.add(db_user, Item { bounds: Rect::new(140, 494, 250, 26), dock: Dock::None, anchor: Anchor { left: true, top: true, right: false, bottom: false } });
-        let pass_label = win::label(hwnd, t("รห\u{e31}สผ\u{e48}าน"), CONTROL_PASS_LABEL, font);
-        win::set_css(pass_label, "", "pass_label");
-        layout.add(pass_label, Item { bounds: Rect::new(410, 496, 60, 24), dock: Dock::None, anchor: Anchor { left: true, top: true, right: false, bottom: false } });
-        let db_pass = win::edit(hwnd, "", CONTROL_DB_PASS, font, true);
-        win::set_css(db_pass, "", "db_pass");
-        layout.add(db_pass, Item { bounds: Rect::new(474, 494, 242, 26), dock: Dock::None, anchor: Anchor { left: true, top: true, right: false, bottom: false } });
-        let db_test = win::button(hwnd, t("ทดสอบ"), CONTROL_DB_TEST, font, false);
-        win::set_css(db_test, "", "db_test");
-        layout.add(db_test, Item { bounds: Rect::new(620, 426, 96, 26), dock: Dock::None, anchor: Anchor { left: false, top: true, right: true, bottom: false } });
-        let db_note = win::label(hwnd, t("รห\u{e31}สผ\u{e48}านใช\u{e49}ตอนแปลงเท\u{e48}าน\u{e31}\u{e49}น ไม\u{e48}เข\u{e35}ยนลงไฟล\u{e4c}ใด"), CONTROL_DB_NOTE, font);
+        layout.add(db_box, Item { bounds: Rect::new(24, 364, 712, 104), dock: Dock::None, anchor: Anchor { left: true, top: true, right: true, bottom: false } });
+        let kind_label = win::label(hwnd, t("ใช\u{e49}ฐาน"), CONTROL_KIND_LABEL, font);
+        win::set_css(kind_label, "", "kind_label");
+        layout.add(kind_label, Item { bounds: Rect::new(44, 394, 90, 24), dock: Dock::None, anchor: Anchor { left: true, top: true, right: false, bottom: false } });
+        let db_kind = win::combo_with(hwnd, CONTROL_DB_KIND, font, &[t("ฐานข\u{e49}อม\u{e39}ลไผ\u{e48} (Phai SQL)"), t("MySQL / MariaDB")], false);
+        win::set_css(db_kind, "", "db_kind");
+        layout.add(db_kind, Item { bounds: Rect::new(140, 392, 300, 26), dock: Dock::None, anchor: Anchor { left: true, top: true, right: false, bottom: false } });
+        let db_note = win::label(hwnd, t(""), CONTROL_DB_NOTE, font);
         win::set_css(db_note, "hint", "db_note");
-        layout.add(db_note, Item { bounds: Rect::new(140, 528, 576, 24), dock: Dock::None, anchor: Anchor { left: true, top: true, right: true, bottom: false } });
+        layout.add(db_note, Item { bounds: Rect::new(140, 428, 576, 30), dock: Dock::None, anchor: Anchor { left: true, top: true, right: true, bottom: false } });
         let ready_note = win::label(hwnd, t("ย\u{e31}งขาด: โฟลเดอร\u{e4c}ต\u{e49}นทาง"), CONTROL_READY_NOTE, font);
         win::set_css(ready_note, "hint", "ready_note");
         layout.add(ready_note, Item { bounds: Rect::new(24, 580, 560, 28), dock: Dock::None, anchor: Anchor { left: true, top: false, right: true, bottom: true } });
@@ -540,7 +453,7 @@ impl MainWindowUi {
         win::set_css(start, "primary", "start");
         win::enable(start, false);
         layout.add(start, Item { bounds: Rect::new(600, 576, 136, 34), dock: Dock::None, anchor: Anchor { left: false, top: false, right: true, bottom: true } });
-        let steps = win::label(hwnd, t("1 ต\u{e31}\u{e49}งค\u{e48}า  ›  2 ตรวจและแปลง  ›  3 ลองร\u{e31}น  ›  4 ผล"), CONTROL_STEPS, font);
+        let steps = win::label(hwnd, t("1 ต\u{e31}\u{e49}งค\u{e48}า  ›  2 แปลง  ›  3 เป\u{e34}ดใน Studio"), CONTROL_STEPS, font);
         win::set_css(steps, "hint", "steps");
         win::show_on_page(steps, false);
         layout.add(steps, Item { bounds: Rect::new(24, 86, 712, 22), dock: Dock::None, anchor: Anchor { left: true, top: true, right: true, bottom: false } });
@@ -583,7 +496,7 @@ impl MainWindowUi {
         let work_note = win::label(hwnd, t("กำล\u{e31}งเตร\u{e35}ยม..."), CONTROL_WORK_NOTE, font);
         win::set_css(work_note, "", "work_note");
         win::show_on_page(work_note, false);
-        layout.add(work_note, Item { bounds: Rect::new(24, 202, 712, 22), dock: Dock::None, anchor: Anchor { left: true, top: true, right: true, bottom: false } });
+        layout.add(work_note, Item { bounds: Rect::new(24, 202, 540, 22), dock: Dock::None, anchor: Anchor { left: true, top: true, right: true, bottom: false } });
         let files = phai_ui::grid::grid(hwnd, CONTROL_FILES, font, &[(t("สถานะ"), 110), (t("ไฟล\u{e4c}"), 300), (t("บรรท\u{e31}ด"), 70), (t("ต\u{e49}องด\u{e39}"), 70), (t("class"), 60), (t("function"), 70)]);
         win::set_css(files, "", "files");
         phai_ui::props::alternate_row_color(files, "#f4f8f6");
@@ -633,11 +546,17 @@ impl MainWindowUi {
         win::enable(open_report, false);
         win::show_on_page(open_report, false);
         layout.add(open_report, Item { bounds: Rect::new(464, 576, 126, 34), dock: Dock::None, anchor: Anchor { left: false, top: false, right: true, bottom: true } });
-        let next = win::button(hwnd, t("ลองร\u{e31}น ›"), CONTROL_NEXT, font, false);
-        win::set_css(next, "primary", "next");
-        win::enable(next, false);
-        win::show_on_page(next, false);
-        layout.add(next, Item { bounds: Rect::new(600, 576, 136, 34), dock: Dock::None, anchor: Anchor { left: false, top: false, right: true, bottom: true } });
+        let studio = win::button(hwnd, t("เป\u{e34}ดใน Studio"), CONTROL_STUDIO, font, false);
+        win::set_css(studio, "primary", "studio");
+        win::enable(studio, false);
+        win::show_on_page(studio, false);
+        layout.add(studio, Item { bounds: Rect::new(600, 576, 136, 34), dock: Dock::None, anchor: Anchor { left: false, top: false, right: true, bottom: true } });
+        let get_studio = win::button(hwnd, t("ดาวน\u{e4c}โหลด Studio"), CONTROL_GET_STUDIO, font, false);
+        win::set_css(get_studio, "", "get_studio");
+        phai_ui::props::tooltip(get_studio, t("phai-studio.monrak.net"));
+        win::set_held(get_studio, true);
+        win::show_on_page(get_studio, false);
+        layout.add(get_studio, Item { bounds: Rect::new(576, 196, 160, 30), dock: Dock::None, anchor: Anchor { left: false, top: true, right: true, bottom: false } });
         let pump = phai_ui::ctl::Timer::new(hwnd, CONTROL_PUMP, 100, false);
         MainWindowUi {
             hwnd,
@@ -658,20 +577,8 @@ impl MainWindowUi {
             to_browse: phai_ui::ctl::Button(to_browse),
             to_note: phai_ui::ctl::Label(to_note),
             db_box: phai_ui::ctl::GroupBox(db_box),
-            db_keep: phai_ui::ctl::RadioButton(db_keep),
-            db_move: phai_ui::ctl::RadioButton(db_move),
-            db_none: phai_ui::ctl::RadioButton(db_none),
-            host_label: phai_ui::ctl::Label(host_label),
-            db_host: phai_ui::ctl::TextBox(db_host),
-            port_label: phai_ui::ctl::Label(port_label),
-            db_port: phai_ui::ctl::TextBox(db_port),
-            name_label: phai_ui::ctl::Label(name_label),
-            db_name: phai_ui::ctl::TextBox(db_name),
-            user_label: phai_ui::ctl::Label(user_label),
-            db_user: phai_ui::ctl::TextBox(db_user),
-            pass_label: phai_ui::ctl::Label(pass_label),
-            db_pass: phai_ui::ctl::TextBox(db_pass),
-            db_test: phai_ui::ctl::Button(db_test),
+            kind_label: phai_ui::ctl::Label(kind_label),
+            db_kind: phai_ui::ctl::ComboBox(db_kind),
             db_note: phai_ui::ctl::Label(db_note),
             ready_note: phai_ui::ctl::Label(ready_note),
             start: phai_ui::ctl::Button(start),
@@ -695,7 +602,8 @@ impl MainWindowUi {
             stop: phai_ui::ctl::Button(stop),
             open_out: phai_ui::ctl::Button(open_out),
             open_report: phai_ui::ctl::Button(open_report),
-            next: phai_ui::ctl::Button(next),
+            studio: phai_ui::ctl::Button(studio),
+            get_studio: phai_ui::ctl::Button(get_studio),
             pump,
             layout,
         }
@@ -864,19 +772,11 @@ impl MainWindowUi {
         win::set_text(self.to_browse, t("เล\u{e37}อก..."));
         win::set_text(self.to_note, t("โปรแกรมจะเสนอให\u{e49}เม\u{e37}\u{e48}อเล\u{e37}อกต\u{e49}นทาง"));
         win::set_text(self.db_box, t("3  ฐานข\u{e49}อม\u{e39}ล"));
-        win::set_text(self.db_keep, t("ใช\u{e49}ฐานเด\u{e34}ม (MySQL, MariaDB)"));
-        win::set_text(self.db_move, t("ย\u{e49}ายเข\u{e49}าฐานข\u{e49}อม\u{e39}ลไผ\u{e48}"));
-        win::set_text(self.db_none, t("ย\u{e31}งไม\u{e48}ต\u{e48}อ"));
-        win::set_text(self.host_label, t("เคร\u{e37}\u{e48}อง"));
-        win::set_text(self.port_label, t("พอร\u{e4c}ต"));
-        win::set_text(self.name_label, t("ช\u{e37}\u{e48}อฐาน"));
-        win::set_text(self.user_label, t("ผ\u{e39}\u{e49}ใช\u{e49}"));
-        win::set_text(self.pass_label, t("รห\u{e31}สผ\u{e48}าน"));
-        win::set_text(self.db_test, t("ทดสอบ"));
-        win::set_text(self.db_note, t("รห\u{e31}สผ\u{e48}านใช\u{e49}ตอนแปลงเท\u{e48}าน\u{e31}\u{e49}น ไม\u{e48}เข\u{e35}ยนลงไฟล\u{e4c}ใด"));
+        win::set_text(self.kind_label, t("ใช\u{e49}ฐาน"));
+        win::set_text(self.db_note, t(""));
         win::set_text(self.ready_note, t("ย\u{e31}งขาด: โฟลเดอร\u{e4c}ต\u{e49}นทาง"));
         win::set_text(self.start, t("เร\u{e34}\u{e48}มแปลง"));
-        win::set_text(self.steps, t("1 ต\u{e31}\u{e49}งค\u{e48}า  ›  2 ตรวจและแปลง  ›  3 ลองร\u{e31}น  ›  4 ผล"));
+        win::set_text(self.steps, t("1 ต\u{e31}\u{e49}งค\u{e48}า  ›  2 แปลง  ›  3 เป\u{e34}ดใน Studio"));
         win::set_text(self.files_stat, t("-"));
         win::set_text(self.lines_stat, t("-"));
         win::set_text(self.bad_stat, t("-"));
@@ -892,7 +792,9 @@ impl MainWindowUi {
         win::set_text(self.stop, t("หย\u{e38}ด"));
         win::set_text(self.open_out, t("เป\u{e34}ดโฟลเดอร\u{e4c}ผล"));
         win::set_text(self.open_report, t("เป\u{e34}ดรายงาน"));
-        win::set_text(self.next, t("ลองร\u{e31}น ›"));
+        win::set_text(self.studio, t("เป\u{e34}ดใน Studio"));
+        win::set_text(self.get_studio, t("ดาวน\u{e4c}โหลด Studio"));
+        phai_ui::props::tooltip(self.get_studio.hwnd(), t("phai-studio.monrak.net"));
     }
 
     /// Shows the controls of pages's chosen page and hides its others.
@@ -912,20 +814,8 @@ impl MainWindowUi {
             win::show_on_page(self.to_browse, page == 0);
             win::show_on_page(self.to_note, page == 0);
             win::show_on_page(self.db_box, page == 0);
-            win::show_on_page(self.db_keep, page == 0);
-            win::show_on_page(self.db_move, page == 0);
-            win::show_on_page(self.db_none, page == 0);
-            win::show_on_page(self.host_label, page == 0);
-            win::show_on_page(self.db_host, page == 0);
-            win::show_on_page(self.port_label, page == 0);
-            win::show_on_page(self.db_port, page == 0);
-            win::show_on_page(self.name_label, page == 0);
-            win::show_on_page(self.db_name, page == 0);
-            win::show_on_page(self.user_label, page == 0);
-            win::show_on_page(self.db_user, page == 0);
-            win::show_on_page(self.pass_label, page == 0);
-            win::show_on_page(self.db_pass, page == 0);
-            win::show_on_page(self.db_test, page == 0);
+            win::show_on_page(self.kind_label, page == 0);
+            win::show_on_page(self.db_kind, page == 0);
             win::show_on_page(self.db_note, page == 0);
             win::show_on_page(self.ready_note, page == 0);
             win::show_on_page(self.start, page == 0);
@@ -949,7 +839,8 @@ impl MainWindowUi {
             win::show_on_page(self.stop, page == 1);
             win::show_on_page(self.open_out, page == 1);
             win::show_on_page(self.open_report, page == 1);
-            win::show_on_page(self.next, page == 1);
+            win::show_on_page(self.studio, page == 1);
+            win::show_on_page(self.get_studio, page == 1);
         });
     }
 }
@@ -975,22 +866,15 @@ extern "system" fn proc_<E: MainWindowEvents + 'static>(hwnd: HWND, msg: u32, w:
                 CONTROL_FROM_BROWSE if code == 0 => events.from_browse_clicked(ui),
                 CONTROL_TO_FOLDER if code == 0x0300 => events.to_changed(ui), // EN_CHANGE, win::VALUE_CHANGED
                 CONTROL_TO_BROWSE if code == 0 => events.to_browse_clicked(ui),
-                CONTROL_DB_KEEP if code == 0 => events.db_kind_changed(ui),
-                CONTROL_DB_MOVE if code == 0 => events.db_kind_changed(ui),
-                CONTROL_DB_NONE if code == 0 => events.db_kind_changed(ui),
-                CONTROL_DB_HOST if code == 0x0300 => events.db_changed(ui), // EN_CHANGE, win::VALUE_CHANGED
-                CONTROL_DB_PORT if code == 0x0300 => events.db_changed(ui), // EN_CHANGE, win::VALUE_CHANGED
-                CONTROL_DB_NAME if code == 0x0300 => events.db_changed(ui), // EN_CHANGE, win::VALUE_CHANGED
-                CONTROL_DB_USER if code == 0x0300 => events.db_changed(ui), // EN_CHANGE, win::VALUE_CHANGED
-                CONTROL_DB_PASS if code == 0x0300 => events.db_changed(ui), // EN_CHANGE, win::VALUE_CHANGED
-                CONTROL_DB_TEST if code == 0 => events.db_test_clicked(ui),
+                CONTROL_DB_KIND if code == 1 => events.db_kind_changed(ui), // CBN_SELCHANGE
                 CONTROL_START if code == 0 => events.start_clicked(ui),
                 CONTROL_SHOW_LOG if code == 0 => events.show_log_clicked(ui),
                 CONTROL_BACK if code == 0 => events.back_clicked(ui),
                 CONTROL_STOP if code == 0 => events.stop_clicked(ui),
                 CONTROL_OPEN_OUT if code == 0 => events.open_out_clicked(ui),
                 CONTROL_OPEN_REPORT if code == 0 => events.open_report_clicked(ui),
-                CONTROL_NEXT if code == 0 => events.next_clicked(ui),
+                CONTROL_STUDIO if code == 0 => events.studio_clicked(ui),
+                CONTROL_GET_STUDIO if code == 0 => events.get_studio_clicked(ui),
                 _ => {}
             }
             LRESULT(0)

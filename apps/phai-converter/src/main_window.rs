@@ -14,13 +14,11 @@
 
 use crate::main_window_ui::{MainWindowEvents, MainWindowUi};
 use phai_ui::prelude::*;
-use std::io::Read;
-use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::run::{self, Checked, DbMove, FileRow, Shared};
+use crate::run::{self, Checked, FileRow, Shared};
 
 /// The log keeps this many lines at most (then its older half goes).
 const LOG_LINES: usize = 2000;
@@ -129,59 +127,24 @@ fn propose(from: &str) -> Option<String> {
     Some(f.with_file_name(format!("{name}-phs")).to_string_lossy().to_string())
 }
 
-/// What the database boxes say: ready or what is missing.
-fn look_db(ui: &MainWindowUi) -> (bool, &'static str) {
-    if ui.db_none.checked() {
-        return (true, "");
+/// The database the converted program uses (the owner, 2026-12-14: "เลือก database คือต้องการจะใช้
+/// database ไหน ไม่ต้องมี login database นั้นๆ"): only which one, no server, user or password here.
+fn database(ui: &MainWindowUi) -> run::Database {
+    match ui.db_kind.selected_index() {
+        Some(1) => run::Database::MySql,
+        _ => run::Database::PhaiSql,
     }
-    if ui.db_host.text().trim().is_empty() {
-        return (false, "เครื่องของฐานข้อมูล");
-    }
-    if ui.db_port.text().trim().parse::<u16>().map_or(true, |p| p == 0) {
-        return (false, "พอร์ต (ตัวเลข 1-65535)");
-    }
-    if ui.db_name.text().trim().is_empty() {
-        return (false, "ชื่อฐาน");
-    }
-    if ui.db_user.text().trim().is_empty() {
-        return (false, "ผู้ใช้ของฐาน");
-    }
-    (true, "")
-}
-
-/// A MySQL or MariaDB server's greeting (its version), read within 3 seconds; no password is sent.
-fn greet(host: &str, port: u16) -> Result<String, String> {
-    let addr = (host, port).to_socket_addrs().map_err(|e| format!("หาเครื่อง {host} ไม่พบ"))?.next().ok_or("หาเครื่องไม่พบ")?;
-    let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(3)).map_err(|_| format!("ต่อ {host}:{port} ไม่ได้ภายใน 3 วินาที"))?;
-    let _ = s.set_read_timeout(Some(Duration::from_secs(3)));
-    let mut b = [0u8; 128];
-    let n = s.read(&mut b).map_err(|_| "เครื่องต่อได้ แต่ไม่ตอบอย่างฐานข้อมูล".to_string())?;
-    // the handshake (MySQL protocol 10): 4 bytes of packet head, 10, then the version ending in 0
-    if n > 5 && b[4] == 10 {
-        let end = b[5..n].iter().position(|&c| c == 0).map_or(n, |i| 5 + i);
-        return Ok(String::from_utf8_lossy(&b[5..end]).to_string());
-    }
-    Err("เครื่องตอบ แต่ไม่ใช่ MySQL หรือ MariaDB".into())
 }
 
 impl MainWindow {
     /// Every box looked at again; the start button and the line beside it say what is missing.
     fn update(&mut self, ui: &MainWindowUi) {
-        let none = ui.db_none.checked();
-        for b in [&ui.db_host, &ui.db_port, &ui.db_name, &ui.db_user, &ui.db_pass] {
-            b.set_enabled(!none);
-        }
-        ui.db_test.set_enabled(!none);
-        let (db_ok, db_missing) = look_db(ui);
         let mut missing = Vec::new();
         if !self.from_ok {
             missing.push("โฟลเดอร์ต้นทาง");
         }
         if !self.to_ok {
             missing.push("ปลายทาง");
-        }
-        if !db_ok {
-            missing.push(db_missing);
         }
         ui.start.set_enabled(missing.is_empty());
         ui.ready_note.set_text(&if missing.is_empty() { "พร้อมแปลงแล้ว".to_string() } else { format!("ยังขาด: {}", missing.join(", ")) });
@@ -226,7 +189,27 @@ impl MainWindow {
 
     fn page(&self, ui: &MainWindowUi, n: usize) {
         ui.pages.select_tab(n);
-        ui.subheading.set_text(if n == 0 { "เลือกเว็บต้นทาง ที่เก็บผล และฐานข้อมูล แล้วกดเริ่มแปลง" } else { "ตรวจโค้ดทุกไฟล์ แล้วเขียนเป็นเว็บ phs ที่ปลายทาง" });
+        ui.subheading.set_text(if n == 0 { "เลือกเว็บต้นทาง ที่เก็บผล และฐานข้อมูล แล้วกดเริ่มแปลง" } else { "แปลงให้ได้มากที่สุด บรรทัดที่แปลงไม่ได้มีคอมเมนต์ ⚠ phs convert ในโค้ดให้แก้เอง" });
+    }
+
+    /// Studio opens the converted project; without Studio, where to download it (the owner,
+    /// 2026-12-14: "ถ้าไม่ได้ลง studio ก็บอกว่า ไม่มี studio ให้ไป download").
+    fn open_studio(&mut self, ui: &MainWindowUi, out: &Path) {
+        let Some(studio) = run::find_studio() else {
+            let note = format!("ไม่มีสตูดิโอไผ่ (Phai Studio) ในเครื่องนี้: ดาวน์โหลดได้ที่ {}", run::STUDIO_SITE);
+            ui.work_note.set_text(&note);
+            self.say(ui, &note);
+            ui.get_studio.set_visible(true);
+            return;
+        };
+        ui.get_studio.set_visible(false);
+        let what = run::project_file(out);
+        let note = match std::process::Command::new(&studio).arg(&what).current_dir(out).spawn() {
+            Ok(_) => format!("เปิดใน Studio แล้ว: {}", what.display()),
+            Err(e) => format!("เปิด Studio ไม่ได้ ({}): {e}", studio.display()),
+        };
+        ui.work_note.set_text(&note);
+        self.say(ui, &note);
     }
 
     fn set_running(&self, ui: &MainWindowUi, on: bool) {
@@ -350,6 +333,8 @@ impl MainWindow {
 impl MainWindowEvents for MainWindow {
     fn loaded(&mut self, ui: &MainWindowUi) {
         self.page(ui, 0);
+        ui.db_kind.set_selected_index(Some(0));
+        ui.db_note.set_text(database(ui).note());
         ui.code.set_read_only(true);
         ui.log.set_read_only(true);
     }
@@ -395,28 +380,7 @@ impl MainWindowEvents for MainWindow {
     }
 
     fn db_kind_changed(&mut self, ui: &MainWindowUi) {
-        ui.db_note.set_text(if ui.db_move.checked() {
-            "คัดลอกตารางและข้อมูลจากฐานเดิมเข้าไฟล์ .phdb ของฐานข้อมูลไผ่ ฐานเดิมไม่ถูกแตะ"
-        } else if ui.db_none.checked() {
-            "แปลงเฉพาะโค้ด ตั้งฐานข้อมูลทีหลังได้"
-        } else {
-            "รหัสผ่านใช้ตอนแปลงเท่านั้น ไม่เขียนลงไฟล์ใด"
-        });
-        self.update(ui);
-    }
-
-    fn db_changed(&mut self, ui: &MainWindowUi) {
-        self.update(ui);
-    }
-
-    fn db_test_clicked(&mut self, ui: &MainWindowUi) {
-        let port = ui.db_port.text().trim().parse::<u16>().unwrap_or(0);
-        ui.db_note.set_text("กำลังลองต่อ...");
-        let said = match greet(ui.db_host.text().trim(), port) {
-            Ok(v) => format!("เครื่องตอบแล้ว: {v} (ยังไม่ได้ลองรหัสผ่าน: ลองตอนเริ่มแปลง)"),
-            Err(e) => e,
-        };
-        ui.db_note.set_text(&said);
+        ui.db_note.set_text(database(ui).note());
     }
 
     fn start_clicked(&mut self, ui: &MainWindowUi) {
@@ -434,13 +398,6 @@ impl MainWindowEvents for MainWindow {
         };
         let src = ui.from_folder.text().trim().to_string();
         let out = ui.to_folder.text().trim().to_string();
-        let db = ui.db_move.checked().then(|| DbMove {
-            host: ui.db_host.text().trim().to_string(),
-            port: ui.db_port.text().trim().parse().unwrap_or(3306),
-            name: ui.db_name.text().trim().to_string(),
-            user: ui.db_user.text().trim().to_string(),
-            pass: ui.db_pass.text(),
-        });
         // a new run starts clean
         ui.log.set_text("");
         self.shown = 0;
@@ -454,7 +411,8 @@ impl MainWindowEvents for MainWindow {
         }
         ui.open_out.set_enabled(false);
         ui.open_report.set_enabled(false);
-        ui.next.set_enabled(false);
+        ui.studio.set_enabled(false);
+        ui.get_studio.set_visible(false);
         ui.work.set_value(0);
         ui.work.set_marquee(true);
         ui.work_note.set_text("ขั้นที่ 1: กำลังตรวจทุกไฟล์...");
@@ -463,6 +421,7 @@ impl MainWindowEvents for MainWindow {
         let shared = Arc::new(Mutex::new(Shared::default()));
         self.run = Some(shared.clone());
         self.set_running(ui, true);
+        let db = database(ui);
         std::thread::spawn(move || run::work(phs, src, out, db, shared));
     }
 
@@ -506,8 +465,15 @@ impl MainWindowEvents for MainWindow {
         }
     }
 
-    fn next_clicked(&mut self, ui: &MainWindowUi) {
-        ui.work_note.set_text("หน้าลองรัน (เทียบหน้า PHP กับ phs) กำลังทำ");
+    /// After converting: the new site opened as a project in Phai Studio (the owner, 2026-12-14:
+    /// "convert เสร็จไม่ต้องเปิดเว็บทดสอบนะ เปิด studio ของ project นี้มาเลย").
+    fn studio_clicked(&mut self, ui: &MainWindowUi) {
+        let out = PathBuf::from(ui.to_folder.text().trim());
+        self.open_studio(ui, &out);
+    }
+
+    fn get_studio_clicked(&mut self, _ui: &MainWindowUi) {
+        phai_ui::app::open_with_windows(run::STUDIO_SITE);
     }
 
     fn pump_ticked(&mut self, ui: &MainWindowUi) {
@@ -542,7 +508,7 @@ impl MainWindowEvents for MainWindow {
         let (note, value) = if stopped {
             ("หยุดแล้ว: ผลที่เขียนไปแล้วอาจไม่ครบ", 0)
         } else if ok {
-            ("เสร็จแล้ว: เปิดรายงานเพื่อดูจุดที่ต้องดู", 100)
+            ("เสร็จแล้ว: บรรทัดที่แปลงไม่ได้อยู่ในตาราง และมีคอมเมนต์ ⚠ phs convert ในโค้ดให้แก้", 100)
         } else {
             ("ไม่สำเร็จ: ดูข้อความด้านล่าง", 0)
         };
@@ -551,7 +517,10 @@ impl MainWindowEvents for MainWindow {
         self.say(ui, note);
         ui.open_out.set_enabled(Path::new(out.trim()).is_dir());
         ui.open_report.set_enabled(report.is_file());
-        ui.next.set_enabled(ok && !stopped);
+        ui.studio.set_enabled(ok && !stopped);
+        if ok && !stopped {
+            self.open_studio(ui, Path::new(out.trim()));
+        }
     }
 
     fn closed(&mut self, ui: &MainWindowUi) {
@@ -614,36 +583,5 @@ mod tests {
         assert!(!look_to(&d.join("a/b/c").to_string_lossy(), &from).0);
         assert!(!look_to("", &from).0);
         let _ = std::fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn a_database_that_does_not_answer_is_said_within_seconds() {
-        // a port nothing listens on: refused at once, never a hang
-        let t = std::time::Instant::now();
-        assert!(greet("127.0.0.1", 1).is_err());
-        assert!(t.elapsed() < Duration::from_secs(5));
-        // something that answers but is not MySQL
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = l.local_addr().unwrap().port();
-        std::thread::spawn(move || {
-            use std::io::Write;
-            if let Ok((mut s, _)) = l.accept() {
-                let _ = s.write_all(b"HTTP/1.1 400 Bad Request\r\n\r\n");
-            }
-        });
-        assert!(greet("127.0.0.1", port).unwrap_err().contains("ไม่ใช่"));
-        // a MySQL greeting: protocol 10 and its version
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = l.local_addr().unwrap().port();
-        std::thread::spawn(move || {
-            use std::io::Write;
-            if let Ok((mut s, _)) = l.accept() {
-                let mut p = vec![0u8, 0, 0, 0, 10];
-                p.extend_from_slice(b"8.0.36\0");
-                p[0] = (p.len() - 4) as u8;
-                let _ = s.write_all(&p);
-            }
-        });
-        assert_eq!(greet("127.0.0.1", port).unwrap(), "8.0.36");
     }
 }

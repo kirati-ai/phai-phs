@@ -1083,3 +1083,14 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
   css/js/font/รูป สูงสุด 300 ไม่มีเน็ตขึ้นหน้าบอก. ลองกับบัญชีไผ่ (erp3): Edge headless ลง worker ได้ (activated) manifest และไอคอนถูก.
   เบราว์เซอร์ในแอป Claude ไม่ยอมลง worker. ยังไม่ทำ: เว็บใต้ path (/erp/), ไอคอน PNG ของ iPhone (apple-touch-icon), ช่องใน Phai Converter.
 - **phs ไม่ใส่ CSP ให้หน้าที่แปลงจาก PHP แล้ว** (859ed0e): สคริปต์ในหน้าของบัญชีไผ่ถูกบล็อก เดือนขึ้น "undefined 2026"
+- **Phai Converter ไม่มีหน้าลองรัน** (เจ้านาย 2026-12-14: "convert เสร็จไม่ต้องเปิดเว็บทดสอบนะ เปิด studio ของ project นี้มาเลย", "ไม่ต้องทดลองอะไรเลย
+  แต่ convert และ บอกว่า บันทัดไหน ที่ convert ไม่ได้ พอ ใส่ comment ไว้ให้มันไปแก้เอง", "ตัว convert เราต้องแปลงให้ได้มากที่สุด เป็นพอ"): แปลงเสร็จแล้วเปิด
+  `<ปลายทาง>/<name>.phj` ในสตูดิโอไผ่ทันที (หา PHAI_STUDIO, %LOCALAPPDATA%\Programs\Phai Studio, PATH, ข้างโปรแกรม); ไม่มี Studio บอกว่าไม่มี
+  และมีปุ่ม "ดาวน์โหลด Studio" ไป phai-studio.monrak.net ("ถ้าไม่ได้ลง studio ก็บอกว่า ไม่มี studio ให้ไป download"). ลองบนหน้าต่างจริง 2026-12-14: ERP 570 ไฟล์
+  52,793 บรรทัด 14 จุดต้องดู แล้ว Studio 0.2.26 เปิดโปรเจกต์ขึ้นมาเอง. หน้าลองรันที่เขียนไว้ (เปิดเว็บ PHP กับ phs เทียบทุกหน้า) ไม่ได้ commit
+  (ลองแล้วพบ: phs ตอบ 500 ทุกหน้าที่ต้องเข้าระบบเมื่อใช้ config.php ของเว็บเดิม: ยังไม่ได้ดูสาเหตุ).
+- **ฐานข้อมูลในหน้า 1 เลือกได้อย่างเดียวว่าใช้ฐานไหน** (เจ้านาย: "database ให้เป็น combobox สิ", "ใส่ phai sql ด้วย", "เลือก database คือต้องการจะใช้
+  database ไหน ไม่ต้องมี login database นั้นๆ"): combobox ฐานข้อมูลไผ่ (Phai SQL) / MySQL / MariaDB ไม่มีช่องเครื่อง พอร์ต ผู้ใช้ รหัส; ที่เลือกเขียนลง
+  Cargo.toml ของเว็บใหม่ `[package.metadata.phs] database = "phai-sql" | "mysql"` (ยังไม่มีใครอ่าน: Studio กับ phs ใช้ต่อได้). การย้ายข้อมูลเข้า .phdb
+  (phs convert-db) ไม่อยู่ในหน้าต่างแล้ว ยังใช้จาก CLI ได้.
+- Studio: แม่แบบ wizard ใช้ `tab_strip = false` แทน `visible = false` (เปิดมาว่าง) ff96901 ใน phai-studio; หน้าต่างแปลงโค้ดไผ่ก็เช่นกัน.

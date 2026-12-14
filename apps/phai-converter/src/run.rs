@@ -88,26 +88,60 @@ pub struct Shared {
     pub stopped: bool,
 }
 
-/// The database moved into phai-sql: from where, as whom, its password (kept in memory only).
-#[derive(Clone)]
-pub struct DbMove {
-    pub host: String,
-    pub port: u16,
-    pub name: String,
-    pub user: String,
-    pub pass: String,
+/// The database the converted program uses: only which one (the owner, 2026-12-14: no login on
+/// this page). The site's own settings (config.php) say how it connects; the choice is kept in the
+/// new site's Cargo.toml, `[package.metadata.phs] database`, for Studio and the next steps.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Database {
+    PhaiSql,
+    MySql,
 }
 
-impl DbMove {
-    /// `phs convert-db`'s source: `mysql://user@host:port/name` (the password is not in it).
-    pub fn source(&self) -> String {
-        format!("mysql://{}@{}:{}/{}", self.user, self.host, self.port, self.name)
+impl Database {
+    pub fn key(self) -> &'static str {
+        match self {
+            Database::PhaiSql => "phai-sql",
+            Database::MySql => "mysql",
+        }
     }
 
-    /// The phai-sql file the converted site opens for this database: `<site>/data/<name>.phdb`.
-    pub fn file(&self, out: &Path) -> PathBuf {
-        out.join("data").join(format!("{}.phdb", self.name))
+    pub fn note(self) -> &'static str {
+        match self {
+            Database::PhaiSql => "โปรแกรมใหม่ใช้ฐานข้อมูลไผ่: ต่อเครื่องฐานข้อมูลไผ่ตามค่าตั้งของเว็บ (config.php) ไม่ต้องใส่รหัสที่นี่",
+            Database::MySql => "โปรแกรมใหม่ใช้ MySQL / MariaDB เดิม: ต่อตามค่าตั้งของเว็บ (config.php) ไม่ต้องใส่รหัสที่นี่",
+        }
     }
+}
+
+/// Writes the choice into the new site's Cargo.toml (`database = "..."` under
+/// `[package.metadata.phs]`), once: a line there already is changed, not added again.
+pub fn keep_database(out: &Path, db: Database) -> std::io::Result<()> {
+    let path = out.join("Cargo.toml");
+    let text = std::fs::read_to_string(&path)?;
+    let line = format!("database = \"{}\"", db.key());
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    let head = lines.iter().position(|l| l.trim() == "[package.metadata.phs]");
+    let end = |from: usize, lines: &[String]| lines.iter().skip(from + 1).position(|l| l.trim_start().starts_with('[')).map_or(lines.len(), |i| from + 1 + i);
+    match head {
+        Some(h) => {
+            let e = end(h, &lines);
+            match (h + 1..e).find(|&i| lines[i].trim_start().starts_with("database")) {
+                Some(i) => lines[i] = line,
+                None => lines.insert(h + 1, line),
+            }
+        }
+        None => {
+            lines.push(String::new());
+            lines.push("[package.metadata.phs]".into());
+            lines.push(line);
+        }
+    }
+    let mut new = lines.join("\n");
+    new.push('\n');
+    if new != text {
+        std::fs::write(&path, new)?;
+    }
+    Ok(())
 }
 
 /// The `phs` program: `PHS` if set, then on PATH, then beside this program; in phai-phs's own
@@ -124,6 +158,31 @@ pub fn find_phs() -> Option<PathBuf> {
     on_path.chain(beside).chain(built).find(|p| p.is_file())
 }
 
+/// Phai Studio on this machine: PHAI_STUDIO, where its installer puts it
+/// (%LOCALAPPDATA%\Programs\Phai Studio), PATH, or beside this program.
+pub fn find_studio() -> Option<PathBuf> {
+    let exe = if cfg!(windows) { "phai-studio.exe" } else { "phai-studio" };
+    if let Some(p) = std::env::var_os("PHAI_STUDIO").map(PathBuf::from).filter(|p| p.is_file()) {
+        return Some(p);
+    }
+    let installed = std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Programs").join("Phai Studio").join(exe));
+    let on_path = std::env::var_os("PATH").into_iter().flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>()).map(|d| d.join(exe));
+    let beside = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join(exe)));
+    installed.into_iter().chain(on_path).chain(beside).find(|p| p.is_file())
+}
+
+/// Where Phai Studio is downloaded from, for a machine that has none.
+pub const STUDIO_SITE: &str = "https://phai-studio.monrak.net";
+
+/// What Studio opens for a converted site: its project file (`<name>.phj`, phs convert writes it),
+/// or the folder when there is none.
+pub fn project_file(out: &Path) -> PathBuf {
+    std::fs::read_dir(out)
+        .ok()
+        .and_then(|d| d.flatten().map(|e| e.path()).find(|p| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("phj"))))
+        .unwrap_or_else(|| out.to_path_buf())
+}
+
 /// What to tell a person when `phs` is not there.
 pub fn not_found() -> String {
     "ไม่พบภาษาไผ่ (phs): วาง phs.exe ไว้ใน PATH หรือข้างโปรแกรมนี้ หรือตั้ง PHS ให้ชี้ไปที่มัน (phai-phs: cargo build --release -p phs)".into()
@@ -132,16 +191,6 @@ pub fn not_found() -> String {
 /// `phs convert`'s arguments.
 pub fn convert_args(src: &str, out: &str) -> Vec<String> {
     vec!["convert".into(), src.into(), "--out".into(), out.into()]
-}
-
-/// `phs convert-db`'s arguments (`--replace` when the file is there already).
-pub fn db_args(db: &DbMove, out: &Path) -> Vec<String> {
-    let file = db.file(out);
-    let mut a = vec!["convert-db".to_string(), db.source(), file.display().to_string()];
-    if file.exists() {
-        a.push("--replace".into());
-    }
-    a
 }
 
 /// The site read by phs-convert, as the window shows it.
@@ -185,8 +234,8 @@ pub fn check(src: &Path) -> Checked {
     c
 }
 
-/// The whole run, on a thread of its own: check, convert, then the database.
-pub fn work(phs: PathBuf, src: String, out: String, db: Option<DbMove>, shared: Arc<Mutex<Shared>>) {
+/// The whole run, on a thread of its own: check, convert, then the chosen database written down.
+pub fn work(phs: PathBuf, src: String, out: String, db: Database, shared: Arc<Mutex<Shared>>) {
     shared.lock().unwrap().step = 1;
     let checked = check(Path::new(&src));
     {
@@ -200,21 +249,13 @@ pub fn work(phs: PathBuf, src: String, out: String, db: Option<DbMove>, shared: 
     }
     let args = convert_args(&src, &out);
     shared.lock().unwrap().lines.push(format!("> phs {}", args.join(" ")));
-    let mut ok = run_one(&phs, &args, &[], &shared);
+    let ok = run_one(&phs, &args, &[], &shared);
     if ok && !shared.lock().unwrap().stopped {
-        if let Some(db) = db {
-            let a = db_args(&db, Path::new(&out));
-            if let Some(dir) = db.file(Path::new(&out)).parent() {
-                let _ = std::fs::create_dir_all(dir);
-            }
-            {
-                let mut s = shared.lock().unwrap();
-                s.step = 3;
-                s.lines.push(format!("> phs {}", a.join(" ")));
-            }
-            let env: Vec<(&str, String)> = if db.pass.is_empty() { vec![] } else { vec![("PHS_DB_PASSWORD", db.pass.clone())] };
-            ok = run_one(&phs, &a, &env, &shared);
-        }
+        let said = match keep_database(Path::new(&out), db) {
+            Ok(()) => format!("ฐานข้อมูลของโปรแกรมใหม่: {} (Cargo.toml [package.metadata.phs] database)", db.key()),
+            Err(e) => format!("เขียนฐานข้อมูลที่เลือกลง Cargo.toml ไม่ได้: {e}"),
+        };
+        shared.lock().unwrap().lines.push(said);
     }
     if !shared.lock().unwrap().stopped {
         let found = remarks(Path::new(&out));
@@ -336,19 +377,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn studio_opens_the_project_file() {
+        let d = std::env::temp_dir().join(format!("phai-converter-phj-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        assert_eq!(project_file(&d), d, "no .phj: the folder");
+        std::fs::write(d.join("Cargo.toml"), "").unwrap();
+        std::fs::write(d.join("site.phj"), "").unwrap();
+        assert_eq!(project_file(&d), d.join("site.phj"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn what_phs_is_told() {
         assert_eq!(convert_args(r"D:\www\ร้าน ค้า", r"D:\www\ร้าน ค้า-phs"), ["convert", r"D:\www\ร้าน ค้า", "--out", r"D:\www\ร้าน ค้า-phs"]);
-        let db = DbMove { host: "127.0.0.1".into(), port: 3307, name: "shop".into(), user: "web".into(), pass: "secret-pass".into() };
-        assert_eq!(db.source(), "mysql://web@127.0.0.1:3307/shop");
         let out = std::env::temp_dir().join(format!("phai-converter-db-{}", std::process::id()));
-        let a = db_args(&db, &out);
-        assert_eq!(a[0], "convert-db");
-        assert!(a[2].ends_with("shop.phdb") && !a.contains(&"--replace".to_string()));
-        // the password goes nowhere but the program's environment
-        assert!(!a.join(" ").contains("secret-pass"));
-        std::fs::create_dir_all(out.join("data")).unwrap();
-        std::fs::write(db.file(&out), b"").unwrap();
-        assert!(db_args(&db, &out).contains(&"--replace".to_string()));
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(out.join("Cargo.toml"), "[package]\nname = \"x\"\n\n[package.metadata.phs]\ntitle = \"x\"\n\n[dependencies]\n").unwrap();
+        keep_database(&out, Database::MySql).unwrap();
+        keep_database(&out, Database::PhaiSql).unwrap();
+        let t = std::fs::read_to_string(out.join("Cargo.toml")).unwrap();
+        assert_eq!(t.matches("database = ").count(), 1, "{t}");
+        assert!(t.contains("[package.metadata.phs]\ndatabase = \"phai-sql\"\ntitle"), "{t}");
         let _ = std::fs::remove_dir_all(&out);
     }
 
