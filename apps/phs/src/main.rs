@@ -57,6 +57,7 @@ const USAGE: &str = "ภาษาไผ่ · PHS (Phai Hypertext Server)
   phs convert-db SOURCE FILE.phdb [--time-zone +07:00] [--replace]   ฐานข้อมูล MySQL / MariaDB (mysql://user@host/db
                                   รหัสผ่านใน PHS_DB_PASSWORD หรือไฟล์ dump .sql) เป็นไฟล์ phai-sql ตรวจทุกตาราง
                                   / a MySQL database (a server, or a dump) made a phai-sql file, every table checked
+  phs web-app [DIR] [--name N] [--short N] [--color #hex] [--icon img/logo.svg] [--off]   ติดตั้งเป็นแอปได้ (PWA) / make the site installable
   phs serve [--config /etc/phs] [--state /var/lib/phs] [--log /var/log/phs] [--until-stdin-closes]   รันทุกเว็บของเครื่อง / run every site
 ";
 
@@ -176,6 +177,7 @@ fn main() -> ExitCode {
         "deploy" if flag("--watch") => deploy::watch(&dir(&["--to"]), value("--to").as_deref()),
         "deploy" => deploy::deploy(&dir(&["--to"]), value("--to").as_deref(), flag("--dry-run")),
         "put" => deploy::put(rest),
+        "web-app" => web_app(&dir(&["--name", "--short", "--color", "--icon"]), value("--name"), value("--short"), value("--color"), value("--icon"), flag("--off")),
         "convert-db" => convert::convert_db(rest),
         "convert" => convert::convert(&dir(&["--platform", "--out"]), value("--platform").as_deref(), flag("--vendor"), value("--out").as_deref().map(Path::new)),
         "status" => serve::Engine::from_args(rest).and_then(|e| {
@@ -1224,4 +1226,45 @@ mod build_stamp_tests {
 fn clock_now() -> String {
     let s = SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) + 7 * 3600;
     format!("{:02}:{:02}:{:02}", s / 3600 % 24, s / 60 % 60, s % 60)
+}
+
+/// `phs web-app`: the site becomes a web app people install (an icon on the home screen, its own
+/// window); `--off` takes it back. The name is the site's title (Cargo.toml `[package.metadata.phs]`)
+/// unless given. A manifest the site wrote itself is never written over.
+fn web_app(dir: &Path, name: Option<String>, short: Option<String>, color: Option<String>, icon: Option<String>, off: bool) -> Result<(), String> {
+    if !dir.join("Cargo.toml").is_file() || !dir.join("public").is_dir() {
+        return Err(format!("{}: ไม่ใช่เว็บ phs (ไม่มี Cargo.toml และ public/) / not a phs site", dir.display()));
+    }
+    // written by phs web-app: its worker is beside it
+    let ours = |_: &Path| dir.join("public/phs-sw.js").is_file();
+    let manifest = dir.join(phs::web_app::MANIFEST);
+    if off {
+        if manifest.is_file() && !ours(&manifest) {
+            return Err(format!("{}: เว็บเขียนเอง ไม่ลบให้ / the site's own, not removed", manifest.display()));
+        }
+        for f in ["public/manifest.webmanifest", "public/phs-sw.js", "public/phs-app.js", "public/phs-icon.svg"] {
+            let _ = std::fs::remove_file(dir.join(f));
+        }
+        println!("phs: {} ไม่เป็นแอปแล้ว / no longer a web app (ผู้ที่ติดตั้งไว้ ลบไอคอนเองได้ / installed icons are removed by their people)", dir.display());
+        return Ok(());
+    }
+    if manifest.is_file() && !ours(&manifest) {
+        return Err(format!("{}: เว็บมี manifest ของตัวเองแล้ว / the site has its own manifest", manifest.display()));
+    }
+    let name = name.filter(|n| !n.trim().is_empty()).or_else(|| {
+        let t = std::fs::read_to_string(dir.join("Cargo.toml")).ok()?;
+        let line = t.lines().skip_while(|l| l.trim() != "[package.metadata.phs]").find(|l| l.trim_start().starts_with("title"))?;
+        Some(line.split_once('=')?.1.trim().trim_matches('"').to_string())
+    });
+    let name = name.unwrap_or_else(|| dir.canonicalize().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_else(|| "phs".into()));
+    if let Some(i) = icon.as_deref() {
+        if !dir.join("public").join(i.trim_start_matches('/')).is_file() {
+            return Err(format!("{}: ไม่มีไฟล์ไอคอนนี้ใน public/ / no such icon in public/", i));
+        }
+    }
+    for (path, text) in phs::web_app::files(&name, short.as_deref().unwrap_or(""), color.as_deref().unwrap_or(""), icon.as_deref()) {
+        std::fs::write(dir.join(&path), text).map_err(|e| format!("{path}: {e}"))?;
+    }
+    println!("phs: {} เป็นแอปแล้ว: เปิดในเบราว์เซอร์แล้วกดติดตั้ง (ต้องเป็น HTTPS หรือ localhost) / now a web app: open it and install (HTTPS or localhost)", name);
+    Ok(())
 }

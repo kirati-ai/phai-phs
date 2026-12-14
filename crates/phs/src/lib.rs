@@ -30,6 +30,7 @@ pub mod server;
 pub mod thai;
 pub mod upload;
 pub mod wall;
+pub mod web_app;
 
 pub use build::Build;
 pub use esc::ToJson;

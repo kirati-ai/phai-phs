@@ -1077,3 +1077,9 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
   remark กลับมาใส่ตาราง. ข้อความของตัวอ่านเป็นไทยก่อนแล้ว. ทดสอบ: converter 8, phs-convert 27 + run_php + run_site; บนหน้าต่างจริงกับ ERP.
   ไม่เขียนลงไฟล์ PHP ต้นทาง (ตัวแปลงอ่านอย่างเดียว).
 - ชุด 08 บน phs หลังแก้ e-Tax: **181** (PHP 182) e-Tax ผ่านทั้ง 4 ข้อ เหลือ "payment voucher print" ยังไม่ได้ดู
+- **เว็บแอป (PWA) ทุกเว็บ phs** (เจ้านาย 2026-12-14: "บันทึกเป็น icon แบบ pwa ได้ไหม", "เป็นเว็บ app"): `phs web-app DIR [--name --short
+  --color --icon img/x.svg] [--off]` เขียน public/manifest.webmanifest, phs-sw.js, phs-app.js (และ phs-icon.svg ถ้าไม่ให้ไอคอน); เมื่อมี
+  manifest phs ใส่ link กับ script ก่อน `</head>` ทุกหน้า (crates/phs/src/web_app.rs). worker ไม่เก็บหน้า (ข้อมูลของคน) เก็บเฉพาะไฟล์
+  css/js/font/รูป สูงสุด 300 ไม่มีเน็ตขึ้นหน้าบอก. ลองกับบัญชีไผ่ (erp3): Edge headless ลง worker ได้ (activated) manifest และไอคอนถูก.
+  เบราว์เซอร์ในแอป Claude ไม่ยอมลง worker. ยังไม่ทำ: เว็บใต้ path (/erp/), ไอคอน PNG ของ iPhone (apple-touch-icon), ช่องใน Phai Converter.
+- **phs ไม่ใส่ CSP ให้หน้าที่แปลงจาก PHP แล้ว** (859ed0e): สคริปต์ในหน้าของบัญชีไผ่ถูกบล็อก เดือนขึ้น "undefined 2026"

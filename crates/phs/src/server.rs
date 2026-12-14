@@ -325,7 +325,14 @@ fn send_reply(wire: &mut dyn Wire, r: Reply, root: &std::path::Path) -> io::Resu
             ));
         }
     }
-    match r.body {
+    let mut body = r.body;
+    // a web app's pages carry its manifest and worker (web_app.rs)
+    if html && r.status == 200 && !has(&fields, "content-encoding") && crate::web_app::on(root) {
+        if let Body::Bytes(b) = &mut body {
+            crate::web_app::inject(b);
+        }
+    }
+    match body {
         Body::Bytes(b) => {
             wire.head(r.status, &fields, Some(b.len() as u64))?;
             wire.body(&b)?;
