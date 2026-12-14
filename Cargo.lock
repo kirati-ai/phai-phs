@@ -46,6 +46,13 @@ name = "phai-tar"
 version = "0.1.0"
 
 [[package]]
+name = "phai-tls"
+version = "0.1.0"
+dependencies = [
+ "phai-crypto",
+]
+
+[[package]]
 name = "phs"
 version = "0.1.0"
 dependencies = [
