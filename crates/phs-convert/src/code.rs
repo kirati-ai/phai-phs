@@ -672,6 +672,8 @@ struct LoopCx {
 struct TryCx {
     label: String,
     var: String,
+    /// A try with a `finally`: where a `return` inside keeps its value while the finally runs.
+    ret: Option<String>,
 }
 
 /// A place written to: what is done first, how it is read, how a value is written into it
@@ -697,13 +699,21 @@ struct Fx<'w, 'a> {
     line: u32,
     /// Whether a `finally` is around (a `return` in it is a place to look at).
     in_finally_try: usize,
+    /// Variables a closure here takes by reference (`use (&$x)`): each a box ([`rt::bx`]) the
+    /// function and its closures share, read and written as a cell.
+    boxes: BTreeSet<String>,
+    /// `$h = &$a[$k]`: from here, `$h` is that place (`$a[key]`, the key worked out once, kept in a
+    /// variable of its own), until `unset($h)` or another `=&`.
+    aliases: HashMap<String, Expr>,
+    /// Declarations the body needs at its top (an alias's key).
+    extra_head: String,
     /// A file's own statements (`__file`): its variables are the includer's (`a_[0]`).
     file_scope: bool,
 }
 
 impl<'w, 'a> Fx<'w, 'a> {
     fn new(fw: &'w mut FileWriter<'a>, class: Option<ClassCx>, key: String) -> Self {
-        Fx { fw, class, locals: BTreeSet::new(), cells: HashMap::new(), loops: Vec::new(), tries: Vec::new(), key, fn_name: String::new(), line: 0, in_finally_try: 0, file_scope: false }
+        Fx { fw, class, locals: BTreeSet::new(), cells: HashMap::new(), loops: Vec::new(), tries: Vec::new(), key, fn_name: String::new(), line: 0, in_finally_try: 0, file_scope: false, boxes: BTreeSet::new(), aliases: HashMap::new(), extra_head: String::new() }
     }
 
     fn tmp(&self, what: &str) -> String {
@@ -727,6 +737,28 @@ impl<'w, 'a> Fx<'w, 'a> {
         }
     }
 
+    /// An expression rooted at an alias (`$h`, `$h['x'][...]`) as the place it names.
+    fn unalias(&self, e: &Expr) -> Option<Expr> {
+        if self.aliases.is_empty() {
+            return None;
+        }
+        match e {
+            Expr::Var(n) => self.aliases.get(n).cloned(),
+            Expr::Index { base, index } => self.unalias(base).map(|b| Expr::Index { base: Box::new(b), index: index.clone() }),
+            Expr::Prop { base, name, nullsafe } => self.unalias(base).map(|b| Expr::Prop { base: Box::new(b), name: name.clone(), nullsafe: *nullsafe }),
+            _ => None,
+        }
+    }
+
+    /// `return x`: out of the function, or, inside a try that has a finally, kept and the try left
+    /// (the finally runs, then it returns).
+    fn ret_code(&self, x: &str) -> String {
+        match self.tries.iter().rev().find(|t| t.ret.is_some()) {
+            Some(t) => format!("{{ {} = Some({x}); break {}; }}", t.ret.as_deref().unwrap_or_default(), t.label),
+            None => format!("return Ok({x});"),
+        }
+    }
+
     /// An exception sent on (in a statement).
     fn rethrow(&self, e: &str) -> String {
         match self.tries.last() {
@@ -742,11 +774,23 @@ impl<'w, 'a> Fx<'w, 'a> {
         self.line = f.line;
         let params: Vec<String> = f.params.iter().map(|p| p.name.clone()).collect();
         self.find_cells(&body);
+        self.find_boxes(&body);
         let mut vars = BTreeSet::new();
         vars_in_stmts(&body, &mut vars);
         let mut head = String::new();
         head.push_str(&self.params(&f.params));
         let mut own = Vec::new();
+        for v in self.boxes.clone() {
+            let id = ident(&v);
+            if params.contains(&v) {
+                head.push_str(&format!("    let mut {id}: Value = rt::bx({id}.clone());\n"));
+            } else if self.file_scope {
+                head.push_str(&format!("    let mut {id}: Value = rt::bx(a_.first().map(|s| s.at({})).unwrap_or_default());\n", lit(&v)));
+                own.push(v.clone());
+            } else {
+                head.push_str(&format!("    let mut {id}: Value = rt::bx(NULL);\n"));
+            }
+        }
         for v in &vars {
             if !params.contains(v) && v != "this" && !SUPERGLOBALS.contains(&v.as_str()) && !self.cells.contains_key(v) {
                 if self.file_scope {
@@ -760,13 +804,14 @@ impl<'w, 'a> Fx<'w, 'a> {
         self.locals = vars.into_iter().chain(params).collect();
         let mut b = String::new();
         self.stmts(&body, &mut b);
+        head.push_str(&std::mem::take(&mut self.extra_head));
         if b.contains("__extra") {
             // what extract() gave that is not one of the function's own variables (for include)
             head.push_str("    let mut __extra: Array = Array::new();\n");
         }
         if self.file_scope {
             // the file's variables go back to the includer, however it ends
-            let back: String = own.iter().map(|v| format!("        __s.set(Key::of_str({}), {}.clone());\n", lit(v), ident(v))).collect();
+            let back: String = own.iter().map(|v| format!("        __s.set(Key::of_str({}), {});\n", lit(v), self.read_var(v))).collect();
             return format!("{head}    let __r = (|| -> R {{\n{b}    Ok(Value::Int(1))\n    }})();\n    if let Some(Value::Array(_)) = a_.first() {{\n        let mut __s = a_[0].as_array().cloned().unwrap_or_default();\n{back}        a_[0] = Value::from(__s);\n    }}\n    __r\n");
         }
         let by_ref: Vec<(usize, String)> = f.params.iter().enumerate().filter(|(_, p)| p.by_ref).map(|(i, p)| (i, ident(&p.name))).collect();
@@ -774,7 +819,7 @@ impl<'w, 'a> Fx<'w, 'a> {
             format!("{head}{b}    Ok(NULL)\n")
         } else {
             // a parameter by reference: given back to the caller's place, however the body ends
-            let back: String = by_ref.iter().map(|(i, n)| format!("    if let Some(__p) = a_.get_mut({i}) {{ *__p = {n}; }}\n")).collect();
+            let back: String = by_ref.iter().map(|(i, n)| format!("    if let Some(__p) = a_.get_mut({i}) {{ *__p = {}; }}\n", if self.boxes.iter().any(|b| ident(b) == *n) { format!("rt::cell(&{n})") } else { n.clone() })).collect();
             format!("{head}    let __r = (|| -> R {{\n{b}    Ok(NULL)\n    }})();\n{back}    __r\n")
         }
     }
@@ -799,18 +844,29 @@ impl<'w, 'a> Fx<'w, 'a> {
         out
     }
 
+    /// Variables a closure here takes by reference: boxes, read and written as cells (a
+    /// `global`/`static` one is a cell already, shared as it is).
+    fn find_boxes(&mut self, st: &[Stmt]) {
+        for n in by_ref_uses(st) {
+            if n != "this" && !SUPERGLOBALS.contains(&n.as_str()) && !self.cells.contains_key(&n) {
+                self.cells.insert(n.clone(), format!("&{}", ident(&n)));
+                self.boxes.insert(n);
+            }
+        }
+    }
+
     /// `global $x`, `static $x`: their names become cells.
     fn find_cells(&mut self, st: &[Stmt]) {
         for s in st {
             match &s.s {
                 S::Global(names) => {
                     for n in names {
-                        self.cells.insert(n.clone(), n.clone());
+                        self.cells.insert(n.clone(), lit(n));
                     }
                 }
                 S::StaticVar(items) => {
                     for (n, _) in items {
-                        self.cells.insert(n.clone(), format!("{}::${n}", self.key));
+                        self.cells.insert(n.clone(), lit(&format!("{}::${n}", self.key)));
                     }
                 }
                 S::If { then, elifs, els, .. } => {
@@ -851,8 +907,12 @@ impl<'w, 'a> Fx<'w, 'a> {
     }
 
     fn block(&mut self, st: &[Stmt]) -> String {
+        // an alias (`$h = &$a[$k]`) made in a block is that block's: past it the name is the
+        // variable again (a branch not taken never made it)
+        let aliases = self.aliases.clone();
         let mut o = String::new();
         self.stmts(st, &mut o);
+        self.aliases = aliases;
         o
     }
 
@@ -972,12 +1032,9 @@ impl<'w, 'a> Fx<'w, 'a> {
                 }
             }
             S::Return(e) => {
-                if self.in_finally_try > 0 {
-                    let code = self.fw.src.get(self.line.saturating_sub(1) as usize).map(|l| l.trim().to_string()).unwrap_or_default();
-                    self.fw.spot(self.line, format!("return ใน try ที่มี finally: finally ไม่ทำงานก่อนออก / a return in a try with finally: the finally does not run: `{code}`"));
-                }
                 let x = e.as_ref().map(|e| self.expr(e)).unwrap_or_else(|| "NULL".into());
-                out.push_str(&format!("    return Ok({x});\n"));
+                let r = self.ret_code(&x);
+                out.push_str(&format!("    {r}\n"));
             }
             S::Function(f) => {
                 // a function declared inside another: the site's, as PHP makes it when this runs
@@ -997,9 +1054,9 @@ impl<'w, 'a> Fx<'w, 'a> {
             S::Global(_) => {}
             S::StaticVar(items) => {
                 for (n, init) in items {
-                    let key = self.cells.get(n).cloned().unwrap_or_default();
+                    let k = self.cells.get(n).cloned().unwrap_or_default();
                     let i = init.as_ref().map(|e| self.expr(e)).unwrap_or_else(|| "NULL".into());
-                    out.push_str(&format!("    if !rt::cell_has({k}) {{ rt::cell_set({k}, {i}); }}\n", k = lit(&key)));
+                    out.push_str(&format!("    if !rt::cell_has({k}) {{ rt::cell_set({k}, {i}); }}\n"));
                 }
             }
             S::Unset(es) => {
@@ -1059,7 +1116,12 @@ impl<'w, 'a> Fx<'w, 'a> {
         let label = self.tmp("t");
         let var = self.tmp("e");
         out.push_str(&format!("    let mut {var}: Option<Throw> = None;\n"));
-        self.tries.push(TryCx { label: format!("'{label}"), var: var.clone() });
+        // a `return` inside, when there is a finally: its value kept here, the finally run, then returned
+        let rv = finally.is_some().then(|| self.tmp("rv"));
+        if let Some(rv) = &rv {
+            out.push_str(&format!("    let mut {rv}: Option<Value> = None;\n"));
+        }
+        self.tries.push(TryCx { label: format!("'{label}"), var: var.clone(), ret: rv.clone() });
         if finally.is_some() {
             self.in_finally_try += 1;
         }
@@ -1071,7 +1133,7 @@ impl<'w, 'a> Fx<'w, 'a> {
         let fl = self.tmp("f");
         if finally.is_some() {
             // an exception in a catch still runs the finally first
-            self.tries.push(TryCx { label: format!("'{fl}"), var: var.clone() });
+            self.tries.push(TryCx { label: format!("'{fl}"), var: var.clone(), ret: rv.clone() });
         }
         for (i, c) in catches.iter().enumerate() {
             let tests: Vec<String> = c
@@ -1102,14 +1164,28 @@ impl<'w, 'a> Fx<'w, 'a> {
                 let fb = self.block(f);
                 let again = self.tmp("x");
                 out.push_str(&format!("    if let Some({caught}) = {var}.take() {{\n    '{fl}: {{\n{chain}    }}\n    }}\n{fb}    if let Some({again}) = {var}.take() {{ {} }}\n", self.rethrow(&again)));
+                // a return the try or a catch made: now, past the finally (through an outer one too)
+                if let Some(rv) = &rv {
+                    let v = self.tmp("v");
+                    out.push_str(&format!("    if let Some({v}) = {rv}.take() {{ {} }}\n", self.ret_code(&v)));
+                }
             }
         }
     }
 
     fn unset(&mut self, e: &Expr) -> String {
+        // `unset($h)` of an alias: the name lets go of the place, which stays
+        if let Expr::Var(n) = e {
+            if self.aliases.remove(n).is_some() {
+                return String::new();
+            }
+        }
+        if let Some(u) = self.unalias(e) {
+            return self.unset(&u);
+        }
         match e {
             Expr::Var(n) => match self.cells.get(n) {
-                Some(k) => format!("    rt::cell_set({}, NULL);\n", lit(k)),
+                Some(k) => format!("    rt::cell_set({k}, NULL);\n"),
                 None => format!("    {} = NULL;\n", ident(n)),
             },
             Expr::Prop { base, name, .. } => {
@@ -1132,8 +1208,8 @@ impl<'w, 'a> Fx<'w, 'a> {
                 let ks = keys.join(", ");
                 match at {
                     Expr::Var(n) if self.cells.contains_key(n) || SUPERGLOBALS.contains(&n.as_str()) => {
-                        let k = self.cells.get(n).cloned().unwrap_or_else(|| n.clone());
-                        format!("    rt::cell_unset({}, &[{ks}]);\n", lit(&k))
+                        let k = self.cells.get(n).cloned().unwrap_or_else(|| lit(n));
+                        format!("    rt::cell_unset({k}, &[{ks}]);\n")
                     }
                     Expr::Var(n) if n != "this" => format!("    rt::unset_path(&mut {}, &[{ks}]);\n", ident(n)),
                     Expr::Prop { base, name, .. } => {
@@ -1173,7 +1249,7 @@ impl<'w, 'a> Fx<'w, 'a> {
             return "ctx.this.clone()".into();
         }
         if let Some(k) = self.cells.get(n) {
-            return format!("rt::cell({})", lit(k));
+            return format!("rt::cell({k})");
         }
         if SUPERGLOBALS.contains(&n) {
             return format!("rt::cell({})", lit(n));
@@ -1204,12 +1280,15 @@ impl<'w, 'a> Fx<'w, 'a> {
 
     /// A place: a variable, an item of one (`$a['x'][]`), a property, a static property.
     fn lvalue(&mut self, e: &Expr) -> Option<Lv> {
+        if let Some(u) = self.unalias(e) {
+            return self.lvalue(&u);
+        }
         match e {
             Expr::Var(n) if n == "this" => None,
             Expr::Var(n) => {
-                let key = self.cells.get(n).cloned().or_else(|| SUPERGLOBALS.contains(&n.as_str()).then(|| n.clone()));
+                let key = self.cells.get(n).cloned().or_else(|| SUPERGLOBALS.contains(&n.as_str()).then(|| lit(n)));
                 Some(match key {
-                    Some(k) => Lv { setup: String::new(), read: format!("rt::cell({})", lit(&k)), write: format!("rt::cell_set({}, \u{1});", lit(&k)) },
+                    Some(k) => Lv { setup: String::new(), read: format!("rt::cell({k})"), write: format!("rt::cell_set({k}, \u{1});") },
                     None => Lv { setup: String::new(), read: format!("{}.clone()", ident(n)), write: format!("{} = \u{1};", ident(n)) },
                 })
             }
@@ -1261,11 +1340,11 @@ impl<'w, 'a> Fx<'w, 'a> {
                         (String::new(), "ctx.this.clone()".to_string(), format!("{{ let {w} = \u{1}; {set}; }}"))
                     }
                     Expr::Var(n) => {
-                        let key = self.cells.get(n).cloned().or_else(|| SUPERGLOBALS.contains(&n.as_str()).then(|| n.clone()));
+                        let key = self.cells.get(n).cloned().or_else(|| SUPERGLOBALS.contains(&n.as_str()).then(|| lit(n)));
                         match key {
                             Some(k) => {
-                                let set = self.q(&format!("rt::cell_path({}, {p}, \u{1})", lit(&k)));
-                                (String::new(), format!("rt::cell({})", lit(&k)), format!("{set};"))
+                                let set = self.q(&format!("rt::cell_path({k}, {p}, \u{1})"));
+                                (String::new(), format!("rt::cell({k})"), format!("{set};"))
                             }
                             None => {
                                 // the value worked out first: it may read the variable written into
@@ -1407,6 +1486,11 @@ impl<'w, 'a> Fx<'w, 'a> {
     }
 
     fn expr(&mut self, e: &Expr) -> String {
+        if matches!(e, Expr::Var(_) | Expr::Index { .. } | Expr::Prop { .. }) {
+            if let Some(u) = self.unalias(e) {
+                return self.expr(&u);
+            }
+        }
         match e {
             Expr::Var(n) => self.read_var(n),
             Expr::VarVar(_) => self.todo("$$name ตัวแปรที่ชื่อมาจากค่า / a variable named by a value"),
@@ -1545,6 +1629,24 @@ impl<'w, 'a> Fx<'w, 'a> {
             Expr::Binary { op, l, r } => self.binary(op, l, r),
             Expr::Assign { op, target, value } => self.assign(op, target, value),
             Expr::AssignRef { target, value } => {
+                // `$h = &$a[$k]` (or `&$this->p[$k]`): `$h` names that place from here on
+                if let (Expr::Var(h), Expr::Index { base, index: Some(ix) }) = (&**target, &**value) {
+                    if h != "this" && !self.cells.contains_key(h) && matches!(&**base, Expr::Var(_) | Expr::Prop { .. } | Expr::StaticProp { .. } | Expr::Index { .. }) {
+                        let base = self.unalias(base).unwrap_or_else(|| (**base).clone());
+                        let k = self.tmp("ak");
+                        self.extra_head.push_str(&format!("    let mut {k}: Value = NULL;\n"));
+                        let kx = self.expr(ix);
+                        let place = Expr::Index { base: Box::new(base), index: Some(Box::new(Expr::Var(format!("\u{0}{k}")))) };
+                        self.aliases.insert(h.clone(), place.clone());
+                        // PHP makes the element (null) when a reference to it is taken
+                        let read = self.quiet(&place);
+                        let make = match self.lvalue(&place) {
+                            Some(lv) => format!("{}if ({read}).is_null() {{ {} }} ", lv.setup, lv.write.replace('\u{1}', "NULL")),
+                            None => String::new(),
+                        };
+                        return format!("{{ {k} = {kx}; {make}{read} }}");
+                    }
+                }
                 let code = self.fw.src.get(self.line.saturating_sub(1) as usize).map(|l| l.trim().to_string()).unwrap_or_default();
                 self.fw.spot(self.line, format!("=& เขียนเป็นการคัดลอก (สองชื่อไม่ได้ชี้ที่เดียวกัน) / written as a copy: `{code}`"));
                 self.assign("=", target, value)
@@ -1659,6 +1761,9 @@ impl<'w, 'a> Fx<'w, 'a> {
 
     /// A read that PHP lets be missing (`isset`, `empty`, `??`): what is not there is null.
     fn quiet(&mut self, e: &Expr) -> String {
+        if let Some(u) = self.unalias(e) {
+            return self.quiet(&u);
+        }
         match e {
             Expr::StaticProp { class, name } => {
                 let c = self.class_ref(class);
@@ -2019,7 +2124,8 @@ impl<'w, 'a> Fx<'w, 'a> {
         let caps: Vec<String> = match uses {
             Some(u) => {
                 for (n, by_ref) in u.iter() {
-                    if *by_ref {
+                    // a box here (find_boxes): the closure takes the box, so both see one variable
+                    if *by_ref && !self.cells.get(n).is_some_and(|k| k.starts_with('&')) {
                         let code = self.fw.src.get(self.line.saturating_sub(1) as usize).map(|l| l.trim().to_string()).unwrap_or_default();
                         self.fw.spot(self.line, format!("use (&${n}) เขียนเป็นการคัดลอก: ค่าที่ closure เปลี่ยนไม่กลับมา / written as a copy: what the closure changes does not come back: `{code}`"));
                     }
@@ -2035,9 +2141,15 @@ impl<'w, 'a> Fx<'w, 'a> {
             }
         };
         let ctx_name = self.tmp("ctx");
+        let by_ref_caps: BTreeSet<String> = uses.map(|u| u.iter().filter(|(n, r)| *r && self.cells.get(n).is_some_and(|k| k.starts_with('&'))).map(|(n, _)| n.clone()).collect()).unwrap_or_default();
         let mut outer = String::from("{ ");
         for c in &caps {
-            outer.push_str(&format!("let {} = {}; ", ident(c), self.read_var(c)));
+            if by_ref_caps.contains(c) {
+                // the box itself (a handle)
+                outer.push_str(&format!("let {} = {}.clone(); ", ident(c), ident(c)));
+            } else {
+                outer.push_str(&format!("let {} = {}; ", ident(c), self.read_var(c)));
+            }
         }
         outer.push_str(&format!("let {ctx_name} = ctx.clone(); "));
         let key = format!("{}::{{closure}}", self.key);
@@ -2047,6 +2159,9 @@ impl<'w, 'a> Fx<'w, 'a> {
         let mut sub = Fx::new(self.fw, class, key);
         sub.line = line;
         sub.fn_name = fn_name;
+        for c in &by_ref_caps {
+            sub.cells.insert(c.clone(), format!("&{}", ident(c)));
+        }
         let mut inner = format!("let ctx = &{ctx_name}; ");
         inner.push_str(&sub.params(params));
         for c in &caps {
@@ -2055,6 +2170,7 @@ impl<'w, 'a> Fx<'w, 'a> {
         let body_code = match &body {
             Body::Stmts(st) => {
                 sub.find_cells(st);
+                sub.find_boxes(st);
                 let mut vars = BTreeSet::new();
                 vars_in_stmts(st, &mut vars);
                 for v in &vars {
@@ -2062,8 +2178,18 @@ impl<'w, 'a> Fx<'w, 'a> {
                         inner.push_str(&format!("let mut {}: Value = NULL; ", ident(v)));
                     }
                 }
+                // its own variables a closure inside takes by reference: boxes
+                for v in sub.boxes.clone() {
+                    let id = ident(&v);
+                    if pnames.contains(&v) || caps.contains(&v) {
+                        inner.push_str(&format!("let mut {id}: Value = rt::bx({id}.clone()); "));
+                    } else {
+                        inner.push_str(&format!("let mut {id}: Value = rt::bx(NULL); "));
+                    }
+                }
                 sub.locals = vars.into_iter().chain(pnames.iter().cloned()).chain(caps.iter().cloned()).collect();
                 let b = sub.block(st);
+                inner.push_str(&std::mem::take(&mut sub.extra_head).replace('\n', " "));
                 format!("\n{b}    Ok(NULL)")
             }
             Body::Expr(e) => {
@@ -2078,7 +2204,7 @@ impl<'w, 'a> Fx<'w, 'a> {
         let body_code = if by_ref.is_empty() {
             body_code
         } else {
-            let back: String = by_ref.iter().map(|(i, n)| format!("if let Some(s) = a_.get_mut({i}) {{ *s = {n}.clone(); }} ")).collect();
+            let back: String = params.iter().enumerate().filter(|(_, p)| p.by_ref).map(|(i, p)| format!("if let Some(__p) = a_.get_mut({i}) {{ *__p = {}; }} ", sub.read_var(&p.name))).collect();
             format!("let __r = (|| -> R {{ {body_code} }})(); {back}__r")
         };
         if body_code.contains("__extra") {
@@ -2095,6 +2221,20 @@ enum Body<'b> {
 }
 
 // ---- the variables a function has -----------------------------------------------------------
+
+thread_local! {
+    /// While [`by_ref_uses`] looks: the names closures take by reference.
+    static BY_REF_USES: std::cell::RefCell<Option<BTreeSet<String>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The names the closures of these statements take by reference (`use (&$x)`), not counting
+/// closures inside those closures (each of them looks at its own).
+fn by_ref_uses(st: &[Stmt]) -> BTreeSet<String> {
+    BY_REF_USES.with(|b| *b.borrow_mut() = Some(BTreeSet::new()));
+    let mut all = BTreeSet::new();
+    vars_in_stmts(st, &mut all);
+    BY_REF_USES.with(|b| b.borrow_mut().take()).unwrap_or_default()
+}
 
 fn vars_in_stmts(st: &[Stmt], out: &mut BTreeSet<String>) {
     for s in st {
@@ -2271,7 +2411,14 @@ fn vars_in_expr(e: &Expr, out: &mut BTreeSet<String>) {
             }
         }
         // a closure's own variables are its; what it takes (`use`) is of here
-        Expr::Closure { uses, .. } => out.extend(uses.iter().map(|(n, _)| n.clone())),
+        Expr::Closure { uses, .. } => {
+            out.extend(uses.iter().map(|(n, _)| n.clone()));
+            BY_REF_USES.with(|b| {
+                if let Some(set) = b.borrow_mut().as_mut() {
+                    set.extend(uses.iter().filter(|(_, r)| *r).map(|(n, _)| n.clone()));
+                }
+            });
+        }
         // an arrow function reads names of here: they are this function's (its parameters are not)
         Expr::ArrowFn { params, body, .. } => {
             let mut inner = BTreeSet::new();

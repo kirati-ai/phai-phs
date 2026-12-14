@@ -1,0 +1,18 @@
+13
+{"name":["empty","short"],"qty":["not a number"]}
+[["shelf","-leg","--bolt","-board"],2]
+5 1
+0,a,b
+16
+10
+[finally] body
+[inner] [outer] 1
+[after catch] caught x
+finally
+[loop 1] [loop 2] 200
+made open,closed
+abc
+[cleanup] deep
+[true,false,true,true]{"7":{"1":10,"2":12},"8":{"1":13}}
+[{"A":{"closing":6,"in":10,"out":4},"B":{"closing":2.5,"in":0,"out":2.5}},[{"holder":"A","amt":10,"bal":10},{"holder":"B","amt":-2.5,"bal":2.5},{"holder":"A","amt":-4,"bal":6}],{"new":"whole"}]
+through old

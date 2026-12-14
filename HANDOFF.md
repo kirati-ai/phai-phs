@@ -919,3 +919,15 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
   `next/last/this monday`, `monday this week`, `+2 sat`, `first monday of next month`...) ตาม php.net Relative Formats (datetime.rs;
   dates.php 87 กรณีเทียบ php82; `tues`/`thurs` PHP ไม่รับ phs ก็ไม่รับ; "<วัน> ... ago" ยังไม่ได้ดูว่า PHP ทำอย่างไร), `rt::register`
   หลังตารางถูกสร้าง (test 2 ตัวตกตามลำดับที่รัน) เก็บแบบ library ที่มาทีหลัง
+- **ต่อ (2026-12-14 สาย): จุดที่ CONVERT.md ของ ERP ชี้ 23 จุด เหลือ 0.** ตัวเขียนโค้ด (code.rs) ทำได้แล้ว 3 อย่างที่เคยเขียนผิดแบบเงียบ:
+  - `return` ใน try ที่มี finally (และใน catch): ค่าถูกเก็บไว้ (`__rv`), finally ทำก่อน แล้วจึงคืน ผ่าน finally ชั้นนอกด้วย; finally ที่
+    `return` เองชนะ (ตาม PHP)
+  - `use (&$x)`: ตัวแปรที่ closure ยืมแบบอ้างอิงเป็น "กล่อง" (`rt::bx`, object ที่ใช้ร่วมกัน) อ่าน/เขียนผ่านทางเดียวกับ global/static
+    (`rt::cell*` รับทั้งชื่อและกล่องแล้ว: trait `CellKey`); closure ที่เรียกตัวเอง (`use (&$walk)`) เป็นวงที่ Arc ปล่อยเองไม่ได้ จึง
+    `begin_request` เทกล่องของ request ก่อนทิ้ง (Weak list ตัดตัวที่ตายแล้วเมื่อยาวเกิน 1024)
+  - `$h = &$a[$k]` (และ `&$this->p[$k]`): ชื่อนั้นกลายเป็นที่ตรงนั้นจนกว่าจะ `unset($h)` หรือออกจาก block; คีย์คิดครั้งเดียว; ช่องที่ยังไม่มี
+    ถูกสร้างเป็น null ตาม PHP. `=&` แบบอื่น (`$a = &$b`) ยังเป็นจุดใน CONVERT.md
+  - ทดสอบ: tests/php/refs.php (counter, errors[], tree ที่เดิน closure เรียกตัวเอง, ค่าที่เห็นหลังเปลี่ยน, closure ซ้อน, array_walk,
+    finally 7 แบบ, Maps แบบ PdfKit Writer, holders แบบ PettyCash, alias ใน if) ผลเทียบ php82 ตรงทุกบรรทัด
+  - ERP: แปลงใหม่ 139 หน้า ยังเหมือน PHP 107 หน้าเท่าเดิม (ที่ต่างคือ PDF/zip ดังข้างบน); สั่ง MRP (`POST /api/mrp/run`) ทั้งสองฝั่ง
+    แล้ว `/api/mrp` ตรงกัน (เว้นเวลา): 6 รายการ ระดับ BOM จาก `$walk` ตรงกัน

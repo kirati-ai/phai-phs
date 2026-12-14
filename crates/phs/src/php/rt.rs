@@ -286,11 +286,22 @@ thread_local! {
     static DEFINES: RefCell<HashMap<String, Value>> = RefCell::new(HashMap::new());
     /// What `echo` writes, one buffer for each `ob_start()` (the first: the answer).
     static OUT: RefCell<Vec<Vec<u8>>> = RefCell::new(vec![Vec::new()]);
+    /// The boxes made this request ([`bx`]), emptied when the next begins.
+    static BOXES: RefCell<(Vec<std::sync::Weak<Obj>>, usize)> = const { RefCell::new((Vec::new(), 0)) };
 }
 
 /// A new request: static properties, globals and what was echoed start again, as PHP starts
 /// every request anew.
 pub fn begin_request() {
+    // a box a closure holds that holds the closure (`$walk = function () use (&$walk)`) is a ring
+    // nothing else frees: emptied here, as PHP frees what a request made
+    let boxes = BOXES.with(|b| std::mem::take(&mut b.borrow_mut().0));
+    for w in boxes {
+        if let Some(o) = w.upgrade() {
+            *o.props() = Array::new();
+        }
+    }
+    BOXES.with(|b| b.borrow_mut().1 = 0);
     STATICS.with(|s| s.borrow_mut().clear());
     CELLS.with(|s| s.borrow_mut().clear());
     DEFINES.with(|s| s.borrow_mut().clear());
@@ -300,34 +311,95 @@ pub fn begin_request() {
 }
 
 // ---- cells: globals, superglobals, a function's static variables ----------------------------
+// ---- and boxes: a variable a closure takes by reference (`use (&$x)`) -----------------------
+
+/// Where a cell is: a name (a global, a superglobal, a static variable), or a box ([`bx`]) that
+/// a function and its closures share.
+pub trait CellKey {
+    fn get(&self) -> Value;
+    fn put(&self, v: Value);
+    /// The value taken out (null left), to be written in place without a copy.
+    fn take(&self) -> Value;
+}
+
+impl CellKey for &'static str {
+    fn get(&self) -> Value {
+        CELLS.with(|c| c.borrow().get(*self).cloned().unwrap_or_default())
+    }
+    fn put(&self, v: Value) {
+        CELLS.with(|c| c.borrow_mut().insert(*self, v));
+    }
+    fn take(&self) -> Value {
+        CELLS.with(|c| c.borrow_mut().remove(*self)).unwrap_or_default()
+    }
+}
+
+impl CellKey for &Value {
+    fn get(&self) -> Value {
+        match self {
+            Value::Obj(o) => o.props().get(&Key::of_str("v")).cloned().unwrap_or_default(),
+            _ => NULL,
+        }
+    }
+    fn put(&self, v: Value) {
+        if let Value::Obj(o) = self {
+            o.props().set(Key::of_str("v"), v);
+        }
+    }
+    fn take(&self) -> Value {
+        match self {
+            Value::Obj(o) => o.props().remove(&Key::of_str("v")).unwrap_or_default(),
+            _ => NULL,
+        }
+    }
+}
+
+/// A box holding `v`: a variable a closure takes by reference, the same one in the function and
+/// in each closure that took it (an object is a handle). Emptied when the next request begins.
+pub fn bx(v: Value) -> Value {
+    let o = new("stdClass", &mut []).unwrap_or_default();
+    if let Value::Obj(a) = &o {
+        a.props().set(Key::of_str("v"), v);
+        BOXES.with(|b| {
+            let mut b = b.borrow_mut();
+            b.0.push(Arc::downgrade(a));
+            // the ones already gone let go of now and then, so a long request's list stays small
+            if b.0.len() > 1024 && b.0.len() >= 2 * b.1 {
+                b.0.retain(|w| w.strong_count() > 0);
+                b.1 = b.0.len();
+            }
+        });
+    }
+    o
+}
 
 /// The value of a cell (null when not set).
-pub fn cell(key: &'static str) -> Value {
-    CELLS.with(|c| c.borrow().get(key).cloned().unwrap_or_default())
+pub fn cell(key: impl CellKey) -> Value {
+    key.get()
 }
 
 pub fn cell_has(key: &'static str) -> bool {
     CELLS.with(|c| c.borrow().contains_key(key))
 }
 
-pub fn cell_set(key: &'static str, v: Value) {
-    CELLS.with(|c| c.borrow_mut().insert(key, v));
+pub fn cell_set(key: impl CellKey, v: Value) {
+    key.put(v);
 }
 
 /// `$cell[...] = v`: written in place (taken out while it is written, so it is not copied).
-pub fn cell_path(key: &'static str, path: &[K], v: Value) -> R {
-    let mut cur = CELLS.with(|c| c.borrow_mut().remove(key)).unwrap_or_default();
+pub fn cell_path(key: impl CellKey, path: &[K], v: Value) -> R {
+    let mut cur = key.take();
     let r = set_path(&mut cur, path, v.clone());
-    cell_set(key, cur);
+    key.put(cur);
     r?;
     Ok(v)
 }
 
 /// `unset($cell[...])`.
-pub fn cell_unset(key: &'static str, path: &[Value]) {
-    let mut cur = CELLS.with(|c| c.borrow_mut().remove(key)).unwrap_or_default();
+pub fn cell_unset(key: impl CellKey, path: &[Value]) {
+    let mut cur = key.take();
     unset_path(&mut cur, path);
-    cell_set(key, cur);
+    key.put(cur);
 }
 
 // ---- echo and the output buffers ------------------------------------------------------------
