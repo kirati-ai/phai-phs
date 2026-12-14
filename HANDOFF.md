@@ -1155,3 +1155,19 @@ stream_context_create, http_get_last_response_headers, opcache_invalidate); conf
 ครั้งเดียวเสมอ, ไม่เติม Host ถ้าหน้าใส่เอง. เทสต์ net 7 ข้อ; phs 102, phs-convert ทั้งหมดผ่าน. แปลง ERP ใหม่ (erp5): **ฟังก์ชันที่ขาด 0**.
 ขอบเขต (เจ้านาย): "การช่วย dev ให้ convert php เป็น phs มันยากมาก เราช่วยแค่นี้พอ", "เรื่องส่งเมล์ เขาต้องไป set เองให้ได้":
 ไม่ทำส่วนตั้งค่าของเว็บ; help ตั้ง SMTP ถ้าทำ อยู่ในคู่มือภายหลัง. บันทึกทั้งหมดใน docs/convert-blueprint.md ข้อ 0, 1, 5, 8.
+
+## 2026-12-14 (ปิดคืนนี้): อยู่ตรงไหน และต่อจากตรงไหน (Studio's session)
+
+เจ้านาย: "พักก่อนคืนนี้ มีอะไร ก็เขียนไว้ใน handoff". push แล้วทั้ง phai-phs (ถึง 4ac0394) และ phai-studio (ถึง 0f2bf11) ตามคำเจ้านาย.
+- **สถานะ:** แปลงบัญชีไผ่ (Phai ERP) ได้โดยไม่มีฟังก์ชัน PHP ขาด (0); phai-tls TLS 1.3 + 1.2 + ตรวจการเพิกถอน; curl, socket, STARTTLS,
+  http stream ผ่านหน้า ERP ที่แปลงแล้วจริง. รายละเอียดและตัวเลขทั้งหมด: docs/convert-blueprint.md ข้อ 0, 1, 5.
+- **ขอบเขต (เจ้านาย):** ตัวแปลงช่วยแค่แปลงให้มากที่สุด บอกบรรทัดที่แปลงไม่ได้ เปิด Studio; ไม่ทำส่วนตั้งค่าของเว็บ (SMTP ฯลฯ).
+- **ต่อไป (blueprint ข้อ 8):** 1) Pattern JSON (ข้อ 4) รอเจ้านายแก้ข้อเสนอก่อน อย่าเริ่มเอง; 2) หน้าจอ 45 หน้าที่ยังไม่เป็น `.phs`;
+  3) TypeScript/Node. ของ phai-tls ที่รู้ว่ายังไม่มี: ตรวจการเพิกถอนของ CA ชั้นกลาง, X25519MLKEM768, ECH (ทำเมื่อเจ้านายสั่ง).
+- **ค้างบอกคนอื่น:** session ของ phai-os เรื่อง phai-crypto (FROM-PHAI-OS.md); session ของ phai-sql เรื่องช่องว่าง 1046 และ 1235.
+- **อย่าแตะ:** `Cargo.lock` ที่แก้ค้างใน phai-studio ไม่ใช่ของ session นี้ (ไม่ได้ commit ไม่ได้ push); ใน phai-phs ห้าม commit
+  `phs-logos.zip` และ `crates/phs-convert/tests/dump_ast.rs`; ERP ต้นฉบับ D:\DesktopServer\www\phaierp อ่านอย่างเดียว, MySQL จริง 3306 ห้ามแตะ.
+- **ของใน scratchpad (ไม่ commit, หายได้เมื่อเครื่องล้าง):** `erp4` (สำเนาที่ลองอีเมล/AI; config ชี้ฐาน 3399 และ endpoint AI เป็นของทดสอบ),
+  `erp5` (แปลงล่าสุด), `net-try/standin.py` (AI + SMTP จำลอง), `net-try/drive.py` (ขับ API ของ ERP). ไม่มีเซิร์ฟเวอร์ของ session นี้ค้าง.
+- **วิธีลองซ้ำ:** `PHAI_TLS_NET=1 cargo test -p phs --lib net::` (ต่อเครื่องจริง), `cargo run -p phai-tls --example get -- HOST`
+  (`PHAI_TLS_DEBUG=1` เห็นชนิด record และแหล่งที่ตอบการเพิกถอน); build ด้วย `CARGO_TARGET_DIR=target/k6` เมื่อ phs.exe ของ DesktopServer ถือ target/debug.
