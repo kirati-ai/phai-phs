@@ -1024,10 +1024,22 @@ pub fn to_object(v: &Value) -> R {
 /// `exit` / `die`: what was given is echoed (a string) and the request ends, through every
 /// `catch (Throwable)` (an exit is not one).
 pub fn exit(v: &Value) -> R {
-    if let Value::Str(_) = v {
-        echo(v);
+    match v {
+        // `exit(3)`: the command line's status (a web answer has none)
+        Value::Int(n) => EXIT_STATUS.with(|s| s.set(*n as i32)),
+        Value::Null | Value::Bool(_) | Value::Float(_) => {}
+        _ => echo(v),
     }
     Err(Throw(new("Phs\\Exit", &mut [])?))
+}
+
+thread_local! {
+    static EXIT_STATUS: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
+}
+
+/// The status `exit(n)` gave in this run (0 when none), taken.
+pub fn take_exit_status() -> i32 {
+    EXIT_STATUS.with(|s| s.replace(0))
 }
 
 /// Whether what came up is an `exit`, not an exception.
@@ -1254,6 +1266,10 @@ fn php_const(n: &str) -> Option<Value> {
         "IMAGETYPE_WEBP" => Value::Int(super::image::IMAGETYPE_WEBP),
         // no PHP program here: a site that runs `php` finds none
         "PHP_BINARY" => Value::from(""),
+        "PHP_SAPI" => Value::from(super::sapi::sapi_name()),
+        "STDIN" => super::proc::std_stream(0),
+        "STDOUT" => super::proc::std_stream(1),
+        "STDERR" => super::proc::std_stream(2),
         "EXTR_OVERWRITE" => Value::Int(0),
         "EXTR_SKIP" => Value::Int(1),
         "EXTR_PREFIX_SAME" => Value::Int(2),

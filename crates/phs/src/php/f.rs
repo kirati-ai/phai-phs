@@ -1472,6 +1472,7 @@ pub const MORE_V: &[More<Value>] = &[
     ("sys_get_temp_dir", "file::sys_get_temp_dir", super::file::sys_get_temp_dir),
     ("is_resource", "proc::is_resource", super::proc::is_resource),
     ("getmypid", "proc::getmypid", super::proc::getmypid),
+    ("php_sapi_name", "sapi::php_sapi_name", super::sapi::php_sapi_name),
     ("gzinflate", "proc::gzinflate", super::proc::gzinflate),
     ("getimagesize", "image::getimagesize", super::image::getimagesize),
     ("getimagesizefromstring", "image::getimagesizefromstring", super::image::getimagesizefromstring),

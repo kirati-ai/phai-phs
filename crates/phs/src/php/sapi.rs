@@ -234,6 +234,99 @@ pub fn serve(req: &Incoming, entry: &str) -> Outgoing {
     out
 }
 
+// ---- the command line ---------------------------------------------------------------------
+
+static CLI: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `PHP_SAPI`, `php_sapi_name()`: `cli` for a command-line script, else `fpm-fcgi` (phs answers the
+/// web as PHP-FPM does: a site that refuses `cli` on the web is right to).
+pub fn sapi_name() -> &'static str {
+    if CLI.load(std::sync::atomic::Ordering::Relaxed) { "cli" } else { "fpm-fcgi" }
+}
+
+/// `php_sapi_name()`.
+pub fn php_sapi_name(_: &[Value]) -> Value {
+    Value::from(sapi_name())
+}
+
+/// The program's arguments when they ask for a command-line script (`<site> cli bin/phai demo`):
+/// `ready` makes the site's code known, the script runs, and its status comes back. None when the
+/// program was not asked for one (it is the web server then).
+pub fn cli_from_args(ready: impl FnOnce()) -> Option<i32> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) != Some("cli") {
+        return None;
+    }
+    let Some(entry) = args.get(1) else {
+        eprintln!("phs: cli SCRIPT [ARGUMENTS...]: which of the site's command-line scripts (bin/phai, ...)");
+        return Some(2);
+    };
+    // the site's folder: where it is run from, or PHS_ROOT
+    let root = std::env::var("PHS_ROOT").ok().filter(|r| !r.is_empty()).unwrap_or_else(|| ".".into());
+    let root = std::fs::canonicalize(&root).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or(root);
+    rt::set_root(root.trim_start_matches("//?/"));
+    ready();
+    Some(cli(entry.trim_start_matches("./"), &args[2..]))
+}
+
+/// One command-line script of the site run as `php SCRIPT ARGS...` runs it: `$argv`, `$argc`,
+/// `$_SERVER` with the environment, what it echoes on stdout, an exception nothing caught on
+/// stderr with status 255 (as PHP), else the status `exit()` gave.
+pub fn cli(entry: &str, args: &[String]) -> i32 {
+    CLI.store(true, std::sync::atomic::Ordering::Relaxed);
+    rt::begin_request();
+    text::ini_reset();
+    STATE.with(|s| *s.borrow_mut() = State { status: 200, ..Default::default() });
+    let argv: Vec<Value> = std::iter::once(entry.to_string()).chain(args.iter().cloned()).map(Value::from).collect();
+    let argc = Value::Int(argv.len() as i64);
+    let argv = Value::from(Array::from_values(argv));
+    let mut server = Array::new();
+    for (k, v) in std::env::vars() {
+        server.set(Key::of(&Value::from(k.as_str())), Value::from(v));
+    }
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
+    let file = rt::site_path(entry).string();
+    for (k, v) in [("PHP_SELF", Value::from(entry)), ("SCRIPT_NAME", Value::from(entry)), ("SCRIPT_FILENAME", Value::from(file.as_str())), ("PATH_TRANSLATED", Value::from(file.as_str())), ("DOCUMENT_ROOT", Value::from("")), ("REQUEST_TIME", Value::Int(now.as_secs() as i64)), ("REQUEST_TIME_FLOAT", Value::Float(now.as_secs_f64())), ("argv", argv.clone()), ("argc", argc.clone())] {
+        server.set(Key::of(&Value::from(k)), v);
+    }
+    for g in ["_GET", "_POST", "_COOKIE", "_REQUEST", "_FILES", "_ENV"] {
+        rt::cell_set(g, Value::from(Array::new()));
+    }
+    rt::cell_set("_SERVER", Value::from(server));
+    rt::cell_set("argv", argv.clone());
+    rt::cell_set("argc", argc.clone());
+    let mut scope = Array::new();
+    scope.set(Key::of(&Value::from("argv")), argv);
+    scope.set(Key::of(&Value::from("argc")), argc);
+    let t = super::include::include("require", &rt::site_path(entry), &mut scope).err();
+    let mut status = rt::take_exit_status();
+    if let Some(t) = t.filter(|t| !rt::is_exit(t)) {
+        let handler = STATE.with(|s| s.borrow_mut().exception_handler.take());
+        let handled = handler.is_some_and(|h| match rt::invoke(&h, &mut [t.0.clone()]) {
+            Ok(_) => true,
+            Err(t2) => rt::is_exit(&t2),
+        });
+        if !handled {
+            use std::io::Write;
+            let pending = rt::take_output_bytes();
+            let _ = std::io::stdout().write_all(&pending);
+            let _ = std::io::stdout().flush();
+            eprintln!("PHP Fatal error:  Uncaught {}: {} in {file}", t.class(), t.message());
+            status = 255;
+        }
+    }
+    drop(scope);
+    {
+        use std::io::Write;
+        let rest = rt::take_output_bytes();
+        let mut out = std::io::stdout().lock();
+        let _ = out.write_all(&rest);
+        let _ = out.flush();
+    }
+    rt::end_request();
+    status
+}
+
 /// The end of the request: `t` an exception nothing caught (the site's handler gets it, else a
 /// 500 with its message, as PHP with display_errors off sends an empty 500), the session written,
 /// the answer taken.

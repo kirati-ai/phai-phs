@@ -156,7 +156,7 @@ pub fn write_site(root: &Path, out: &Path, phs_crate: &str, zone: i32) -> Result
                 let p = e.path();
                 if ft.is_dir() {
                     dirs.push(p);
-                } else if ft.is_file() && !p.extension().is_some_and(|x| x.eq_ignore_ascii_case("php")) && !e.file_name().to_string_lossy().starts_with('.') {
+                } else if ft.is_file() && !p.extension().is_some_and(|x| x.eq_ignore_ascii_case("php")) && !crate::is_php_script(&p) && !e.file_name().to_string_lossy().starts_with('.') {
                     public.push((rel(&public_dir, &p), p));
                 }
             }
@@ -197,7 +197,7 @@ pub fn write_site(root: &Path, out: &Path, phs_crate: &str, zone: i32) -> Result
                     } else if !skip {
                         dirs.push(p);
                     }
-                } else if ft.is_file() && !r.starts_with("storage/") && !p.extension().is_some_and(|x| x.eq_ignore_ascii_case("php")) && !written_by_phs(&r) {
+                } else if ft.is_file() && !r.starts_with("storage/") && !p.extension().is_some_and(|x| x.eq_ignore_ascii_case("php")) && !crate::is_php_script(&p) && !written_by_phs(&r) {
                     own.push((r, p));
                 }
             }
@@ -278,7 +278,7 @@ pub fn write_site(root: &Path, out: &Path, phs_crate: &str, zone: i32) -> Result
             ),
         ),
         (format!("{pkg}.phj"), format!("# Phai Studio project: a website of ภาษาไผ่ · PHS converted from PHP (phs convert).\nlanguage = \"phs\"\nname = \"{}\"\nabout = \"แปลงจาก PHP ด้วย phs convert\"\ncargo = \"Cargo.toml\"\nopen = \"CONVERT.md\"\n", title.replace('"', ""))),
-        ("src/main.rs".into(), "// A site of ภาษาไผ่ · PHS converted from PHP by phs convert: phs writes src/phs_site.rs from its pages.\n#![forbid(unsafe_code)]\nmod phs_site;\n\nfn main() {\n    phs::run_php(phs_site::SITE);\n}\n".into()),
+        ("src/main.rs".into(), "// A site of ภาษาไผ่ · PHS converted from PHP by phs convert: phs writes src/phs_site.rs from its pages.\n#![forbid(unsafe_code)]\nmod phs_site;\n\nfn main() {\n    // `<site> cli bin/phai demo`: one of the site's PHP command-line scripts, as `php bin/phai demo` ran it\n    if let Some(status) = phs::php::sapi::cli_from_args(|| {\n        phs_db::pdo::ready();\n        phs_site::site::code::ready();\n    }) {\n        std::process::exit(status);\n    }\n    phs::run_php(phs_site::SITE);\n}\n".into()),
         (
             "src/site.rs".into(),
             "//! What every page of this site sees: PHP's values and functions (phs::php), and the site's own\n//! code its PHP had (app, written by phs convert).\n\npub use phs::php::prelude::*;\n\n#[path = \"app.rs\"]\npub mod app;\n\n#[path = \"code/mod.rs\"]\npub mod code;\n".into(),
@@ -482,7 +482,17 @@ mod tests {
         put(&src, "Cargo.toml", "[package] # not this site's");
         put(&src, "data/site.phdb", "not phs's file");
         put(&src, "data/rates.csv", "1,2");
+        // a command-line script: PHP, converted, not copied; a shell script beside it is a file
+        put(&src, "bin/tool", "#!/usr/bin/env php\n<?php\necho count($argv), PHP_EOL;\nexit(3);\n");
+        put(&src, "bin/backup", "#!/bin/sh\necho php is not this\n");
         write_site(&src, &out, "../phs", 7 * 3600).expect("written");
+        assert!(!out.join("bin/tool").exists(), "a PHP script is code, not a file");
+        assert!(out.join("bin/backup").is_file());
+        let files = std::fs::read_to_string(out.join("src/code/mod.rs")).unwrap();
+        assert!(files.contains("(\"bin/tool\", bin_tool::__file)"), "{files}");
+        let tool = std::fs::read_to_string(out.join("src/code/bin_tool.rs")).unwrap();
+        assert!(!tool.contains("/usr/bin/env") && tool.contains("rt::exit"), "{tool}");
+        assert!(std::fs::read_to_string(out.join("src/main.rs")).unwrap().contains("sapi::cli_from_args"));
         for f in ["database/schema/a.sql", "database/seeds/b.sql", "src/Core/fonts/f.ttf", "data/rates.csv"] {
             assert_eq!(std::fs::read(out.join(f)).ok(), std::fs::read(src.join(f)).ok(), "{f}");
         }

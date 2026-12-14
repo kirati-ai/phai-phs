@@ -1018,6 +1018,9 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
     **ยังไม่มี:** formatOutput, DOMAttr, ฟังก์ชันและ axis อื่นของ XPath, C14N exclusive/with comments (โยน Error บอก)
   - **var_dump แล้ว** (scalar, float แบบ PHP 8, array, object, *RECURSION*); property ที่ไม่ public แสดงเป็น `:protected` เสมอ
     เพราะ ClassInfo.hidden ไม่แยก private กับ protected (ต้องเพิ่มใน converter ถ้าจะให้ตรง)
-  - **ช่องว่างที่ e2e 11-demo เจอ:** สคริปต์ command line ของเว็บ (`bin/phai`, PHP ไม่มีนามสกุล .php มี `#!/usr/bin/env php`)
-    converter คัดลอกไปเป็นไฟล์ธรรมดา แต่โค้ด PHP ที่มัน require ไม่อยู่แล้ว จึงรันไม่ได้. ทางที่ควร: converter รู้จักไฟล์ที่ขึ้นต้นด้วย
-    shebang php หรือ `<?php` แปลงเป็นทางเข้าของโปรแกรมเว็บ (`<site> cli bin/phai demo` หรือ `phs run`, blueprint ตาราง php.exe)
+  - **สคริปต์ command line ของเว็บแล้ว (2026-12-14):** converter ถือไฟล์ไม่มีนามสกุลที่บรรทัดแรกเป็น `#!...php` (bin/phai,
+    artisan) เป็น PHP: แปลงเข้า code/ ไม่คัดลอก, ตัด `#!` (เลขบรรทัดคงเดิม); main.rs ของเว็บที่แปลงตอบ `<site> cli bin/phai demo`
+    (โฟลเดอร์เว็บคือที่รัน หรือ PHS_ROOT) ผ่าน `phs::php::sapi::cli`: $argv $argc $_SERVER (มี env), PHP_SAPI `cli` (เว็บเป็น `fpm-fcgi`),
+    php_sapi_name, STDIN/STDOUT/STDERR (echo ที่ค้างออกก่อนเพื่อลำดับถูก), exit(n) เป็นสถานะ, exception ที่ไม่มีใครจับ 255.
+    test: phs tests/cli.rs, out.rs. **e2e 11-demo ยังตก** เพราะเทสต์ของ ERP เรียก `php <site>/bin/phai` ตรง ๆ (ERP อ่านอย่างเดียว):
+    ต้องให้เทสต์ของ ERP รับคำสั่ง CLI จาก env (เช่น PHAI_CLI) จึงจะลองบน phs ได้; ลองด้วยมือแทน

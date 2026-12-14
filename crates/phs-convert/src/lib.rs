@@ -28,11 +28,32 @@ pub const SKIP: &[&str] = &["vendor", "node_modules", ".git", ".svn", ".idea", "
 pub const MAX_FILE: u64 = 16 * 1024 * 1024;
 
 /// A file's text: UTF-8 as it is; else Thai sites' TIS-620 (Windows-874) made UTF-8.
+/// A `#!` first line (`#!/usr/bin/env php`) is left out as PHP leaves it out, its line kept empty
+/// so the lines after keep their numbers.
 pub fn text_of(bytes: &[u8]) -> (String, bool) {
-    match std::str::from_utf8(bytes) {
+    let (mut t, tis) = match std::str::from_utf8(bytes) {
         Ok(s) => (s.to_string(), false),
         Err(_) => (bytes.iter().map(|b| tis620(*b)).collect(), true),
+    };
+    if t.starts_with("#!") {
+        let end = t.find('\n').unwrap_or(t.len());
+        t.replace_range(..end, "");
     }
+    (t, tis)
+}
+
+/// A PHP command-line script without `.php` (`bin/console`, `artisan`, `bin/phai`): a file with no
+/// extension whose first line is `#!` naming php and whose PHP starts on the lines that follow.
+pub fn is_php_script(p: &Path) -> bool {
+    if p.extension().is_some() {
+        return false;
+    }
+    let Ok(mut f) = std::fs::File::open(p) else { return false };
+    let mut head = [0u8; 256];
+    let n = std::io::Read::read(&mut f, &mut head).unwrap_or(0);
+    let head = &head[..n];
+    let Some(nl) = head.iter().position(|&b| b == b'\n') else { return false };
+    head.starts_with(b"#!") && head[..nl].windows(3).any(|w| w == b"php") && head[nl..].windows(5).any(|w| w == b"<?php")
 }
 
 /// One byte of TIS-620 / Windows-874 as its character.
@@ -72,7 +93,7 @@ pub fn php_files(root: &Path, with_vendor: bool) -> Vec<PathBuf> {
                 if with_vendor || !SKIP.contains(&name.as_str()) {
                     dirs.push(p);
                 }
-            } else if ft.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("php")) {
+            } else if ft.is_file() && (p.extension().is_some_and(|x| x.eq_ignore_ascii_case("php")) || is_php_script(&p)) {
                 out.push(p);
             }
         }

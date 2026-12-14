@@ -47,6 +47,7 @@ pub fn reset() {
         }
     }
     ZIPS.with(|z| z.borrow_mut().clear());
+    STD.with(|s| *s.borrow_mut() = [None, None, None]);
 }
 
 fn id_of(v: &Value) -> Option<u64> {
@@ -59,6 +60,47 @@ fn id_of(v: &Value) -> Option<u64> {
 /// Whether `v` is a resource of ours (open or closed): `is_object` says false for it.
 pub fn is_res_obj(v: &Value) -> bool {
     id_of(v).is_some()
+}
+
+thread_local! {
+    /// STDIN, STDOUT, STDERR of this run, made when first named.
+    static STD: RefCell<[Option<Value>; 3]> = const { RefCell::new([None, None, None]) };
+}
+
+/// The process's own stdout or stderr: what was echoed before goes out first, so the two come in
+/// the order the script wrote them.
+struct StdOut(u8);
+
+impl Write for StdOut {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        let pending = rt::take_output_bytes();
+        let mut out = std::io::stdout().lock();
+        out.write_all(&pending)?;
+        if self.0 == 1 {
+            out.write_all(b)?;
+            out.flush()?;
+        } else {
+            out.flush()?;
+            std::io::stderr().write_all(b)?;
+        }
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// `STDIN` (0), `STDOUT` (1), `STDERR` (2): streams of the process, as PHP's command line has.
+pub fn std_stream(n: usize) -> Value {
+    if let Some(v) = STD.with(|s| s.borrow()[n].clone()) {
+        return v;
+    }
+    let v = match n {
+        0 => make("Phs\\Stream", Res::Read { r: BufReader::new(Box::new(std::io::stdin())), eof: false }),
+        _ => make("Phs\\Stream", Res::Write(Box::new(StdOut(n as u8)))),
+    };
+    STD.with(|s| s.borrow_mut()[n] = Some(v.clone()));
+    v
 }
 
 fn make(class: &str, res: Res) -> Value {
