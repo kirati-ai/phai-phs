@@ -107,6 +107,8 @@ const PHP_BY_REF: &[(&str, &[usize])] = &[
     ("array_multisort", &[0]),
     ("preg_match", &[2]),
     ("proc_open", &[2]),
+    ("openssl_pkcs12_read", &[1]),
+    ("openssl_sign", &[1]),
     ("preg_match_all", &[2]),
     ("preg_replace", &[4]),
     ("preg_replace_callback", &[4]),

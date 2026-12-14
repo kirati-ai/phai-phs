@@ -239,7 +239,7 @@ pub fn register(classes: &'static [ClassInfo], functions: &'static [(&'static st
     TABLE.get_or_init(|| {
         let mut t = Table { classes: HashMap::new(), functions: HashMap::new(), consts: HashMap::new() };
         let libs: Vec<&'static [ClassInfo]> = LIBS.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        for c in BUILTIN.iter().chain(super::datetime::CLASSES).chain(super::reflect::CLASSES).chain(super::include::CLASSES).chain(super::proc::CLASSES).chain(super::image::CLASSES).chain(libs.into_iter().flatten()).chain(classes) {
+        for c in BUILTIN.iter().chain(super::datetime::CLASSES).chain(super::reflect::CLASSES).chain(super::include::CLASSES).chain(super::proc::CLASSES).chain(super::image::CLASSES).chain(super::openssl::CLASSES).chain(libs.into_iter().flatten()).chain(classes) {
             t.classes.insert(c.name.to_ascii_lowercase(), c);
         }
         for (n, m) in functions {
@@ -255,7 +255,7 @@ pub fn register(classes: &'static [ClassInfo], functions: &'static [(&'static st
 fn table() -> &'static Table {
     TABLE.get_or_init(|| {
         let mut t = Table { classes: HashMap::new(), functions: HashMap::new(), consts: HashMap::new() };
-        for c in BUILTIN.iter().chain(super::datetime::CLASSES).chain(super::reflect::CLASSES).chain(super::include::CLASSES).chain(super::proc::CLASSES).chain(super::image::CLASSES) {
+        for c in BUILTIN.iter().chain(super::datetime::CLASSES).chain(super::reflect::CLASSES).chain(super::include::CLASSES).chain(super::proc::CLASSES).chain(super::image::CLASSES).chain(super::openssl::CLASSES) {
             t.classes.insert(c.name.to_ascii_lowercase(), c);
         }
         t
@@ -329,6 +329,7 @@ pub fn begin_request() {
     NEXT_ID.with(|n| n.set(1));
     super::include::reset();
     super::proc::reset();
+    super::openssl::reset();
 }
 
 // ---- cells: globals, superglobals, a function's static variables ----------------------------
@@ -796,6 +797,12 @@ pub fn own_function(lower: &str) -> Option<fn(&mut [Value]) -> R> {
             Ok(Value::from(out))
         },
         "proc_open" => super::proc::proc_open,
+        "openssl_pkcs12_read" => super::openssl::openssl_pkcs12_read,
+        "openssl_pkey_get_private" => super::openssl::openssl_pkey_get_private,
+        "openssl_sign" => super::openssl::openssl_sign,
+        "openssl_verify" => super::openssl::openssl_verify,
+        "openssl_error_string" => super::openssl::openssl_error_string,
+        "openssl_x509_parse" => super::openssl::openssl_x509_parse,
         "preg_match" => super::preg::preg_match,
         "preg_match_all" => super::preg::preg_match_all,
         "preg_replace" => super::preg::preg_replace,
@@ -1224,6 +1231,12 @@ fn php_const(n: &str) -> Option<Value> {
         "ZLIB_FULL_FLUSH" => Value::Int(3),
         "ZLIB_BLOCK" => Value::Int(5),
         "ZLIB_FINISH" => Value::Int(4),
+        "OPENSSL_ALGO_SHA1" => Value::Int(1),
+        "OPENSSL_ALGO_SHA224" => Value::Int(6),
+        "OPENSSL_ALGO_SHA256" => Value::Int(7),
+        "OPENSSL_ALGO_SHA384" => Value::Int(8),
+        "OPENSSL_ALGO_SHA512" => Value::Int(9),
+        "OPENSSL_KEYTYPE_RSA" => Value::Int(0),
         "PATHINFO_DIRNAME" => Value::Int(1),
         "PATHINFO_BASENAME" => Value::Int(2),
         "PATHINFO_EXTENSION" => Value::Int(4),

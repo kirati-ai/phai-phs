@@ -1001,3 +1001,11 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
     x509_parse, sign). **ขั้นต่อไป:** เขียน `crates/phs/src/php/openssl.rs` (DER, PFX → bags → PBES2 → PKCS#8 → PEM "BEGIN PRIVATE
     KEY"; cert → PEM "BEGIN CERTIFICATE"; MAC ตรวจด้วย KDF ของ PKCS#12 ภาคผนวก B.2 (ID 3) ไม่ใช่ PBKDF2; รหัสผ่านของ MAC เป็น BMPString
     + 00 00, ของ PBES2 เป็น UTF-8) แล้ว test เทียบ json ทั้งสามไฟล์; จากนั้น 3DES/RC2 ของไฟล์แบบเก่า, แล้ว DOMDocument + C14N
+  - **openssl ใน phs แล้ว (2026-12-14):** `crates/phs/src/php/openssl.rs`: openssl_pkcs12_read (PBES2 PBKDF2 + AES-CBC, MAC ด้วย KDF
+    ของ RFC 7292 B.2), openssl_pkey_get_private (PKCS#8/PKCS#1, PEM/DER), openssl_sign/verify (SHA-256/384/512), openssl_x509_parse
+    (ทุกช่องเท่า PHP ยกเว้น `hash`, `purposes`; extensions ให้เป็น OID => hex ของ DER), openssl_error_string, class
+    OpenSSLAsymmetricKey, OPENSSL_ALGO_*. test: ไฟล์ของ php82 อ่านได้ PEM เดียวกัน, ลายเซ็นเท่ากันทุกไบต์, procs.php เท่า PHP.
+    **ยังไม่มี:** ไฟล์ .p12 แบบเก่า (3DES/RC2 ของ CA ไทยบางราย: บอกเป็นคำใน openssl_error_string), `hash`/`purposes` ของ x509_parse,
+    `var_dump` (phs ไม่มีเลย!), แล้ว DOMDocument + DOMXPath + C14N
+  - flaky: `php::rt::tests::objects_classes_and_exceptions` ตกครั้งหนึ่ง ("Class t\point not found") ตอนรันทั้งชุด, ผ่านเดี่ยวและทั้งชุดอีก
+    2 รอบ: ลำดับระหว่าง test ที่ใช้ TABLE ร่วมกัน (register vs table() ที่ init ก่อน), ยังไม่ได้แก้
