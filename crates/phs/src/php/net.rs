@@ -164,6 +164,8 @@ thread_local! {
 /// A new request: handles of the last one let go of.
 pub fn reset() {
     CURLS.with(|c| c.borrow_mut().clear());
+    CONTEXTS.with(|c| c.borrow_mut().clear());
+    LAST_HEADERS.with(|h| *h.borrow_mut() = None);
 }
 
 fn curl_id(v: &Value) -> Option<u64> {
@@ -357,8 +359,11 @@ fn exchange(c: &Curl, url: &str, method: &str, deadline: Instant) -> Result<(i64
     let _ = t.set_write_timeout(Some(left(deadline).max(Duration::from_millis(1))));
     let mut conn = if u.tls { Conn::Tls(Box::new(tls(t, &u.host, c.verify)?)) } else { Conn::Tcp(t) };
     let host_line = if (u.tls && u.port == 443) || (!u.tls && u.port == 80) { u.host.clone() } else { format!("{}:{}", u.host, u.port) };
-    let mut req = format!("{method} {} HTTP/1.1\r\nHost: {host_line}\r\n", u.target);
     let has = |n: &str| c.headers.iter().any(|h| h.split(':').next().is_some_and(|k| k.trim().eq_ignore_ascii_case(n)));
+    let mut req = format!("{method} {} HTTP/1.1\r\n", u.target);
+    if !has("host") {
+        req.push_str(&format!("Host: {host_line}\r\n"));
+    }
     if let Some(a) = &c.agent {
         req.push_str(&format!("User-Agent: {a}\r\n"));
     }
@@ -387,6 +392,10 @@ fn exchange(c: &Curl, url: &str, method: &str, deadline: Instant) -> Result<(i64
     for h in &c.headers {
         // a header given as "Name:" alone takes it away in curl; here it is simply not sent
         if h.trim_end().ends_with(':') {
+            continue;
+        }
+        // one Connection: close, ours: every answer is read to its end
+        if h.split(':').next().is_some_and(|k| k.trim().eq_ignore_ascii_case("connection")) {
             continue;
         }
         req.push_str(h.trim_end_matches(['\r', '\n']));
@@ -485,10 +494,18 @@ fn exchange(c: &Curl, url: &str, method: &str, deadline: Instant) -> Result<(i64
     Ok((status, head, fields, out))
 }
 
-/// `curl_exec($handle)`: the body (CURLOPT_RETURNTRANSFER) or true, false on an error.
-pub fn curl_exec(a: &mut [Value]) -> R {
-    let h = arg(a, 0);
-    let Some(mut c) = with(&h, |c| c.clone()) else { return Ok(Value::Bool(false)) };
+/// What one transfer gave: the last answer (or why none), every answer's header block in turn,
+/// the URL it ended at, the redirects followed.
+struct Done {
+    result: Result<(i64, Vec<(String, String)>, Vec<u8>), (i64, String)>,
+    heads: String,
+    url: String,
+    redirects: i64,
+}
+
+/// A transfer as `c` says, redirects followed when it asks (shared by curl and PHP's http:// streams).
+fn transfer(c: &Curl) -> Done {
+    let mut c = c.clone();
     let start = Instant::now();
     let deadline = start + c.timeout.unwrap_or(Duration::from_secs(3600));
     let mut url = c.url.clone();
@@ -521,6 +538,15 @@ pub fn curl_exec(a: &mut [Value]) -> R {
             Err(e) => break Err(e),
         }
     };
+    Done { result, heads, url, redirects }
+}
+
+/// `curl_exec($handle)`: the body (CURLOPT_RETURNTRANSFER) or true, false on an error.
+pub fn curl_exec(a: &mut [Value]) -> R {
+    let h = arg(a, 0);
+    let Some(c) = with(&h, |c| c.clone()) else { return Ok(Value::Bool(false)) };
+    let start = Instant::now();
+    let Done { result, heads, url, redirects } = transfer(&c);
     let total = start.elapsed().as_secs_f64();
     match result {
         Ok((status, fields, body)) => {
@@ -617,6 +643,112 @@ pub fn curl_version(_: &mut [Value]) -> R {
     out.set(Key::from("ssl_version"), Value::from("phai-tls (TLS 1.3)"));
     out.set(Key::from("protocols"), Value::from(Array::from_values([Value::from("http"), Value::from("https")])));
     Ok(Value::from(out))
+}
+
+// ---- PHP's http:// and https:// streams (stream_context_create, file_get_contents) ------------------
+
+thread_local! {
+    static CONTEXTS: RefCell<HashMap<u64, Value>> = RefCell::new(HashMap::new());
+    /// What `http_get_last_response_headers` gives: the last http:// read's header lines, every
+    /// answer's in turn when redirects were followed (PHP's `$http_response_header`).
+    static LAST_HEADERS: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
+}
+
+/// `stream_context_create($options = null, $params = null)`: a context its options are kept by.
+pub fn stream_context_create(a: &mut [Value]) -> R {
+    let o = rt::new("Phs\\Context", &mut [])?;
+    if let Value::Obj(x) = &o {
+        let opts = arg(a, 0);
+        CONTEXTS.with(|c| c.borrow_mut().insert(x.id, if opts.is_null() { Value::from(Array::new()) } else { opts }));
+    }
+    Ok(o)
+}
+
+/// `stream_context_get_options($context)`.
+pub fn stream_context_get_options(a: &mut [Value]) -> R {
+    Ok(context_options(&arg(a, 0)).unwrap_or_else(|| Value::from(Array::new())))
+}
+
+fn context_options(v: &Value) -> Option<Value> {
+    match v {
+        Value::Obj(o) if o.class.name == "Phs\\Context" => CONTEXTS.with(|c| c.borrow().get(&o.id).cloned()),
+        _ => None,
+    }
+}
+
+/// One option of a context: `http` / `ssl` and its name.
+fn ctx_opt(opts: &Value, group: &str, name: &str) -> Option<Value> {
+    let Value::Array(a) = opts else { return None };
+    let Value::Array(g) = a.get(&Key::from(group))? else { return None };
+    g.get(&Key::from(name)).cloned()
+}
+
+/// `file_get_contents('http://...' | 'https://...', false, $context)`: the body, as PHP's http
+/// stream wrapper reads it (its context options: method, header, content, timeout, user_agent,
+/// ignore_errors, follow_location, max_redirects; ssl verify_peer); false and a warning when it
+/// cannot, or on a 4xx/5xx answer unless ignore_errors. The headers stay for
+/// http_get_last_response_headers.
+pub fn read_url(url: &str, context: &Value) -> Value {
+    let opts = context_options(context).unwrap_or_default();
+    let o = |n: &str| ctx_opt(&opts, "http", n);
+    let mut c = fresh(url.to_string());
+    if let Some(m) = o("method") {
+        c.method = Some(m.string().to_ascii_uppercase());
+    }
+    c.headers = match o("header") {
+        Some(Value::Array(h)) => h.values().map(|v| v.string().to_string()).collect(),
+        Some(v) => v.string().split("\r\n").flat_map(|l| l.split('\n')).filter(|l| !l.trim().is_empty()).map(str::to_string).collect(),
+        None => Vec::new(),
+    };
+    if let Some(b) = o("content") {
+        if !b.bytes().is_empty() || c.method.as_deref().is_some_and(|m| m != "GET" && m != "HEAD") {
+            c.body = Some(b);
+        }
+    }
+    if let Some(a) = o("user_agent") {
+        c.agent = Some(a.string().to_string());
+    }
+    // PHP's default_socket_timeout, 60 seconds, when the context says none
+    c.timeout = Some(o("timeout").map(|t| t.float()).filter(|t| *t > 0.0).map_or(Duration::from_secs(60), Duration::from_secs_f64));
+    c.follow = o("follow_location").is_none_or(|v| v.truthy());
+    c.max_redirs = o("max_redirects").map_or(20, |v| v.int().clamp(0, 20));
+    c.verify = ctx_opt(&opts, "ssl", "verify_peer").is_none_or(|v| v.truthy());
+    let ignore = o("ignore_errors").is_some_and(|v| v.truthy());
+    let Done { result, heads, .. } = transfer(&c);
+    let lines: Vec<String> = heads.split("\r\n").map(|l| l.trim_end_matches('\n')).filter(|l| !l.is_empty()).map(str::to_string).collect();
+    LAST_HEADERS.with(|h| *h.borrow_mut() = if lines.is_empty() { None } else { Some(lines) });
+    match result {
+        Ok((status, _, body)) => {
+            if status >= 400 && !ignore {
+                let line = heads.lines().rev().find(|l| l.starts_with("HTTP/")).unwrap_or("").trim().to_string();
+                eprintln!("PHP Warning: file_get_contents({url}): Failed to open stream: HTTP request failed! {line}");
+                return Value::Bool(false);
+            }
+            Value::from_bytes(body)
+        }
+        Err((_, m)) => {
+            eprintln!("PHP Warning: file_get_contents({url}): Failed to open stream: {m}");
+            Value::Bool(false)
+        }
+    }
+}
+
+/// `http_get_last_response_headers()` (PHP 8.4): the last http:// read's header lines, or null.
+pub fn http_get_last_response_headers(_: &mut [Value]) -> R {
+    Ok(LAST_HEADERS.with(|h| h.borrow().clone()).map_or(Value::Null, |l| Value::from(Array::from_values(l.into_iter().map(Value::from)))))
+}
+
+/// `http_clear_last_response_headers()` (PHP 8.4).
+pub fn http_clear_last_response_headers(_: &mut [Value]) -> R {
+    LAST_HEADERS.with(|h| *h.borrow_mut() = None);
+    Ok(Value::Null)
+}
+
+/// `opcache_invalidate($filename, $force = false)`: false, as PHP answers when OPcache is not
+/// running. A site in phs is compiled once; a PHP file it writes (config.php) is read again when
+/// next included, so there is nothing cached to drop.
+pub fn opcache_invalidate(_: &mut [Value]) -> R {
+    Ok(Value::Bool(false))
 }
 
 // ---- sockets -------------------------------------------------------------------------------------
@@ -751,7 +883,10 @@ pub fn constant(n: &str) -> Option<Value> {
     }))
 }
 
-pub static CLASSES: &[ClassInfo] = &[ClassInfo { name: "CurlHandle", parent: None, interfaces: &[], interface: false, methods: &[], consts: |_| None, props: |_| Ok(Value::Null), statics: |_| None, attrs: &[], hidden: &[] }];
+pub static CLASSES: &[ClassInfo] = &[
+    ClassInfo { name: "CurlHandle", parent: None, interfaces: &[], interface: false, methods: &[], consts: |_| None, props: |_| Ok(Value::Null), statics: |_| None, attrs: &[], hidden: &[] },
+    ClassInfo { name: "Phs\\Context", parent: None, interfaces: &[], interface: false, methods: &[], consts: |_| None, props: |_| Ok(Value::Null), statics: |_| None, attrs: &[], hidden: &[] },
+];
 
 #[cfg(test)]
 mod tests {
@@ -911,6 +1046,75 @@ mod tests {
         let mut a = [Value::from("tcp://no-such-host.invalid:25"), Value::Null, Value::Null, Value::Int(5)];
         assert!(matches!(stream_socket_client(&mut a).unwrap(), Value::Bool(false)));
         assert!(a[2].string().contains("no-such-host.invalid"));
+    }
+
+    fn ctx(opts: &[(&str, Value)]) -> Value {
+        let mut http = Array::new();
+        for (k, v) in opts {
+            http.set(Key::from(*k), v.clone());
+        }
+        let mut all = Array::new();
+        all.set(Key::from("http"), Value::from(http));
+        stream_context_create(&mut [Value::from(all)]).unwrap()
+    }
+
+    fn get(url: &str, c: &Value) -> Value {
+        super::super::file::file_get_contents(&[Value::from(url), Value::Bool(false), c.clone()])
+    }
+
+    fn last_headers() -> Vec<String> {
+        http_get_last_response_headers(&mut []).unwrap().values().map(|v| v.string().to_string()).collect()
+    }
+
+    #[test]
+    fn file_get_contents_reads_http_as_php_does() {
+        let (port, rx) = serve(vec![
+            b"HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: 11\r\n\r\n{\"ok\":true}".to_vec(),
+            b"HTTP/1.1 404 Not Found\r\nContent-Length: 16\r\n\r\n{\"error\":\"none\"}".to_vec(),
+            b"HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\n\r\nno".to_vec(),
+            b"HTTP/1.1 302 Found\r\nLocation: /b\r\nContent-Length: 5\r\n\r\nmoved".to_vec(),
+            b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nhere".to_vec(),
+            b"HTTP/1.1 302 Found\r\nLocation: /c\r\nContent-Length: 5\r\n\r\nmoved".to_vec(),
+        ]);
+        let base = format!("http://127.0.0.1:{port}");
+        assert!(http_get_last_response_headers(&mut []).unwrap().is_null(), "nothing read yet");
+        // the ERP's e-signature call: a signed POST, its body read whatever the status
+        let c = ctx(&[
+            ("method", Value::from("POST")),
+            ("header", Value::from("Content-Type: application/json\r\nAccept: application/json\r\nConnection: close\r\nX-Phai-Sign: abc")),
+            ("content", Value::from("{\"q\":\"ไผ่\"}")),
+            ("timeout", Value::Int(10)),
+            ("ignore_errors", Value::Bool(true)),
+            ("follow_location", Value::Int(0)),
+        ]);
+        assert_eq!(get(&format!("{base}/api/v1/x"), &c).string().as_str(), "{\"ok\":true}");
+        assert_eq!(last_headers(), ["HTTP/1.1 201 Created", "Content-Type: application/json", "Content-Length: 11"]);
+        let req = rx.recv().unwrap();
+        assert!(req.starts_with("POST /api/v1/x HTTP/1.1\r\n") && req.contains("X-Phai-Sign: abc\r\n") && req.ends_with("{\"q\":\"ไผ่\"}"), "{req}");
+        assert_eq!(req.matches("Connection:").count(), 1, "{req}");
+        // an error status: its body with ignore_errors, false without (the headers kept either way)
+        assert_eq!(get(&format!("{base}/e"), &c).string().as_str(), "{\"error\":\"none\"}");
+        rx.recv().unwrap();
+        assert!(matches!(get(&format!("{base}/e"), &Value::Null), Value::Bool(false)));
+        assert_eq!(last_headers()[0], "HTTP/1.1 404 Not Found");
+        assert!(rx.recv().unwrap().starts_with("GET /e HTTP/1.1"));
+        // redirects followed by default, every answer's headers in turn; not with follow_location 0
+        assert_eq!(get(&format!("{base}/a"), &Value::Null).string().as_str(), "here");
+        let h = last_headers();
+        assert_eq!((h[0].as_str(), h[3].as_str()), ("HTTP/1.1 302 Found", "HTTP/1.1 200 OK"), "{h:?}");
+        rx.recv().unwrap();
+        rx.recv().unwrap();
+        let no_follow = ctx(&[("follow_location", Value::Int(0))]);
+        assert_eq!(get(&format!("{base}/a"), &no_follow).string().as_str(), "moved");
+        // nobody there: false, and no headers
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let gone = l.local_addr().unwrap().port();
+        drop(l);
+        assert!(matches!(get(&format!("http://127.0.0.1:{gone}/"), &Value::Null), Value::Bool(false)));
+        assert!(http_get_last_response_headers(&mut []).unwrap().is_null());
+        // the options read back; opcache is not running
+        assert_eq!(ctx_opt(&stream_context_get_options(&mut [c]).unwrap(), "http", "method").unwrap().string().as_str(), "POST");
+        assert!(matches!(opcache_invalidate(&mut [Value::from("config.php"), Value::Bool(true)]).unwrap(), Value::Bool(false)));
     }
 
     /// Real servers over the network (PHAI_TLS_NET=1): https through phai-tls, and STARTTLS.

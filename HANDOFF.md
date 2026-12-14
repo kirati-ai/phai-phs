@@ -1145,3 +1145,13 @@ stream_context_create, http_get_last_response_headers, opcache_invalidate); conf
   STARTTLS เท่านั้น = TLS ผ่าน stream_socket_enable_crypto จริง), api.anthropic.com ด้วย key ปลอม: 401 invalid x-api-key กลับมาเป็น 502
 - แก้: `extension_loaded('curl')` และ `'openssl'` ตอบ true (Chat::enabled ของ ERP ตรวจ curl: AI เปิดไม่ได้ถ้าไม่ตอบ)
 - หลังแปลง CSRF token ของ session ใหม่ถูกสร้างเมื่อเปิดหน้าถัดไป (เหมือน PHP)
+
+## 2026-12-14 (ค่ำ): ฟังก์ชันสุดท้ายของ ERP และขอบเขตของตัวแปลง (Studio's session)
+
+เจ้านาย: "Yes, write them". `stream_context_create`, `stream_context_get_options`, `file_get_contents('http(s)://…', false, $ctx)`
+(method, header, content, timeout, user_agent, ignore_errors, follow_location, max_redirects, ssl verify_peer; 4xx/5xx = false
+เว้นแต่ ignore_errors), `http_get_last_response_headers` / `http_clear_last_response_headers` (หัวทุกคำตอบเรียงกันเมื่อตาม redirect),
+`opcache_invalidate` (false อย่าง PHP ที่ไม่มี OPcache). curl กับ http stream ใช้ `transfer()` เดียวกัน; ส่ง `Connection: close`
+ครั้งเดียวเสมอ, ไม่เติม Host ถ้าหน้าใส่เอง. เทสต์ net 7 ข้อ; phs 102, phs-convert ทั้งหมดผ่าน. แปลง ERP ใหม่ (erp5): **ฟังก์ชันที่ขาด 0**.
+ขอบเขต (เจ้านาย): "การช่วย dev ให้ convert php เป็น phs มันยากมาก เราช่วยแค่นี้พอ", "เรื่องส่งเมล์ เขาต้องไป set เองให้ได้":
+ไม่ทำส่วนตั้งค่าของเว็บ; help ตั้ง SMTP ถ้าทำ อยู่ในคู่มือภายหลัง. บันทึกทั้งหมดใน docs/convert-blueprint.md ข้อ 0, 1, 5, 8.

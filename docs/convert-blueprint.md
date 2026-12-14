@@ -12,7 +12,10 @@ docs/blueprint.md ข้อ 5.3 ชี้มาที่นี่. ตัวเ�
   ที่ convert ไม่ได้ พอ ใส่ comment ไว้ให้มันไปแก้เอง"; "อันไหนไม่มี เราก็เขียนใหม่".
 - **ตอนนี้ (2026-12-14, บัญชีไผ่ · Phai ERP):** 570 ไฟล์ 52,793 บรรทัด อ่านได้ทุกไฟล์; โค้ดเป็น Rust 569 ไฟล์ (class 210, method 1325);
   จุดที่แปลงไม่ได้ในโค้ด **0**; หน้าจอเป็น `.phs` 243 จาก 288 (อีก 45 รันผ่านโค้ด Rust); e2e เทียบกับ PHP ผ่าน 763 จาก 765 (99.7%);
-  ที่ขาดจริงคือฟังก์ชัน PHP 12 ตัวที่ phs::php ยังไม่มี (เครือข่าย: curl, socket, TLS) กำลังเขียน (ข้อ 5).
+  ฟังก์ชัน PHP ที่ ERP เรียกแต่ phs ยังไม่มี: **0** (ครบเมื่อ 2026-12-14 ค่ำ: curl, socket, TLS ของไผ่เอง, http stream; ข้อ 5).
+- **ขอบเขต (เจ้านาย 2026-12-14):** "การช่วย dev ให้ convert php เป็น phs มันยากมาก เราช่วยแค่นี้พอ": ตัวแปลงแปลงให้มากที่สุด บอกบรรทัด
+  ที่แปลงไม่ได้ เปิดโปรเจกต์ใน Studio; phs มีฟังก์ชันของ PHP ให้โค้ดที่แปลงแล้วรันได้. ค่าตั้งของแต่ละเว็บ (SMTP, key ของ AI, config)
+  เป็นของคนทำเว็บเอง: "เรื่องส่งเมล์ เขาต้องไป set เองให้ได้ ไม่ต้องไปยุ่งกะเขา".
 
 ## 1. ตัดสินแล้วกับเจ้านาย
 
@@ -27,6 +30,10 @@ docs/blueprint.md ข้อ 5.3 ชี้มาที่นี่. ตัวเ�
 | 2026-12-14 | "ตัว convert เราต้องแปลงให้ได้มากที่สุด เป็นพอ" | ตัวตรวจบอกเฉพาะที่แปลงไม่ได้จริง; ทุกจุดที่เหลือคืองานของตัวแปลงหรือ runtime |
 | 2026-12-14 | "เราต้อง มีเป็น patern ไว้ว่า ถ้า php เขียน แบบนี้ เราจะแก้ เป็นแบบนี้ ไหม ใส่ json ไว้", "เพราะเรา จะมี convert typescript อีก" | ไฟล์ pattern (ข้อ 4) ข้อเสนอรอเจ้านาย |
 | 2026-12-14 | "ทำเลย ข้อ 1 กับ 2 ... เราต้องหาทางแก้ไข อันไหนไม่มี เราก็เขียนใหม่" | curl_* บน phai-http และ phai-tls (TLS 1.3 ของไผ่เอง) (ข้อ 5) |
+| 2026-12-14 | "มันก็ต้องทำทั้ง 1.1, 1.2, 1.3 ไหมน่ะ" | TLS 1.3 และ 1.2; ไม่ทำ 1.1/1.0 (RFC 8996 เลิกแล้ว, มีจุดอ่อน, เปิดไว้ให้ถูกบังคับลดรุ่นได้) |
+| 2026-12-14 | "Yes, add it" (ตรวจใบที่ถูกเพิกถอน) | OCSP ที่แนบมา, ถาม OCSP, แล้ว CRL; ถูกเพิกถอน = ปฏิเสธ, ถามไม่ได้ = ผ่าน (Soft, ตั้ง Hard ได้) |
+| 2026-12-14 | "เรื่องส่งเมล์ เขาต้องไป set เองให้ได้ ไม่ต้องไปยุ่งกะเขา", "หรือไม่ก็มี help แนะนำเขา ตอนนี้เรา สนใจแค่ convert เป็น phs" | ไม่ทำส่วนตั้งค่าของเว็บ; help เรื่องตั้ง SMTP ถ้าทำ อยู่ในคู่มือภายหลัง |
+| 2026-12-14 | "การช่วย dev ให้ convert php เป็น phs มันยากมาก เราช่วยแค่นี้พอ" | ขอบเขตของตัวแปลงหยุดที่: แปลง, บอกบรรทัด, เปิด Studio (ข้อ 0) |
 
 ## 2. การแปลงหนึ่งครั้งเดินอย่างไร
 
@@ -66,20 +73,33 @@ docs/blueprint.md ข้อ 5.3 ชี้มาที่นี่. ตัวเ�
 - เว็บแต่ละเว็บมี `phs-patterns.json` ของตัวเองข้างโค้ดได้ (ไม่ต้องแก้ตัวแปลง).
 - จุดที่แปลงไม่ได้บอก "ยังไม่มี pattern" พร้อมร่างรายการให้; ในหน้าต่างมีปุ่มเพิ่ม pattern จากบรรทัดนั้น.
 
-## 5. runtime ที่ยังขาด และทางปิด (2026-12-14)
+## 5. runtime ที่เคยขาด และทางที่ปิดแล้ว (2026-12-14)
 
-ที่ ERP เรียกแต่ phs::php ยังไม่มี: `curl_init`, `curl_setopt_array`, `curl_exec`, `curl_getinfo`, `curl_error`, `curl_close`
-(src/Core/Ai/Provider.php), `stream_socket_client`, `stream_socket_enable_crypto`, `stream_set_timeout` (src/Core/Mail.php, SMTP),
-`stream_context_create`, `http_get_last_response_headers` (Esign), `opcache_invalidate`.
+ที่ ERP เรียกแต่ phs::php ไม่มี (12 ตัว): `curl_*` (src/Core/Ai/Provider.php), `stream_socket_client`, `stream_socket_enable_crypto`,
+`stream_set_timeout` (src/Core/Mail.php, SMTP), `stream_context_create`, `http_get_last_response_headers` (Esign/EnvelopeRemote.php),
+`opcache_invalidate` (Core/App.php). **ครบทั้ง 12 แล้ว.** Rust ไม่มี HTTP หรือ TLS ในไลบรารีมาตรฐาน และ crate ข้างนอก (libcurl ของ C,
+reqwest/ureq) ขัดกฎเขียนเองจากสเปก จึงเขียนเอง:
 
-Rust ไม่มี HTTP หรือ TLS ในไลบรารีมาตรฐาน; crate ข้างนอก (curl = libcurl ของ C, reqwest/ureq) ขัดกฎเขียนเองจากสเปก. ทางของไผ่:
+| ชิ้น | ที่อยู่ | ทำอะไร | commit |
+|---|---|---|---|
+| **phai-tls** TLS 1.3 | `crates/phai-tls` (client.rs) | RFC 8446 ฝั่งเรียก: X25519, P-256/P-384 (HelloRetryRequest), AES-128/256-GCM, ChaCha20-Poly1305, ECDSA/RSA-PSS | e8377a8 |
+| ใบรับรอง X.509 | x509.rs, roots.rs | RFC 5280/6125: สาย, เวลา, CA, ลายเซ็น, ชื่อ; รากของเครื่อง (Windows ROOT store, Linux bundle, `PHAI_TLS_CA_FILE`) | e8377a8 |
+| TLS 1.2 | client.rs `tls12` | RFC 5246: ECDHE + AEAD เท่านั้น, extended master secret (RFC 7627), กันถูกบังคับลดรุ่น (DOWNGRD) | bfeb7c6 |
+| ใบที่ถูกเพิกถอน | revoke.rs | OCSP แนบมา (status_request) → ถาม OCSP (RFC 6960) → CRL (RFC 5280) จำไว้ถึง nextUpdate; `Config.revocation` Off/Soft/Hard | 1ee01e1 |
+| curl | `crates/phs/src/php/net.rs` | `curl_init/setopt/setopt_array/exec/getinfo/error/errno/close/reset/version`: POST, header, chunked, gzip, redirect, timeout, multipart | 8cbcaa9 |
+| socket | net.rs + proc.rs | `stream_socket_client` (tcp://, ssl://), `stream_socket_enable_crypto` (STARTTLS), `stream_set_timeout`; ใช้ fgets/fwrite/fclose ได้ | 8cbcaa9 |
+| http stream | net.rs + file.rs | `stream_context_create`, `file_get_contents('http(s)://…', false, $ctx)`, `http_get_last_response_headers`, `opcache_invalidate` (false) | (commit นี้) |
+| extension_loaded | text.rs | `curl`, `openssl` ตอบ true (AI ของ ERP ตรวจก่อนเปิด) | bb2a6c4 |
 
-1. **`phai-tls`** (crate ใหม่ใน phai-phs): TLS 1.3 ฝั่งเรียก จาก RFC 8446, บนชิ้นส่วนที่ `phai-crypto` มีแล้ว (X25519, P-256,
-   AES-GCM, ChaCha20-Poly1305, HKDF, RSA-PSS, ECDSA); ตรวจใบรับรอง X.509 (RFC 5280: สาย, เวลา, CA, ชื่อตาม RFC 6125) กับรากของเครื่อง
-   (Linux: bundle ของระบบ; Windows: ROOT store). ใช้ร่วมได้ทั้ง phs, Phai Browser, Phai OS.
-2. **`curl_*`** บน `phai-http` + `phai-tls`; `stream_socket_*` บน TCP ของ Rust + `phai-tls`.
-3. **ถ้า...:** เซิร์ฟเวอร์ที่ยังพูดแค่ TLS 1.2: บอกชัดว่าเครื่องนั้นไม่รองรับ TLS 1.3 แล้วเขียน TLS 1.2 (RFC 5246) ต่อเมื่อเจอจริง;
-   ใบรับรองผิด/หมดอายุ/ชื่อไม่ตรง: ปฏิเสธเสมอ (ไม่มีทางปิดการตรวจแบบเงียบ); รากไม่มีในเครื่อง: บอกชื่อผู้ออก.
+**วัดแล้ว (2026-12-14):**
+- **phai-tls กับเครื่องจริง:** TLS 1.3 กับ google, cloudflare, github, mozilla, scb, kasikornbank, bot.or.th, phai-studio.monrak.net
+  (handshake 57-470 ms); TLS 1.2 กับ rd.go.th (กรมสรรพากร) 335 ms; ใบหมดอายุ, ชื่อไม่ตรง, ออกเอง, รากไม่รู้จัก, ถูกเพิกถอน
+  ถูกปฏิเสธพร้อมเหตุผลภาษาไทย (curl error 60).
+- **ผ่านหน้า ERP ที่แปลงแล้ว** (สำเนา erp4, ฐานข้อมูลไผ่ของสำเนา): อีเมลทดสอบและคำถาม AI ไปเซิร์ฟเวอร์จำลองได้ 200 (0.64 s, 1.14 s)
+  เนื้อความไทยถูก; ของจริงไม่ใช้บัญชี: Gmail STARTTLS ตอบ 530 และ Anthropic ตอบ 401 กลับมาในหน้า.
+
+**ที่ยังไม่ทำ (รู้อยู่):** ตรวจการเพิกถอนเฉพาะใบของเซิร์ฟเวอร์ ไม่ตรวจ CA ชั้นกลาง; ไม่มี TLS 1.1/1.0 (ตั้งใจ); ไม่มี RSA key transport
+และ CBC; ยังไม่มีกุญแจทนควอนตัม (X25519MLKEM768) และ ECH; การเชื่อมต่อครั้งแรกกับแต่ละเว็บช้าลง 0.3-0.8 s จากการถามการเพิกถอน.
 
 ## 6. "ถ้า..." ของการแปลง
 
@@ -102,8 +122,7 @@ Rust ไม่มี HTTP หรือ TLS ในไลบรารีมาต�
 
 ## 8. งานถัดไป เรียงตามลำดับ
 
-1. `phai-tls` + `curl_*` + `stream_socket_*` (ข้อ 5) ทำอยู่.
-2. ฟังก์ชันที่เหลือ: `stream_context_create` (http), `http_get_last_response_headers`, `opcache_invalidate`.
-3. Pattern JSON (ข้อ 4) เมื่อเจ้านายแก้ข้อเสนอ.
-4. หน้าจอ 45 หน้าที่ยังไม่เป็น `.phs` (รันได้แล้วผ่านโค้ด Rust) ให้เป็น `.phs` เพื่อให้ Studio แก้หน้าตาได้.
-5. TypeScript/Node (ข้อเสนอใน blueprint.md 5.3): ตัวอ่าน TS จากสเปกของภาษา, runtime `phs::js`, ใช้รายงานและ pattern รูปเดียวกัน.
+1. ~~`phai-tls` + `curl_*` + `stream_socket_*` + ฟังก์ชันที่เหลือ (ข้อ 5)~~ เสร็จ 2026-12-14.
+2. Pattern JSON (ข้อ 4) เมื่อเจ้านายแก้ข้อเสนอ.
+3. หน้าจอ 45 หน้าที่ยังไม่เป็น `.phs` (รันได้แล้วผ่านโค้ด Rust) ให้เป็น `.phs` เพื่อให้ Studio แก้หน้าตาได้.
+4. TypeScript/Node (ข้อเสนอใน blueprint.md 5.3): ตัวอ่าน TS จากสเปกของภาษา, runtime `phs::js`, ใช้รายงานและ pattern รูปเดียวกัน.

@@ -78,6 +78,13 @@ pub fn file_get_contents(a: &[Value]) -> Value {
     let name = arg(a, 0).string();
     let data = if name == "php://input" {
         INPUT.with(|i| i.borrow().clone())
+    } else if name.get(..7).is_some_and(|p| p.eq_ignore_ascii_case("http://")) || name.get(..8).is_some_and(|p| p.eq_ignore_ascii_case("https://")) {
+        let got = super::net::read_url(&name, &arg(a, 2));
+        let Value::Bool(false) = got else {
+            let data = got.bytes().into_owned();
+            return slice(&data, a);
+        };
+        return got;
     } else if is_url(&name) {
         eprintln!("PHP Warning: file_get_contents({name}): phs does not fetch URLs here (ภาษาไผ่: จุดนี้ต้องดู)");
         return Value::Bool(false);
@@ -87,6 +94,11 @@ pub fn file_get_contents(a: &[Value]) -> Value {
             Err(_) => return Value::Bool(false),
         }
     };
+    slice(&data, a)
+}
+
+/// file_get_contents' `$offset` and `$length` over what was read.
+fn slice(data: &[u8], a: &[Value]) -> Value {
     let off = arg(a, 3).int();
     let off = if off < 0 { data.len().saturating_sub(off.unsigned_abs() as usize) } else { (off as usize).min(data.len()) };
     let end = match a.get(4).filter(|v| !v.is_null()) {
