@@ -1046,3 +1046,14 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
   บอกว่าขาดอะไร. เทสต์ 3 ตัวผ่าน; ลองบนหน้าต่างจริงกับสำเนา ERP: "PHP · PHP ล้วน · 598 ไฟล์ · 3.5 MB". Studio ได้ `background-image: none`
   (phai-studio fb9ddc5). **ยังไม่ทำ:** เพิ่มเข้า Phai.phw (รอเจ้านาย), หน้า ตรวจ/แปลง/ลองรัน/ผล, ลากโฟลเดอร์มาวาง, การ์ดพื้นขาว (group ยังไม่วาด
   background ของ CSS), ข้อความ error ของธีมบอก selector ผิด (":root.contrast" ทั้งที่ผิดที่ button.primary:disabled; ดูใน phai-theme)
+
+## 2026-12-14: e2e รอบ all3 จบ (phs หลัง a6bf1f8: openssl, DOM, var_dump; ยังไม่มี CLI, 3DES)
+02 39, 03 78, 04 98, 05 99, 06 97, 07 80, 10 41, 12 39, 13 36 = PHP. ต่าง:
+- 08 155 (PHP 182): e-Tax XML 4 ข้อ ได้ JSON แทน XML (`$xml` เป็น "Array") ทั้งที่ทุกฟังก์ชันที่ Etax.php ใช้ phs มีแล้ว
+  (openssl_pkcs12_read/sign/verify/x509_parse, DOM createElementNS/C14N, DOMXPath). **ถัดไป:** ดู JSON error ที่ /api/etax/<inv>/xml ตอบ
+  (เพิ่มบรรทัดพิมพ์ `$xml` หลังบรรทัด 449 ของ scratchpad/e2e-php/tests/e2e/08-accounting.php แล้วรันชุด 08 ชุดเดียว; env ของ run:
+  PHAI_URL=http://127.0.0.1:8081 PHAI_DB_HOST=127.0.0.1 PHAI_DB_PORT=3397 PHAI_DB_USER=phs PHAI_DB_PASS=(ไฟล์ลับใน scratchpad), PHAI_SITE=โฟลเดอร์เว็บที่แปลงแล้ว)
+  แล้วเทียบกับ PHP ข้อที่ผิดอาจเป็นที่ DOM/openssl ของเรากับข้อมูลจริง (ใบรับรองจาก openssl_csr_sign ของ PHP 8.2 ไม่ใช่ไฟล์ทดสอบเรา)
+- 09 11: AI ปิด (PHP เองล้มทั้งชุด) · 11 11: `php bin/phai` ตรง ๆ (ทดสอบของ ERP ต้องรับคำสั่งจาก env) · 07: ข้อเดียวกับ PHP
+- 14 36: "boss signs with his saved signature" 503 เกิน 30 วินาที (`/invoices/IV2026110001/print` ก็เกิน 30 วินาทีใน e2e-phs-dev9.log): หน้าพิมพ์ช้าบน debug build: วัดกับ release
+- phs dev ของรอบนี้ยังฟังที่ 8081 (PID 13380 ของ session นี้)
