@@ -1576,6 +1576,91 @@ pub fn var_export(a: &[Value]) -> Value {
     }
 }
 
+// ---- var_dump -----------------------------------------------------------------------------
+
+/// A float as var_dump writes it: serialize_precision -1 without the `.0` (`float(2)`, `float(-0)`).
+fn dump_float(x: f64) -> String {
+    let r = float_repr(x);
+    match r.strip_suffix(".0") {
+        Some(t) if !r.contains('E') => t.to_string(),
+        _ => r,
+    }
+}
+
+fn dump(v: &Value, depth: usize, seen: &mut Vec<u64>, out: &mut Vec<u8>) {
+    let pad = " ".repeat(depth * 2);
+    out.extend_from_slice(pad.as_bytes());
+    match v {
+        Value::Null => out.extend_from_slice(b"NULL\n"),
+        Value::Bool(x) => out.extend_from_slice(format!("bool({x})\n").as_bytes()),
+        Value::Int(n) => out.extend_from_slice(format!("int({n})\n").as_bytes()),
+        Value::Float(x) => out.extend_from_slice(format!("float({})\n", dump_float(*x)).as_bytes()),
+        Value::Str(_) | Value::Bytes(_) => {
+            let b = v.bytes();
+            out.extend_from_slice(format!("string({}) \"", b.len()).as_bytes());
+            out.extend_from_slice(&b);
+            out.extend_from_slice(b"\"\n");
+        }
+        Value::Array(a) => {
+            out.extend_from_slice(format!("array({}) {{\n", a.len()).as_bytes());
+            if depth < 256 {
+                for (k, x) in a.iter() {
+                    out.extend_from_slice(pad.as_bytes());
+                    match k {
+                        Key::Int(n) => out.extend_from_slice(format!("  [{n}]=>\n").as_bytes()),
+                        Key::Str(s) => out.extend_from_slice(format!("  [\"{s}\"]=>\n").as_bytes()),
+                    }
+                    dump(x, depth + 1, seen, out);
+                }
+            }
+            out.extend_from_slice(pad.as_bytes());
+            out.extend_from_slice(b"}\n");
+        }
+        Value::Obj(o) => {
+            if seen.contains(&o.id) {
+                out.extend_from_slice(b"*RECURSION*\n");
+                return;
+            }
+            // phs's own (`\0...`) are not the program's
+            let props: Vec<(Key, Value)> = o.to_array().iter().filter(|(k, _)| !k.to_string().starts_with('\0')).map(|(k, x)| (k.clone(), x.clone())).collect();
+            let mut hidden: Vec<&str> = Vec::new();
+            let mut at = Some(o.class);
+            let mut n = 0;
+            while let Some(c) = at {
+                hidden.extend_from_slice(c.hidden);
+                n += 1;
+                at = if n > 64 { None } else { c.parent.and_then(rt::class) };
+            }
+            out.extend_from_slice(format!("object({})#{} ({}) {{\n", o.class.name, o.id, props.len()).as_bytes());
+            seen.push(o.id);
+            if depth < 256 {
+                for (k, x) in &props {
+                    out.extend_from_slice(pad.as_bytes());
+                    let name = k.to_string();
+                    // phs keeps "not public" without private or protected: shown as protected
+                    let vis = if hidden.contains(&name.as_str()) { ":protected" } else { "" };
+                    out.extend_from_slice(format!("  [\"{name}\"{vis}]=>\n").as_bytes());
+                    dump(x, depth + 1, seen, out);
+                }
+            }
+            seen.pop();
+            out.extend_from_slice(pad.as_bytes());
+            out.extend_from_slice(b"}\n");
+        }
+        Value::Func(_) => out.extend_from_slice(b"object(Closure)#0 (0) {\n}\n"),
+    }
+}
+
+/// `var_dump(...$values)`.
+pub fn var_dump(a: &[Value]) -> Value {
+    let mut out = Vec::new();
+    for v in a {
+        dump(v, 0, &mut Vec::new(), &mut out);
+    }
+    rt::echo(&Value::from_bytes(out));
+    Value::Null
+}
+
 // ---- filter_var ---------------------------------------------------------------------------
 
 /// An e-mail address as PHP's FILTER_VALIDATE_EMAIL takes one (RFC 5321's dot-atom: the local

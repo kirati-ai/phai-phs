@@ -223,6 +223,7 @@ function main(): void
     }
     rmdir($dir);
     dom_case();
+    var_dump(null, true, false, 0, -7, 2.0, -0.0, 0.1, 1e25, 1.5e-7, 'ไผ่', "a\0b", [], [1, 'k' => ['x' => null, 2 => [3.25]]]);
 }
 
 // DOM as Xades and EtaxXml use it: namespaces kept as libxml keeps them, saveXML, C14N, loadXML, XPath

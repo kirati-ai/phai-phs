@@ -1016,3 +1016,8 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
     Value::prop และ rt::set_prop. namespace ตอน appendChild ตามที่ php_dom (dom_reconcile_ns) ทำ, C14N 1.0 แบบ inclusive,
     saveXML ตาม libxml; ตัวอ่านจำกัดความลึก 256 อย่าง libxml, ไม่อ่าน DTD. procs.php dom_case เท่า PHP 8.2 ทุกไบต์.
     **ยังไม่มี:** formatOutput, DOMAttr, ฟังก์ชันและ axis อื่นของ XPath, C14N exclusive/with comments (โยน Error บอก)
+  - **var_dump แล้ว** (scalar, float แบบ PHP 8, array, object, *RECURSION*); property ที่ไม่ public แสดงเป็น `:protected` เสมอ
+    เพราะ ClassInfo.hidden ไม่แยก private กับ protected (ต้องเพิ่มใน converter ถ้าจะให้ตรง)
+  - **ช่องว่างที่ e2e 11-demo เจอ:** สคริปต์ command line ของเว็บ (`bin/phai`, PHP ไม่มีนามสกุล .php มี `#!/usr/bin/env php`)
+    converter คัดลอกไปเป็นไฟล์ธรรมดา แต่โค้ด PHP ที่มัน require ไม่อยู่แล้ว จึงรันไม่ได้. ทางที่ควร: converter รู้จักไฟล์ที่ขึ้นต้นด้วย
+    shebang php หรือ `<?php` แปลงเป็นทางเข้าของโปรแกรมเว็บ (`<site> cli bin/phai demo` หรือ `phs run`, blueprint ตาราง php.exe)
