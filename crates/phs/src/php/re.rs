@@ -123,7 +123,8 @@ pub struct Regex {
     /// Capturing groups (group 0 is the whole match).
     pub groups: usize,
     pub names: Vec<(String, usize)>,
-    utf: bool,
+    /// `/u`: the subject is read as UTF-8 (one that is not: PHP's PREG_BAD_UTF8_ERROR).
+    pub utf: bool,
     anchored: bool,
     marks: usize,
     /// A first byte every match starts with, when there is one (a fast skip).

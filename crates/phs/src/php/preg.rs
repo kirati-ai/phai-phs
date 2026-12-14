@@ -25,6 +25,16 @@ pub const SPLIT_OFFSET_CAPTURE: i64 = 4;
 const NO_ERROR: i64 = 0;
 const INTERNAL_ERROR: i64 = 1;
 const BACKTRACK_LIMIT_ERROR: i64 = 2;
+const BAD_UTF8_ERROR: i64 = 4;
+
+/// `/u` on bytes that are not UTF-8: PHP's error (the call gives false or null), no warning.
+fn bad_utf8(rx: &Regex, t: &[u8]) -> bool {
+    if rx.utf && std::str::from_utf8(t).is_err() {
+        LAST.with(|l| l.set(BAD_UTF8_ERROR));
+        return true;
+    }
+    false
+}
 
 thread_local! {
     static LAST: Cell<i64> = const { Cell::new(0) };
@@ -51,7 +61,8 @@ fn pattern(fname: &str, p: &Value) -> Option<std::rc::Rc<Result<Regex, re::ReErr
 }
 
 fn text(t: &[u8], s: usize, e: usize) -> Value {
-    Value::from(String::from_utf8_lossy(&t[s..e]).into_owned())
+    // the bytes as they are (a PDF's, PHP's offsets in bytes): Str when they are UTF-8
+    Value::from_bytes(t[s..e].to_vec())
 }
 
 /// One match's groups as PHP gives them; `all`: every group (PREG_PATTERN_ORDER needs them
@@ -90,8 +101,11 @@ pub fn preg_match(a: &mut [Value]) -> R {
     LAST.with(|l| l.set(NO_ERROR));
     let Some(rx) = pattern("preg_match", &arg(a, 0)) else { return Ok(Value::Bool(false)) };
     let Ok(rx) = &*rx else { return Ok(Value::Bool(false)) };
-    let subject = arg(a, 1).string();
-    let t = subject.as_bytes();
+    let subject = arg(a, 1).bytes().into_owned();
+    let t: &[u8] = &subject;
+    if bad_utf8(rx, t) {
+        return Ok(Value::Bool(false));
+    }
     let flags = arg(a, 3).int();
     let from = offset_of(t.len(), arg(a, 4).int());
     if from > t.len() {
@@ -143,8 +157,11 @@ pub fn preg_match_all(a: &mut [Value]) -> R {
     LAST.with(|l| l.set(NO_ERROR));
     let Some(rx) = pattern("preg_match_all", &arg(a, 0)) else { return Ok(Value::Bool(false)) };
     let Ok(rx) = &*rx else { return Ok(Value::Bool(false)) };
-    let subject = arg(a, 1).string();
-    let t = subject.as_bytes();
+    let subject = arg(a, 1).bytes().into_owned();
+    let t: &[u8] = &subject;
+    if bad_utf8(rx, t) {
+        return Ok(Value::Bool(false));
+    }
     let flags = arg(a, 3).int();
     let from = offset_of(t.len(), arg(a, 4).int());
     let found = match all_matches(rx, t, from, None) {
@@ -221,17 +238,20 @@ fn fill(rep: &str, t: &[u8], caps: &Caps, out: &mut Vec<u8>) {
 /// What a match is replaced with: written onto the end of the text so far.
 type With<'a> = dyn FnMut(&[u8], &Caps, &mut Vec<u8>) -> Result<(), Throw> + 'a;
 /// One subject's answer: its new text and how many were replaced, or `None` when the pattern ran too long.
-type Each<'a> = dyn FnMut(&str) -> Result<Option<(String, usize)>, Throw> + 'a;
+type Each<'a> = dyn FnMut(&[u8]) -> Result<Option<(Vec<u8>, usize)>, Throw> + 'a;
 
 /// One subject with one pattern: the text with its matches replaced (by `with`), and how many.
-fn replace_one(rx: &Regex, subject: &str, limit: Option<usize>, with: &mut With) -> Result<Result<(String, usize), re::TooLong>, Throw> {
-    let t = subject.as_bytes();
+fn replace_one(rx: &Regex, subject: &[u8], limit: Option<usize>, with: &mut With) -> Result<Result<(Vec<u8>, usize), re::TooLong>, Throw> {
+    let t = subject;
+    if bad_utf8(rx, t) {
+        return Ok(Err(re::TooLong));
+    }
     let found = match all_matches(rx, t, 0, limit) {
         Ok(f) => f,
         Err(e) => return Ok(Err(e)),
     };
     if found.is_empty() {
-        return Ok(Ok((subject.to_string(), 0)));
+        return Ok(Ok((subject.to_vec(), 0)));
     }
     let mut out = Vec::with_capacity(t.len());
     let mut last = 0;
@@ -242,7 +262,7 @@ fn replace_one(rx: &Regex, subject: &str, limit: Option<usize>, with: &mut With)
         last = e;
     }
     out.extend_from_slice(&t[last..]);
-    Ok(Ok((String::from_utf8_lossy(&out).into_owned(), found.len())))
+    Ok(Ok((out, found.len())))
 }
 
 fn limit_of(v: &Value) -> Option<usize> {
@@ -260,15 +280,15 @@ fn over_subjects(subject: &Value, each: &mut Each) -> Result<(Value, usize), Thr
         Value::Array(items) => {
             let mut out = Array::new();
             for (k, v) in items.iter() {
-                if let Some((s, n)) = each(&v.string())? {
+                if let Some((s, n)) = each(&v.bytes())? {
                     total += n;
-                    out.set(k.clone(), Value::from(s));
+                    out.set(k.clone(), Value::from_bytes(s));
                 }
             }
             Ok((Value::from(out), total))
         }
-        other => match each(&other.string())? {
-            Some((s, n)) => Ok((Value::from(s), n)),
+        other => match each(&other.bytes())? {
+            Some((s, n)) => Ok((Value::from_bytes(s), n)),
             None => Ok((NULL, 0)),
         },
     }
@@ -302,7 +322,7 @@ pub fn preg_replace(a: &mut [Value]) -> R {
         }
     }
     let (out, n) = over_subjects(&arg(a, 2), &mut |s| {
-        let mut cur = s.to_string();
+        let mut cur = s.to_vec();
         let mut total = 0;
         for (rx, rep) in compiled.iter().zip(&reps) {
             let Ok(rx) = &**rx else { return Ok(None) };
@@ -316,6 +336,10 @@ pub fn preg_replace(a: &mut [Value]) -> R {
                     total += n;
                 }
                 Err(re::TooLong) => {
+                    // bad UTF-8 under /u (bad_utf8 said so): null, no warning
+                    if LAST.with(|l| l.get()) == BAD_UTF8_ERROR {
+                        return Ok(None);
+                    }
                     failed("preg_replace(): Backtrack limit exhausted", BACKTRACK_LIMIT_ERROR);
                     return Ok(None);
                 }
@@ -353,14 +377,14 @@ pub fn preg_replace_callback(a: &mut [Value]) -> R {
         }
     }
     let (out, n) = over_subjects(&arg(a, 2), &mut |s| {
-        let mut cur = s.to_string();
+        let mut cur = s.to_vec();
         let mut total = 0;
         for rx in &compiled {
             let Ok(rx) = &**rx else { return Ok(None) };
             match replace_one(rx, &cur, limit, &mut |t, caps, out| {
                 let m = Value::from(groups(rx, t, caps, flags, false));
                 let r = rt::invoke(&cb, &mut [m])?;
-                out.extend_from_slice(r.string().as_bytes());
+                out.extend_from_slice(&r.bytes());
                 Ok(())
             })? {
                 Ok((s, n)) => {
@@ -368,6 +392,10 @@ pub fn preg_replace_callback(a: &mut [Value]) -> R {
                     total += n;
                 }
                 Err(re::TooLong) => {
+                    // bad UTF-8 under /u (bad_utf8 said so): null, no warning
+                    if LAST.with(|l| l.get()) == BAD_UTF8_ERROR {
+                        return Ok(None);
+                    }
                     failed("preg_replace_callback(): Backtrack limit exhausted", BACKTRACK_LIMIT_ERROR);
                     return Ok(None);
                 }
@@ -386,8 +414,11 @@ pub fn preg_split(a: &mut [Value]) -> R {
     LAST.with(|l| l.set(NO_ERROR));
     let Some(rx) = pattern("preg_split", &arg(a, 0)) else { return Ok(Value::Bool(false)) };
     let Ok(rx) = &*rx else { return Ok(Value::Bool(false)) };
-    let subject = arg(a, 1).string();
-    let t = subject.as_bytes();
+    let subject = arg(a, 1).bytes().into_owned();
+    let t: &[u8] = &subject;
+    if bad_utf8(rx, t) {
+        return Ok(Value::Bool(false));
+    }
     let lim = arg(a, 2);
     let mut limit: i64 = if lim.is_null() || lim.int() == 0 { -1 } else { lim.int() };
     let flags = arg(a, 3).int();

@@ -191,6 +191,11 @@ function main(): void
         echo $k, ' ', $fi->buffer($b), "\n";
     }
     echo finfo_buffer(finfo_open(FILEINFO_MIME), "สวัสดี\n"), ' ', image_type_to_mime_type(IMAGETYPE_WEBP), "\n";
+    // preg on bytes that are not UTF-8 (a PDF): offsets in bytes, matches as bytes; /u refuses them
+    $pdf = "%PDF-1.7\n%\xe2\xe3\xcf\xd3\n12 0 obj\n<< /Type /Catalog /A << /B 1 >> >>\nendobj\n";
+    preg_match('/(?<![0-9])12 0 obj\s*<</', $pdf, $m, PREG_OFFSET_CAPTURE);
+    echo json_encode($m), ' ', bin2hex(preg_replace('/obj/', 'OBJ', "\xff obj")), ' ', json_encode(preg_split('/ /', "\xe2 x")), ' ';
+    echo var_export(preg_match('/x/u', "\xff x"), true), ' ', preg_last_error(), ' ', var_export(preg_replace('/x/u', 'y', "\xff x"), true), ' ', preg_last_error(), "\n";
     foreach (glob("$dir/*") as $f) {
         unlink($f);
     }
