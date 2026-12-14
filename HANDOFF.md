@@ -1102,3 +1102,20 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
   และใช้ชื่อ ณ คำสั่งสุดท้ายของ namespace แรก. เทสต์ `a_scripts_first_line_is_skipped_and_its_names_hold`, `what_is_hard_is_found` ปรับ.
   phs-convert lib 28, run_php, run_site ผ่าน. แปลง ERP ใหม่: remark ⚠ ในโค้ด 0. ที่เหลือจริง: ฟังก์ชัน PHP 12 ตัวที่ phs::php ยังไม่มี
   (curl_*, stream_socket_*, stream_context_create, opcache_invalidate, http_get_last_response_headers) เรียกแล้วเกิด exception.
+
+## 2026-12-14: phai-tls (TLS 1.3 ของไผ่เอง) และ curl_* / stream_socket_* ใน phs (Studio's session)
+
+เจ้านาย: "ทำเลย ข้อ 1 กับ 2 ... อันไหนไม่มี เราก็เขียนใหม่". Rust std ไม่มี HTTP/TLS จึงเขียนเอง
+- `crates/phai-tls`: TLS 1.3 ฝั่งผู้ขอ (RFC 8446) บน phai-crypto: X25519, P-256/P-384 ผ่าน HelloRetryRequest,
+  AES-128/256-GCM, ChaCha20-Poly1305, CertificateVerify ECDSA และ RSA-PSS; ตรวจใบรับรอง X.509 (ชื่อ, เวลา, CA,
+  ลายเซ็น, EKU) ถึงรากของเครื่อง (Windows ROOT store, Linux bundles, หรือ PHAI_TLS_CA_FILE). เทสต์ 5 ข้อ
+  (สร้าง chain เองแล้วลองทุกทางที่ต้องปฏิเสธ) และ `examples/get.rs`
+- ลองของจริง: example.com, google, cloudflare, github, api.openai.com, api.anthropic.com, phai-studio.monrak.net,
+  scb.co.th, kasikornbank.com, bot.or.th, mozilla.org ได้หมด (handshake 57-232 ms)
+- `crates/phs/src/php/net.rs`: curl_init/setopt/setopt_array/exec/getinfo/error/errno/close/reset/version
+  (POST, header, chunked, gzip, redirect, timeout, multipart), stream_socket_client (tcp:// ssl://),
+  stream_socket_enable_crypto (STARTTLS), stream_set_timeout; socket เป็น `Phs\Stream` ใน proc.rs จึงใช้ fgets/fwrite/fclose ได้.
+  เทสต์ 6 ข้อบนเซิร์ฟเวอร์ในเครื่อง + ของจริงเมื่อ PHAI_TLS_NET=1 (4 เว็บได้ 200, smtp.gmail.com:587 STARTTLS ได้ถึง AUTH)
+- **ยังขาด**: TLS 1.2. เครื่องที่พูดแค่ 1.2 (rd.go.th, badssl.com) ถูกปฏิเสธ พร้อมข้อความบอกว่าน่าจะเป็น 1.2.
+  ขั้นต่อไปเขียน TLS 1.2 (RFC 5246 + ECDHE + AEAD, RFC 7627 extended master secret). ยังไม่ได้ทำ:
+  stream_context_create (http), http_get_last_response_headers, การทดสอบผ่านหน้า ERP ที่แปลงแล้ว

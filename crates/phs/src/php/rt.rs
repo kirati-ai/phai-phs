@@ -241,7 +241,7 @@ pub fn register(classes: &'static [ClassInfo], functions: &'static [(&'static st
         made = true;
         let mut t = Table { classes: HashMap::new(), functions: HashMap::new(), consts: HashMap::new() };
         let libs: Vec<&'static [ClassInfo]> = LIBS.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        for c in BUILTIN.iter().chain(super::datetime::CLASSES).chain(super::reflect::CLASSES).chain(super::include::CLASSES).chain(super::proc::CLASSES).chain(super::image::CLASSES).chain(super::openssl::CLASSES).chain(super::dom::CLASSES).chain(libs.into_iter().flatten()).chain(classes) {
+        for c in BUILTIN.iter().chain(super::datetime::CLASSES).chain(super::reflect::CLASSES).chain(super::include::CLASSES).chain(super::proc::CLASSES).chain(super::net::CLASSES).chain(super::image::CLASSES).chain(super::openssl::CLASSES).chain(super::dom::CLASSES).chain(libs.into_iter().flatten()).chain(classes) {
             t.classes.insert(c.name.to_ascii_lowercase(), c);
         }
         for (n, m) in functions {
@@ -325,7 +325,7 @@ fn site_const(n: &str) -> Option<fn() -> R> {
 fn table() -> &'static Table {
     TABLE.get_or_init(|| {
         let mut t = Table { classes: HashMap::new(), functions: HashMap::new(), consts: HashMap::new() };
-        for c in BUILTIN.iter().chain(super::datetime::CLASSES).chain(super::reflect::CLASSES).chain(super::include::CLASSES).chain(super::proc::CLASSES).chain(super::image::CLASSES).chain(super::openssl::CLASSES).chain(super::dom::CLASSES) {
+        for c in BUILTIN.iter().chain(super::datetime::CLASSES).chain(super::reflect::CLASSES).chain(super::include::CLASSES).chain(super::proc::CLASSES).chain(super::net::CLASSES).chain(super::image::CLASSES).chain(super::openssl::CLASSES).chain(super::dom::CLASSES) {
             t.classes.insert(c.name.to_ascii_lowercase(), c);
         }
         t
@@ -399,6 +399,7 @@ pub fn begin_request() {
     NEXT_ID.with(|n| n.set(1));
     super::include::reset();
     super::proc::reset();
+    super::net::reset();
     super::openssl::reset();
     super::dom::reset();
 }
@@ -868,6 +869,19 @@ pub fn own_function(lower: &str) -> Option<fn(&mut [Value]) -> R> {
             Ok(Value::from(out))
         },
         "proc_open" => super::proc::proc_open,
+        "curl_init" => super::net::curl_init,
+        "curl_setopt" => super::net::curl_setopt,
+        "curl_setopt_array" => super::net::curl_setopt_array,
+        "curl_exec" => super::net::curl_exec,
+        "curl_getinfo" => super::net::curl_getinfo,
+        "curl_error" => super::net::curl_error,
+        "curl_errno" => super::net::curl_errno,
+        "curl_close" => super::net::curl_close,
+        "curl_reset" => super::net::curl_reset,
+        "curl_version" => super::net::curl_version,
+        "stream_socket_client" => super::net::stream_socket_client,
+        "stream_socket_enable_crypto" => super::net::stream_socket_enable_crypto,
+        "stream_set_timeout" => super::net::stream_set_timeout,
         "openssl_pkcs12_read" => super::openssl::openssl_pkcs12_read,
         "openssl_pkey_get_private" => super::openssl::openssl_pkey_get_private,
         "openssl_sign" => super::openssl::openssl_sign,
@@ -1409,6 +1423,7 @@ fn php_const(n: &str) -> Option<Value> {
         "MB_CASE_TITLE" => Value::Int(2),
         "MB_CASE_UPPER" => Value::Int(0),
         "MB_CASE_LOWER" => Value::Int(1),
+        n if n.starts_with("CURL") || n.starts_with("STREAM_") => return super::net::constant(n),
         _ => return None,
     })
 }

@@ -609,7 +609,8 @@ pub fn connect<S: Read + Write>(sock: S, host: &str, cfg: &Config) -> io::Result
     let ch1 = client_hello(host, &rand, &session, &share, None, cfg);
     st.send_record(22, &ch1)?;
     let mut transcript = ch1;
-    let mut sh_msg = st.handshake()?;
+    // a refusal of the first hello is most often a server that speaks only TLS 1.2 or older
+    let mut sh_msg = st.handshake().map_err(|e| err(format!("{e} - เครื่องปลายทางน่าจะพูดแค่ TLS 1.2 หรือเก่ากว่า ไผ่ยังพูด TLS 1.3 อย่างเดียว / the server likely speaks only TLS 1.2 or older")))?;
     if sh_msg[0] != 2 {
         return Err(err(format!("ปลายทางตอบข้อความ {} แทน ServerHello / expected ServerHello", sh_msg[0])));
     }

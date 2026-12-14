@@ -63,6 +63,7 @@ dependencies = [
  "phai-gzip",
  "phai-http",
  "phai-sys",
+ "phai-tls",
 ]
 
 [[package]]

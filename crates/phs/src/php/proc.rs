@@ -30,6 +30,8 @@ enum Res {
     Proc { child: Child, pipes: Vec<u64> },
     Read { r: BufReader<Box<dyn Read>>, eof: bool },
     Write(Box<dyn Write>),
+    /// A network socket (net.rs): read through its buffer, written straight, TLS begun later.
+    Sock { r: BufReader<Box<dyn Read>>, eof: bool, conn: super::net::Shared, host: String },
 }
 
 thread_local! {
@@ -101,6 +103,20 @@ pub fn std_stream(n: usize) -> Value {
     };
     STD.with(|s| s.borrow_mut()[n] = Some(v.clone()));
     v
+}
+
+/// A socket as a stream (net.rs's stream_socket_client).
+pub fn socket(conn: super::net::Shared, host: String) -> Value {
+    make("Phs\\Stream", Res::Sock { r: BufReader::new(Box::new(conn.clone())), eof: false, conn, host })
+}
+
+/// A socket stream's connection, its host, and whether bytes wait unread in its buffer.
+pub fn socket_of(v: &Value) -> Option<(super::net::Shared, String, bool)> {
+    let id = id_of(v)?;
+    RES.with(|r| match r.borrow().get(&id) {
+        Some(Res::Sock { r, conn, host, .. }) => Some((conn.clone(), host.clone(), !r.buffer().is_empty())),
+        _ => None,
+    })
 }
 
 fn make(class: &str, res: Res) -> Value {
@@ -270,6 +286,16 @@ pub fn fclose(a: &[Value]) -> Value {
         let mut r = r.borrow_mut();
         match r.get(&id) {
             Some(Res::Read { .. } | Res::Write(_)) => r.remove(&id).is_some(),
+            Some(Res::Sock { .. }) => {
+                if let Some(Res::Sock { conn, .. }) = r.remove(&id) {
+                    let mut c = conn.0.borrow_mut();
+                    if let super::net::Conn::Tls(s) = &mut *c {
+                        let _ = s.close();
+                    }
+                    *c = super::net::Conn::Gone;
+                }
+                true
+            }
             _ => false,
         }
     }))
@@ -278,7 +304,7 @@ pub fn fclose(a: &[Value]) -> Value {
 fn with_reader<T>(v: &Value, f: impl FnOnce(&mut BufReader<Box<dyn Read>>, &mut bool) -> T) -> Option<T> {
     let id = id_of(v)?;
     RES.with(|r| match r.borrow_mut().get_mut(&id) {
-        Some(Res::Read { r, eof }) => Some(f(r, eof)),
+        Some(Res::Read { r, eof } | Res::Sock { r, eof, .. }) => Some(f(r, eof)),
         _ => None,
     })
 }
@@ -358,6 +384,10 @@ pub fn fwrite(a: &[Value]) -> Value {
     };
     RES.with(|r| match r.borrow_mut().get_mut(&id) {
         Some(Res::Write(w)) => match w.write_all(&data[..n]).and_then(|_| w.flush()) {
+            Ok(()) => Value::Int(n as i64),
+            Err(_) => Value::Bool(false),
+        },
+        Some(Res::Sock { conn, .. }) => match conn.clone().write_all(&data[..n]).and_then(|_| conn.clone().flush()) {
             Ok(()) => Value::Int(n as i64),
             Err(_) => Value::Bool(false),
         },

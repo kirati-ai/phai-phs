@@ -1255,6 +1255,7 @@ pub mod file;
 pub mod hash;
 pub mod preg;
 pub mod proc;
+pub mod net;
 pub mod dom;
 pub mod image;
 pub mod openssl;
