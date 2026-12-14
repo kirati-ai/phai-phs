@@ -1122,5 +1122,12 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
   rsa2048/rsa4096/sha256; expired, wrong.host, self-signed, untrusted-root ถูกปฏิเสธพร้อมเหตุผล. PRF ตรง test vector.
   จุดที่เจอระหว่างทาง: record หลัง ServerHello ต้องเป็น 3.3 (ไม่งั้นได้ illegal_parameter / protocol_version);
   ECDSA ใน 1.2 บอกแค่ hash (0603 = SHA-512 บน P-256) จึงตัด hash ให้เท่าเส้นโค้ง (FIPS 186-4). PHAI_TLS_DEBUG=1 พิมพ์ชนิด record
-- **ยังขาด**: ตรวจใบรับรองที่ถูกเพิกถอน (CRL/OCSP): revoked.badssl.com ยังผ่าน. ยังไม่ได้ทำ: stream_context_create (http),
+- ตรวจการเพิกถอน (`src/revoke.rs`, เจ้านาย: "Yes, add it"): OCSP ที่เซิร์ฟเวอร์แนบมา (status_request, ทั้ง 1.3 และ 1.2),
+  ถาม OCSP responder (RFC 6960, CertID SHA-1), แล้ว CRL (RFC 5280) จำไว้ในหน่วยความจำจนถึง nextUpdate (256 รายการ, CRL ไม่เกิน 32 MB).
+  เชื่อเฉพาะคำตอบที่ผู้ออกใบเซ็นหรือ responder ที่ผู้ออกมอบ (id-kp-OCSPSigning), สดอยู่, ตรง serial. `Config.revocation`:
+  Off / Soft (ค่าเริ่ม: เพิกถอน=ปฏิเสธ, ถามไม่ได้=ผ่าน เหมือนเบราว์เซอร์) / Hard. ตรวจเฉพาะใบของเซิร์ฟเวอร์ ไม่ตรวจ CA ชั้นกลาง.
+  ของจริง: example.com และ kasikornbank (stapled), github (Sectigo OCSP), rd.go.th (DigiCert OCSP), phai-studio.monrak.net,
+  mozilla, google (CRL), revoked.badssl.com ถูกปฏิเสธ (CRL ของ Let's Encrypt) → curl error 60. เทสต์ใหม่ 3 ข้อ (OCSP ดี/เพิกถอน/
+  คนอื่นเซ็น/เก่า/อนาคต/responder ที่ได้รับมอบและไม่ได้, CRL, ที่อยู่ในใบรับรอง). การเชื่อมต่อครั้งแรกช้าลง (google 137→466 ms)
+- ยังไม่ได้ทำ: stream_context_create (http),
   http_get_last_response_headers, การทดสอบผ่านหน้า ERP ที่แปลงแล้ว, กุญแจแบบทนควอนตัม (X25519MLKEM768), ECH

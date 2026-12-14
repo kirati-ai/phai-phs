@@ -14,6 +14,10 @@ const BASIC: &[u8] = &[0x55, 0x1d, 0x13];
 const EKU: &[u8] = &[0x55, 0x1d, 0x25];
 const SERVER_AUTH: &[u8] = &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x01];
 const ANY_EKU: &[u8] = &[0x55, 0x1d, 0x25, 0x00];
+const AIA: &[u8] = &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x01, 0x01];
+const AIA_OCSP: &[u8] = &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x30, 0x01];
+const CRL_DP: &[u8] = &[0x55, 0x1d, 0x1f];
+pub const OCSP_SIGNING: &[u8] = &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x09];
 const CN: &[u8] = &[0x55, 0x04, 0x03];
 const O: &[u8] = &[0x55, 0x04, 0x0a];
 
@@ -46,6 +50,14 @@ pub struct Cert {
     pub ca: Option<bool>,
     /// extKeyUsage's purposes (None when the extension is not there).
     pub eku: Option<Vec<Vec<u8>>>,
+    /// The serial number's INTEGER content, as OCSP and CRLs name the certificate.
+    pub serial: Vec<u8>,
+    /// subjectPublicKey's bits (what OCSP's issuerKeyHash is a hash of).
+    pub key_bits: Vec<u8>,
+    /// Where to ask whether it was revoked: OCSP responders (authorityInfoAccess) and CRLs
+    /// (cRLDistributionPoints), http:// URLs as RFC 5280 4.2.1.13 and 4.2.2.1 give them.
+    pub ocsp: Vec<String>,
+    pub crl: Vec<String>,
 }
 
 impl Cert {
@@ -62,7 +74,7 @@ impl Cert {
         if r.first() == Some(&0xa0) {
             r = tlv(r)?.2;
         }
-        let (_serial, r) = take(r, 0x02)?;
+        let (serial, r) = take(r, 0x02)?;
         let (_sig, r) = take(r, 0x30)?;
         let (issuer, r) = whole(r)?;
         let (validity, r) = take(r, 0x30)?;
@@ -71,6 +83,7 @@ impl Cert {
         let (from_tag, from, vr) = tlv(validity)?;
         let (to_tag, to, _) = tlv(vr)?;
         let key = spki_key(spki)?;
+        let key_bits = take(take(spki, 0x30)?.1, 0x03)?.0.get(1..)?.to_vec();
         let mut c = Cert {
             der: der.to_vec(),
             tbs: tbs_whole.to_vec(),
@@ -85,6 +98,10 @@ impl Cert {
             ips: Vec::new(),
             ca: None,
             eku: None,
+            serial: serial.to_vec(),
+            key_bits,
+            ocsp: Vec::new(),
+            crl: Vec::new(),
         };
         while !r.is_empty() {
             let (t, body, rest) = tlv(r)?;
@@ -112,6 +129,18 @@ impl Cert {
                     } else if oid == BASIC {
                         let (seq, _) = take(v, 0x30)?;
                         c.ca = Some(matches!(tlv(seq), Some((0x01, b, _)) if b.first().is_some_and(|&x| x != 0)));
+                    } else if oid == AIA {
+                        let (seq, _) = take(v, 0x30)?;
+                        for (_, ad) in items(seq)? {
+                            let Some((method, loc)) = take(ad, 0x06) else { continue };
+                            if method == AIA_OCSP {
+                                if let Some((0x86, uri, _)) = tlv(loc) {
+                                    c.ocsp.push(String::from_utf8_lossy(uri).into_owned());
+                                }
+                            }
+                        }
+                    } else if oid == CRL_DP {
+                        uris(v, &mut c.crl);
                     } else if oid == EKU {
                         let (seq, _) = take(v, 0x30)?;
                         c.eku = Some(items(seq)?.into_iter().filter(|(t, _)| *t == 0x06).map(|(_, o)| o.to_vec()).collect());
@@ -135,7 +164,14 @@ impl Cert {
 
     /// Whether `key` signed this certificate.
     pub fn signed_by(&self, key: &Key) -> bool {
-        // sha256/384/512WithRSAEncryption, ecdsa-with-SHA256/384/512
+        verify_signed(&self.sig_alg, &self.tbs, &self.signature, key)
+    }
+
+}
+
+/// Whether `key` made `signature` over `tbs` with the algorithm `a` (its OID's content):
+/// sha256/384/512WithRSAEncryption, ecdsa-with-SHA256/384/512. Certificates, CRLs, OCSP answers.
+pub fn verify_signed(a: &[u8], tbs: &[u8], signature: &[u8], key: &Key) -> bool {
         let rsa_hash = |o: u8| match o {
             11 => Some(rsa::Hash::Sha256),
             12 => Some(rsa::Hash::Sha384),
@@ -144,23 +180,35 @@ impl Cert {
         };
         const PKCS1: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01];
         const ECDSA: &[u8] = &[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03];
-        let a = &self.sig_alg;
         if a.len() == 9 && a.starts_with(PKCS1) {
             let (Some(h), Key::Rsa(k)) = (rsa_hash(a[8]), key) else { return false };
-            return k.verify_pkcs1(h, &self.tbs, &self.signature);
+            return k.verify_pkcs1(h, tbs, signature);
         }
         if a.len() == 8 && a.starts_with(ECDSA) {
             let digest = match a[7] {
-                2 => rsa::Hash::Sha256.digest(&self.tbs),
-                3 => rsa::Hash::Sha384.digest(&self.tbs),
-                4 => rsa::Hash::Sha512.digest(&self.tbs),
+                2 => rsa::Hash::Sha256.digest(tbs),
+                3 => rsa::Hash::Sha384.digest(tbs),
+                4 => rsa::Hash::Sha512.digest(tbs),
                 _ => return false,
             };
-            return ec_verify(key, &digest, &self.signature);
+            return ec_verify(key, &digest, signature);
         }
         false
-    }
+}
 
+/// Every URI (GeneralName [6]) inside a DER value, however deep: cRLDistributionPoints' fullName.
+fn uris(mut b: &[u8], out: &mut Vec<String>) {
+    while let Some((t, body, rest)) = tlv(b) {
+        if t == 0x86 {
+            out.push(String::from_utf8_lossy(body).into_owned());
+        } else if t & 0x20 != 0 {
+            uris(body, out);
+        }
+        b = rest;
+    }
+}
+
+impl Cert {
     /// Whether the certificate is for `host` (a DNS name or an IP address): its subjectAltName,
     /// a `*` only as the whole leftmost label and matching one label (RFC 6125 6.4.3).
     pub fn for_host(&self, host: &str) -> bool {
@@ -306,6 +354,11 @@ impl std::fmt::Display for ChainError {
 /// the server's key when it holds. The chain is built from what the server sent, in any order,
 /// up to a root whose key signed the last link; roots are trusted as they are (RFC 5280 6.1.1 d).
 pub fn check_chain(certs: &[Vec<u8>], host: &str, now: i64, roots: &[Cert]) -> Result<Key, ChainError> {
+    check_path(certs, host, now, roots).map(|p| p[0].key.clone())
+}
+
+/// As check_chain, the path found: the server's certificate, each issuer, the root.
+pub fn check_path(certs: &[Vec<u8>], host: &str, now: i64, roots: &[Cert]) -> Result<Vec<Cert>, ChainError> {
     if certs.is_empty() {
         return Err(ChainError::Empty);
     }
@@ -323,6 +376,7 @@ pub fn check_chain(certs: &[Vec<u8>], host: &str, now: i64, roots: &[Cert]) -> R
     let mut at = 0usize;
     let mut used = vec![false; chain.len()];
     used[0] = true;
+    let mut path = vec![0usize];
     for _ in 0..12 {
         let c = &chain[at];
         if now < c.not_before {
@@ -335,7 +389,9 @@ pub fn check_chain(certs: &[Vec<u8>], host: &str, now: i64, roots: &[Cert]) -> R
         let mut wrong_sig = false;
         for r in roots.iter().filter(|r| r.subject == c.issuer) {
             if c.signed_by(&r.key) {
-                return Ok(chain[0].key.clone());
+                let mut out: Vec<Cert> = path.iter().map(|&i| chain[i].clone()).collect();
+                out.push(r.clone());
+                return Ok(out);
             }
             wrong_sig = true;
         }
@@ -347,6 +403,7 @@ pub fn check_chain(certs: &[Vec<u8>], host: &str, now: i64, roots: &[Cert]) -> R
                     return Err(ChainError::NotCa(chain[j].name()));
                 }
                 used[j] = true;
+                path.push(j);
                 at = j;
             }
             None if wrong_sig => return Err(ChainError::BadSignature(c.name())),

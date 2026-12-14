@@ -14,10 +14,12 @@
 
 pub mod client;
 pub mod der;
+pub mod revoke;
 pub mod roots;
 pub mod x509;
 
 pub use client::{connect, Config, Stream, Suite};
+pub use revoke::Revocation;
 
 #[cfg(test)]
 mod tests;

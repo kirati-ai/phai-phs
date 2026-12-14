@@ -61,6 +61,11 @@ fn utc(t: &str) -> Vec<u8> {
 
 /// A certificate for `cn` with `key`'s public half, signed by `signer`.
 fn cert(cn: &str, issuer: &str, key: &[u8; 32], signer: &[u8; 32], ca: bool, dns: &[&str], from: &str, to: &str) -> Vec<u8> {
+    cert_x(cn, issuer, key, signer, ca, dns, from, to, vec![], 1)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn cert_x(cn: &str, issuer: &str, key: &[u8; 32], signer: &[u8; 32], ca: bool, dns: &[&str], from: &str, to: &str, extra: Vec<Vec<u8>>, serial: u8) -> Vec<u8> {
     let ecdsa_sha256 = seq(&[der(0x06, &[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02])]);
     let public = phai_crypto::p256::public_key(key).unwrap();
     let spki = seq(&[
@@ -68,11 +73,12 @@ fn cert(cn: &str, issuer: &str, key: &[u8; 32], signer: &[u8; 32], ca: bool, dns
         der(0x03, &[&[0u8][..], &public[..]].concat()),
     ]);
     let mut exts = vec![seq(&[der(0x06, &[0x55, 0x1d, 0x13]), der(0x04, &seq(&if ca { vec![der(0x01, &[0xff])] } else { vec![] }))])];
+    exts.extend(extra);
     if !dns.is_empty() {
         let names: Vec<Vec<u8>> = dns.iter().map(|d| der(0x82, d.as_bytes())).collect();
         exts.push(seq(&[der(0x06, &[0x55, 0x1d, 0x11]), der(0x04, &seq(&names))]));
     }
-    let tbs = seq(&[der(0xa0, &der(0x02, &[2])), der(0x02, &[1]), ecdsa_sha256.clone(), name(issuer), seq(&[utc(from), utc(to)]), name(cn), spki, der(0xa3, &seq(&exts))]);
+    let tbs = seq(&[der(0xa0, &der(0x02, &[2])), der(0x02, &[serial]), ecdsa_sha256.clone(), name(issuer), seq(&[utc(from), utc(to)]), name(cn), spki, der(0xa3, &seq(&exts))]);
     let h = phai_crypto::Sha256::digest(&tbs);
     let (r, s) = phai_crypto::p256::sign(signer, &h).unwrap();
     let sig = phai_crypto::p256::der_signature(&r, &s);
@@ -159,4 +165,114 @@ fn the_tls_1_2_prf_gives_the_known_answer() {
     let out = super::client::prf(phai_crypto::mac::Hash::Sha256, &hx("9bbe436ba940f017b17652849a71db35"), "test label", &hx("a0ba9f936cda311827a6f796ffd5198c"), 100);
     assert_eq!(out[..16], hx("e3f229ba727be17b8d122620557cd453")[..]);
     assert_eq!(out.len(), 100);
+}
+
+// ---- revocation: OCSP answers and CRLs made and signed here --------------------------------
+
+use super::revoke::{self, Revocation, Status};
+
+fn signed(tbs: Vec<u8>, key: &[u8; 32]) -> Vec<u8> {
+    let alg = seq(&[der(0x06, &[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02])]);
+    let (r, s) = phai_crypto::p256::sign(key, &phai_crypto::Sha256::digest(&tbs)).unwrap();
+    let sig = phai_crypto::p256::der_signature(&r, &s);
+    seq(&[tbs, alg, der(0x03, &[&[0u8][..], &sig[..]].concat())])
+}
+
+fn gt(t: &str) -> Vec<u8> {
+    der(0x18, t.as_bytes())
+}
+
+/// An OCSPResponse about `leaf` (status bytes as given), signed with `key`, with `certs` inside.
+fn ocsp(leaf: &Cert, issuer: &Cert, status: Vec<u8>, this: &str, next: &str, key: &[u8; 32], certs: Vec<Vec<u8>>) -> Vec<u8> {
+    let sha1 = |b: &[u8]| phai_crypto::mac::Hash::Sha1.digest(b);
+    let id = seq(&[seq(&[der(0x06, &[0x2b, 0x0e, 0x03, 0x02, 0x1a]), vec![5, 0]]), der(0x04, &sha1(&leaf.issuer)), der(0x04, &sha1(&issuer.key_bits)), der(0x02, &leaf.serial)]);
+    let single = seq(&[id, status, gt(this), der(0xa0, &gt(next))]);
+    let tbs = seq(&[der(0xa1, &name("Phai Root")), gt(this), seq(&[single])]);
+    let mut basic = signed(tbs, key);
+    if !certs.is_empty() {
+        // [0] certs inside the BasicOCSPResponse, after the signature
+        let inner = &basic[2..];
+        let inner_len = if basic[1] < 0x80 { inner.to_vec() } else { basic[2 + (basic[1] & 0x7f) as usize..].to_vec() };
+        let mut body = inner_len;
+        body.extend_from_slice(&der(0xa0, &seq(&certs)));
+        basic = der(0x30, &body);
+    }
+    let rb = seq(&[der(0x06, &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x30, 0x01, 0x01]), der(0x04, &basic)]);
+    seq(&[der(0x0a, &[0]), der(0xa0, &rb)])
+}
+
+const GOOD: [u8; 2] = [0x80, 0x00];
+
+#[test]
+fn ocsp_answers_are_believed_only_when_they_should_be() {
+    let (root_k, leaf_k, other_k, resp_k) = ([1u8; 32], [3u8; 32], [4u8; 32], [6u8; 32]);
+    let root = Cert::parse(&cert("Phai Root", "Phai Root", &root_k, &root_k, true, &[], FROM, TO)).unwrap();
+    let leaf = Cert::parse(&cert("shop.example", "Phai Root", &leaf_k, &root_k, false, &["shop.example"], FROM, TO)).unwrap();
+    let leaf2 = Cert::parse(&cert_x("two.example", "Phai Root", &leaf_k, &root_k, false, &["two.example"], FROM, TO, vec![], 2)).unwrap();
+    let (this, next) = ("20270115000000Z", "20270122000000Z");
+    let revoked = der(0xa1, &gt("20270110000000Z"));
+    let st = |r: &[u8], c: &Cert| revoke::ocsp_status(r, c, &root, NOW).map(|x| x.0);
+    // good, revoked, and until when
+    let good = ocsp(&leaf, &root, GOOD.to_vec(), this, next, &root_k, vec![]);
+    assert_eq!(revoke::ocsp_status(&good, &leaf, &root, NOW), Some((Status::Good, Some(super::der::days_from_civil(2027, 1, 22) * 86400))));
+    assert_eq!(st(&ocsp(&leaf, &root, revoked.clone(), this, next, &root_k, vec![]), &leaf), Some(Status::Revoked));
+    assert_eq!(st(&ocsp(&leaf, &root, vec![0x82, 0], this, next, &root_k, vec![]), &leaf), Some(Status::Unknown));
+    // about another certificate, signed by someone else, too old, from the future: not believed
+    assert_eq!(st(&good, &leaf2), None);
+    assert_eq!(st(&ocsp(&leaf, &root, revoked.clone(), this, next, &other_k, vec![]), &leaf), None);
+    assert_eq!(revoke::ocsp_status(&good, &leaf, &root, NOW + 30 * 86400), None);
+    assert_eq!(st(&ocsp(&leaf, &root, GOOD.to_vec(), "20270201000000Z", "20270210000000Z", &root_k, vec![]), &leaf), None);
+    // a responder the issuer delegated to (id-kp-OCSPSigning), and one it did not
+    let eku = seq(&[der(0x06, &[0x55, 0x1d, 0x25]), der(0x04, &seq(&[der(0x06, &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x09])]))]);
+    let responder = cert_x("Phai OCSP", "Phai Root", &resp_k, &root_k, false, &[], FROM, TO, vec![eku], 9);
+    assert_eq!(st(&ocsp(&leaf, &root, revoked.clone(), this, next, &resp_k, vec![responder.clone()]), &leaf), Some(Status::Revoked));
+    let not_delegated = cert_x("Phai Web", "Phai Root", &resp_k, &root_k, false, &[], FROM, TO, vec![], 9);
+    assert_eq!(st(&ocsp(&leaf, &root, revoked.clone(), this, next, &resp_k, vec![not_delegated]), &leaf), None);
+    let self_made = cert_x("Phai OCSP", "Phai Root", &resp_k, &resp_k, false, &[], FROM, TO, vec![], 9);
+    assert_eq!(st(&ocsp(&leaf, &root, revoked.clone(), this, next, &resp_k, vec![self_made]), &leaf), None);
+    // garbage, and a responder's "try later"
+    assert_eq!(st(&[0x30, 0x03, 0x0a, 0x01, 0x03], &leaf), None);
+    assert_eq!(st(b"not der", &leaf), None);
+
+    // the whole check: stapled answers, the modes
+    let rev = ocsp(&leaf, &root, revoked, this, next, &root_k, vec![]);
+    assert!(revoke::check(&leaf, &root, Some(&good), NOW, Revocation::Soft).is_ok());
+    let e = revoke::check(&leaf, &root, Some(&rev), NOW, Revocation::Soft).unwrap_err();
+    assert!(e.contains("เพิกถอน") && e.contains("shop.example"), "{e}");
+    assert!(revoke::check(&leaf, &root, Some(&rev), NOW, Revocation::Off).is_ok());
+    // nowhere to ask (the test certificates name no responder, no CRL)
+    assert!(revoke::check(&leaf, &root, None, NOW, Revocation::Soft).is_ok());
+    assert!(revoke::check(&leaf, &root, None, NOW, Revocation::Hard).is_err());
+}
+
+#[test]
+fn crls_are_read_and_proven() {
+    let (root_k, other_k) = ([1u8; 32], [4u8; 32]);
+    let root = Cert::parse(&cert("Phai Root", "Phai Root", &root_k, &root_k, true, &[], FROM, TO)).unwrap();
+    let alg = seq(&[der(0x06, &[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02])]);
+    let crl = |issuer: &str, key: &[u8; 32], next: &str| {
+        let list = seq(&[seq(&[der(0x02, &[5]), utc("270101000000Z")]), seq(&[der(0x02, &[0x00, 0x80]), utc("270102000000Z")])]);
+        signed(seq(&[der(0x02, &[1]), alg.clone(), name(issuer), utc("270115000000Z"), utc(next), list]), key)
+    };
+    let (set, until) = revoke::crl_serials(&crl("Phai Root", &root_k, "270122000000Z"), &root, NOW).unwrap();
+    assert!(set.contains(&vec![5]) && set.contains(&vec![0x00, 0x80]) && !set.contains(&vec![1]));
+    assert!(until > NOW);
+    assert!(revoke::crl_serials(&crl("Phai Root", &other_k, "270122000000Z"), &root, NOW).is_none(), "signed by another");
+    assert!(revoke::crl_serials(&crl("Other CA", &root_k, "270122000000Z"), &root, NOW).is_none(), "another issuer's");
+    assert!(revoke::crl_serials(&crl("Phai Root", &root_k, "270114000000Z"), &root, NOW).is_none(), "past its nextUpdate");
+    assert!(revoke::crl_serials(b"\x30\x00", &root, NOW).is_none());
+}
+
+#[test]
+fn certificates_say_where_to_ask() {
+    let k = [7u8; 32];
+    let aia = seq(&[der(0x06, &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x01, 0x01]), der(0x04, &seq(&[seq(&[der(0x06, &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x30, 0x01]), der(0x86, b"http://ocsp.example/")]), seq(&[der(0x06, &[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x30, 0x02]), der(0x86, b"http://ca.example/ca.der")])]))]);
+    let dp = seq(&[der(0x06, &[0x55, 0x1d, 0x1f]), der(0x04, &seq(&[seq(&[der(0xa0, &der(0xa0, &der(0x86, b"http://crl.example/1.crl")))])]))]);
+    let c = Cert::parse(&cert_x("a.example", "a.example", &k, &k, false, &["a.example"], FROM, TO, vec![aia, dp], 0x42)).unwrap();
+    assert_eq!(c.ocsp, ["http://ocsp.example/"]);
+    assert_eq!(c.crl, ["http://crl.example/1.crl"]);
+    assert_eq!(c.serial, [0x42]);
+    assert_eq!(c.key_bits.len(), 65);
+    let req = revoke::ocsp_request(&c, &c);
+    assert!(req.starts_with(&[0x30]) && req.ends_with(&[0x02, 0x01, 0x42]));
 }

@@ -960,5 +960,10 @@ mod tests {
         assert!(matches!(curl_exec(&mut [h.clone()]).unwrap(), Value::Bool(false)));
         println!("expired: {} {}", curl_errno(&mut [h.clone()]).unwrap().int(), curl_error(&mut [h.clone()]).unwrap().string());
         assert_eq!(curl_errno(&mut [h.clone()]).unwrap().int(), 60, "an expired certificate is CURLE_PEER_FAILED_VERIFICATION");
+        let h = curl_init(&mut [Value::from("https://revoked.badssl.com/")]).unwrap();
+        opt(&h, "CURLOPT_RETURNTRANSFER", Value::Bool(true));
+        assert!(matches!(curl_exec(&mut [h.clone()]).unwrap(), Value::Bool(false)));
+        println!("revoked: {} {}", curl_errno(&mut [h.clone()]).unwrap().int(), curl_error(&mut [h.clone()]).unwrap().string());
+        assert_eq!(curl_errno(&mut [h.clone()]).unwrap().int(), 60, "a revoked certificate is refused");
     }
 }

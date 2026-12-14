@@ -28,11 +28,13 @@ pub struct Config {
     pub roots: Option<Vec<Cert>>,
     /// The time to check certificates at (seconds since 1970) instead of now: for tests.
     pub now: Option<i64>,
+    /// Whether to ask if the server's certificate was revoked (OCSP, CRL): revoke.rs.
+    pub revocation: crate::revoke::Revocation,
 }
 
 impl Default for Config {
     fn default() -> Config {
-        Config { alpn: Vec::new(), verify: true, roots: None, now: None }
+        Config { alpn: Vec::new(), verify: true, roots: None, now: None, revocation: Default::default() }
     }
 }
 
@@ -569,6 +571,8 @@ fn client_hello(host: &str, random: &[u8; 32], session: &[u8; 32], share: &Share
         b.extend_from_slice(host.as_bytes());
         ext(&mut e, 0, &b);
     }
+    // status_request: the server's OCSP answer stapled to its certificate (RFC 6066 8)
+    ext(&mut e, 5, &[1, 0, 0, 0, 0]);
     ext(&mut e, 10, &[0, 6, 0x00, 0x1d, 0x00, 0x17, 0x00, 0x18]);
     // signature_algorithms: what CertificateVerify may use, then what certificates are signed with
     let algs: [u16; 9] = [0x0403, 0x0503, 0x0804, 0x0805, 0x0806, 0x0401, 0x0501, 0x0601, 0x0603];
@@ -823,11 +827,21 @@ pub fn connect<S: Read + Write>(sock: S, host: &str, cfg: &Config) -> io::Result
                 r.v8()?;
                 let mut list = R(r.v24()?);
                 let mut certs = Vec::new();
+                let mut staple = None;
                 while !list.0.is_empty() {
                     certs.push(list.v24()?.to_vec());
-                    list.v16()?;
+                    let mut exts = R(list.v16()?);
+                    while certs.len() == 1 && !exts.0.is_empty() {
+                        let typ = exts.u16()?;
+                        let body = exts.v16()?;
+                        if typ == 5 {
+                            staple = ocsp_of(body);
+                        }
+                    }
                 }
-                server_key = server_key_of(&certs, host, cfg, roots, now)?;
+                let path;
+                (server_key, path) = server_key_of(&certs, host, cfg, roots, now)?;
+                revoked(&path, staple.as_deref(), now, cfg)?;
                 seen_cert = true;
                 transcript.extend_from_slice(&m);
             }
@@ -895,15 +909,30 @@ fn trust(cfg: &Config) -> (&[Cert], i64) {
     (roots, now)
 }
 
-/// The server's key from its chain: proven (cfg.verify), or only read.
-fn server_key_of(certs: &[Vec<u8>], host: &str, cfg: &Config, roots: &[Cert], now: i64) -> io::Result<Option<Key>> {
+/// The server's key from its chain, and the path: proven (cfg.verify), or only read.
+fn server_key_of(certs: &[Vec<u8>], host: &str, cfg: &Config, roots: &[Cert], now: i64) -> io::Result<(Option<Key>, Vec<Cert>)> {
     if !cfg.verify {
-        return Ok(certs.first().and_then(|c| Cert::parse(c)).map(|c| c.key));
+        return Ok((certs.first().and_then(|c| Cert::parse(c)).map(|c| c.key), Vec::new()));
     }
     if roots.is_empty() {
         return Err(err("ไม่พบใบรับรองรากของเครื่องนี้ (ตั้ง PHAI_TLS_CA_FILE ได้) / no root certificates on this machine"));
     }
-    Ok(Some(x509::check_chain(certs, host, now, roots).map_err(|e| err(e.to_string()))?))
+    let path = x509::check_path(certs, host, now, roots).map_err(|e| err(e.to_string()))?;
+    Ok((Some(path[0].key.clone()), path))
+}
+
+/// A CertificateStatus (RFC 6066 8): its OCSPResponse.
+fn ocsp_of(body: &[u8]) -> Option<Vec<u8>> {
+    let mut r = R(body);
+    (r.u8().ok()? == 1).then(|| r.v24().ok().map(<[u8]>::to_vec)).flatten()
+}
+
+/// Whether the server's certificate (path[0], issued by path[1]) was revoked.
+fn revoked(path: &[Cert], staple: Option<&[u8]>, now: i64, cfg: &Config) -> io::Result<()> {
+    if !cfg.verify || path.len() < 2 {
+        return Ok(());
+    }
+    crate::revoke::check(&path[0], &path[1], staple, now, cfg.revocation).map_err(err)
 }
 
 /// Whether the server's signature over its ECDHE share (RFC 5246 7.4.3) holds: RSA PKCS #1 v1.5 is
@@ -938,6 +967,8 @@ fn tls12<S: Read + Write>(mut st: Stream<S>, mut transcript: Vec<u8>, hello: Hel
     let mut seen_cert = false;
     let mut share: Option<(u16, Vec<u8>)> = None;
     let mut asked = false;
+    let mut path: Vec<Cert> = Vec::new();
+    let mut staple: Option<Vec<u8>> = None;
     loop {
         let m = st.handshake()?;
         match m[0] {
@@ -948,9 +979,10 @@ fn tls12<S: Read + Write>(mut st: Stream<S>, mut transcript: Vec<u8>, hello: Hel
                 while !list.0.is_empty() {
                     certs.push(list.v24()?.to_vec());
                 }
-                server_key = server_key_of(&certs, host, cfg, roots, now)?;
+                (server_key, path) = server_key_of(&certs, host, cfg, roots, now)?;
                 seen_cert = true;
             }
+            22 => staple = ocsp_of(&m[4..]),
             12 => {
                 let mut r = R(&m[4..]);
                 if r.u8()? != 3 {
@@ -984,6 +1016,7 @@ fn tls12<S: Read + Write>(mut st: Stream<S>, mut transcript: Vec<u8>, hello: Hel
     if cfg.verify && !seen_cert {
         return Err(err("ปลายทางไม่แสดงใบรับรอง / the server showed no certificate"));
     }
+    revoked(&path, staple.as_deref(), now, cfg)?;
     let (group, peer) = share.ok_or_else(|| err("ปลายทางไม่ใช้ ECDHE (RSA key exchange ไม่ปลอดภัย ไผ่ไม่รับ) / no ECDHE key exchange"))?;
     let mine = Share::new(group).ok_or_else(|| err(format!("ปลายทางขอกลุ่มกุญแจ {group:04x} ที่ไผ่ไม่มี / an unknown group")))?;
     let mut pre = mine.shared(&peer).ok_or_else(|| err("กุญแจของปลายทางไม่ถูก / a bad key share"))?;
@@ -1030,7 +1063,7 @@ fn tls12<S: Read + Write>(mut st: Stream<S>, mut transcript: Vec<u8>, hello: Hel
 }
 
 /// PHAI_TLS_DEBUG=1: each record's type and first bytes on stderr (never the keys).
-fn debug() -> bool {
+pub(crate) fn debug() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("PHAI_TLS_DEBUG").is_some())
 }
