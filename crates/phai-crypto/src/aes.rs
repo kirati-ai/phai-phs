@@ -116,6 +116,74 @@ impl Aes {
         }
         st
     }
+
+    /// One block decrypted (FIPS 197 5.3, the inverse cipher): what PKCS #12's AES-CBC needs.
+    pub fn decrypt(&self, block: &[u8; 16]) -> [u8; 16] {
+        let inv = inv_sbox();
+        let nr = self.rk.len() - 1;
+        let mut st: [u8; 16] = core::array::from_fn(|i| block[i] ^ self.rk[nr][i]);
+        for round in (0..nr).rev() {
+            // InvShiftRows and InvSubBytes (byte r + 4c came from column c - r)
+            let mut t = [0u8; 16];
+            for c in 0..4 {
+                for r in 0..4 {
+                    t[r + 4 * ((c + r) % 4)] = inv[st[r + 4 * c] as usize];
+                }
+            }
+            for (i, b) in t.iter_mut().enumerate() {
+                *b ^= self.rk[round][i];
+            }
+            if round != 0 {
+                for c in 0..4 {
+                    let a = [t[4 * c], t[4 * c + 1], t[4 * c + 2], t[4 * c + 3]];
+                    t[4 * c] = gmul(a[0], 14) ^ gmul(a[1], 11) ^ gmul(a[2], 13) ^ gmul(a[3], 9);
+                    t[4 * c + 1] = gmul(a[0], 9) ^ gmul(a[1], 14) ^ gmul(a[2], 11) ^ gmul(a[3], 13);
+                    t[4 * c + 2] = gmul(a[0], 13) ^ gmul(a[1], 9) ^ gmul(a[2], 14) ^ gmul(a[3], 11);
+                    t[4 * c + 3] = gmul(a[0], 11) ^ gmul(a[1], 13) ^ gmul(a[2], 9) ^ gmul(a[3], 14);
+                }
+            }
+            st = t;
+        }
+        st
+    }
+}
+
+/// The S-box's inverse, from the S-box.
+fn inv_sbox() -> &'static [u8; 256] {
+    static INV: OnceLock<[u8; 256]> = OnceLock::new();
+    INV.get_or_init(|| {
+        let s = sbox();
+        let mut inv = [0u8; 256];
+        for (i, &b) in s.iter().enumerate() {
+            inv[b as usize] = i as u8;
+        }
+        inv
+    })
+}
+
+/// AES-CBC decryption (SP 800-38A 6.2) and the PKCS #7 padding taken off (RFC 5652 6.3), as
+/// PKCS #5's PBES2 encrypts: None when the key is not AES's, the length not whole blocks or the
+/// padding wrong (a wrong password, mostly).
+pub fn cbc_decrypt(key: &[u8], iv: &[u8; 16], data: &[u8]) -> Option<Vec<u8>> {
+    let aes = Aes::try_new(key)?;
+    if data.is_empty() || data.len() % 16 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(data.len());
+    let mut prev = *iv;
+    for c in data.chunks(16) {
+        let block: [u8; 16] = c.try_into().ok()?;
+        let p = aes.decrypt(&block);
+        out.extend((0..16).map(|i| p[i] ^ prev[i]));
+        prev = block;
+    }
+    let pad = *out.last()? as usize;
+    if pad == 0 || pad > 16 || !out[out.len() - pad..].iter().all(|&b| b as usize == pad) {
+        crate::zeroize(&mut out);
+        return None;
+    }
+    out.truncate(out.len() - pad);
+    Some(out)
 }
 
 /// Multiplication in GF(2^128) as GCM defines it (SP 800-38D 6.3, bits reflected).
@@ -381,5 +449,30 @@ mod tests {
         assert!(gcm_lengths_ok((1 << 36) - 32, 0));
         assert!(!gcm_lengths_ok((1 << 36) - 31, 0), "one byte more and the counter reaches J0");
         assert!(!gcm_lengths_ok(0, 1 << 61));
+    }
+
+    /// FIPS 197 C.1 and C.3 back again; AES-256-CBC of SP 800-38A F.2.6 and of PHP 8.2's openssl
+    /// (`openssl_encrypt(..., 'aes-256-cbc')`, PKCS #7 padded) decrypted; a wrong key: None.
+    #[test]
+    fn decrypts_as_fips_197_and_openssl() {
+        let h = |s: &str| -> Vec<u8> { (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect() };
+        let pt: [u8; 16] = h("00112233445566778899aabbccddeeff").try_into().unwrap();
+        for (key, ct) in [("000102030405060708090a0b0c0d0e0f", "69c4e0d86a7b0430d8cdb78070b4c55a"), ("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "8ea2b7ca516745bfeafc49904b496089")] {
+            let a = Aes::new(&h(key));
+            let ct: [u8; 16] = h(ct).try_into().unwrap();
+            assert_eq!(a.encrypt(&pt), ct);
+            assert_eq!(a.decrypt(&ct), pt);
+        }
+        let key = h("603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4");
+        let iv: [u8; 16] = h("000102030405060708090a0b0c0d0e0f").try_into().unwrap();
+        let a = Aes::new(&key);
+        let x: Vec<u8> = h("6bc1bee22e409f96e93d7e117393172a").iter().zip(iv.iter()).map(|(p, v)| p ^ v).collect();
+        assert_eq!(a.encrypt(&x.try_into().unwrap()).to_vec(), h("f58c4c04d6e5f1ba779eabfb5f7bfbd6"));
+        let php = h("89c29489531fce41fc3f526588d75cb05afd481ad5160b43b956637d73235744b528641ddd61ce983c0eaaea02d8fbbe80ef3cae94c05da7ed2b14d8c5fd9ba7");
+        assert_eq!(cbc_decrypt(&key, &iv, &php).unwrap(), "ไผ่ PKCS#12 test, more than one block long.".as_bytes());
+        let mut wrong = key.clone();
+        wrong[0] ^= 1;
+        assert_eq!(cbc_decrypt(&wrong, &iv, &php), None, "a wrong key's padding is wrong");
+        assert_eq!(cbc_decrypt(&key, &iv, &php[..20]), None, "not whole blocks");
     }
 }
