@@ -395,7 +395,8 @@ impl Value {
                     let b = s.as_bytes();
                     let i = if n < 0 { b.len() as i64 + n } else { n };
                     if i >= 0 && (i as usize) < b.len() {
-                        Value::from(String::from_utf8_lossy(&b[i as usize..i as usize + 1]).into_owned())
+                        // the byte as PHP: one of a Thai letter's three stays that byte, and `.` joins them again
+                        Value::from_bytes(vec![b[i as usize]])
                     } else {
                         Value::Null
                     }

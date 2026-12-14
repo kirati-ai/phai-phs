@@ -158,6 +158,13 @@ function main(): void
     echo json_encode(zips($dir), JSON_UNESCAPED_UNICODE), "\n";
     echo json_encode(zlib()), "\n";
     echo json_encode([extension_loaded('zip'), extension_loaded('zlib'), extension_loaded('no_such_thing')]), "\n";
+    // a string read byte by byte and joined again (an installer splitting its SQL): the same bytes
+    $s = "COMMENT 'ไทย ๑๒'; x";
+    $o = '';
+    for ($i = 0; $i < strlen($s); $i++) {
+        $o .= $s[$i];
+    }
+    echo $o === $s ? 'same' : 'differs', ' ', strlen($s[8]), ' ', bin2hex($s[8] . $s[-1]), "\n";
     foreach (glob("$dir/*") as $f) {
         unlink($f);
     }
