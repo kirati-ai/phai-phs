@@ -1,0 +1,4 @@
+# Phai Studio project: double-click to open it in Phai Studio (docs/phaiproject.md in phai-studio).
+name = "phai-converter"
+about = "แปลงโค้ดไผ่ · Phai Converter: แปลงเว็บ PHP (ต่อไป TypeScript และภาษาอื่น) เป็นเว็บ phs"
+cargo = "Cargo.toml"

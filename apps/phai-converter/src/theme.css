@@ -1,0 +1,37 @@
+/* แปลงโค้ดไผ่ · Phai Converter: Phai's light theme, with the converter's own few lines.
+   Every name below is one of the theme standard's (kinds, classes, variables): docs in Studio. */
+@import "phai:light";
+
+:root {
+  --accent: #12855f;
+  --accent-hover: #107352;
+  --accent-pressed: #0e5c41;
+}
+
+window { background: #f6f8f7; }
+
+label.title { font-size: 18pt; font-weight: 700; color: #0e5c41; }
+label.hint  { color: #5b6b64; }
+
+group.card {
+  background: #ffffff;
+  border-color: #d5e2dc;
+  border-radius: 10px;
+  color: #12855f;
+  font-weight: 600;
+}
+
+edit { border-radius: 6px; }
+edit:focus { border-color: var(--accent); }
+
+button { border-radius: 8px; }
+button.primary {
+  background-image: linear-gradient(to bottom, #179b70, #12855f);
+  color: #ffffff;
+  font-weight: 600;
+  border-color: #0e5c41;
+  box-shadow: 0 2px 6px rgba(18, 133, 95, 0.35);
+  transition: 150ms ease-out;
+}
+button.primary:hover { background-image: linear-gradient(to bottom, #12855f, #107352); }
+button.primary:disabled { background-image: none; background: #e3e9e6; color: #9aa8a2; box-shadow: none; border-color: #d5e2dc; }
