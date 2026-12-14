@@ -6,6 +6,7 @@
 
 mod main_window;
 mod main_window_ui;
+mod run;
 
 fn main() {
     main_window_ui::MainWindowUi::run(main_window::MainWindow::default());

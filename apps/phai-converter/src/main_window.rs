@@ -17,7 +17,13 @@ use phai_ui::prelude::*;
 use std::io::Read;
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+use crate::run::{self, Checked, DbMove, Shared};
+
+/// The log keeps this many lines at most (then its older half goes).
+const LOG_LINES: usize = 2000;
 
 #[derive(Default)]
 pub struct MainWindow {
@@ -27,6 +33,14 @@ pub struct MainWindow {
     to_proposed: bool,
     /// A box is being filled by this window, not typed in.
     filling: bool,
+    /// The run going now.
+    run: Option<Arc<Mutex<Shared>>>,
+    /// The log's lines, kept to cut it to `LOG_LINES`.
+    shown: usize,
+    /// What the check found, for the list's rows.
+    checked: Option<Checked>,
+    /// The step shown last (1 check, 2 convert, 3 database).
+    step: u8,
 }
 
 /// Which language the source is in, as the box says.
@@ -194,7 +208,70 @@ impl MainWindow {
     }
 }
 
+impl MainWindow {
+    fn say(&mut self, ui: &MainWindowUi, line: &str) {
+        if self.shown >= LOG_LINES {
+            let all = ui.log.text();
+            let keep: Vec<&str> = all.split("\r\n").collect();
+            let from = keep.len().saturating_sub(LOG_LINES / 2);
+            ui.log.set_text(&keep[from..].join("\r\n"));
+            self.shown = keep.len() - from;
+        }
+        let first = ui.log.text().is_empty();
+        ui.log.append_text(&format!("{}{line}", if first { "" } else { "\r\n" }));
+        self.shown += 1;
+    }
+
+    fn page(&self, ui: &MainWindowUi, n: usize) {
+        ui.pages.select_tab(n);
+        ui.subheading.set_text(if n == 0 { "เลือกเว็บต้นทาง ที่เก็บผล และฐานข้อมูล แล้วกดเริ่มแปลง" } else { "ตรวจโค้ดทุกไฟล์ แล้วเขียนเป็นเว็บ phs ที่ปลายทาง" });
+    }
+
+    fn set_running(&self, ui: &MainWindowUi, on: bool) {
+        ui.stop.set_enabled(on);
+        ui.back.set_enabled(!on);
+        if on {
+            ui.pump.start();
+        } else {
+            ui.pump.stop();
+        }
+    }
+
+    fn show_checked(&mut self, ui: &MainWindowUi, c: Checked) {
+        let n = |v: usize| {
+            let s = v.to_string();
+            let mut out = String::new();
+            for (i, ch) in s.chars().enumerate() {
+                if i > 0 && (s.len() - i) % 3 == 0 {
+                    out.push(',');
+                }
+                out.push(ch);
+            }
+            out
+        };
+        ui.files_stat.set_text(&n(c.files));
+        ui.lines_stat.set_text(&n(c.lines));
+        ui.bad_stat.set_text(&n(c.bad));
+        ui.hard_stat.set_text(&n(c.hard));
+        ui.problems.items_clear();
+        for r in &c.rows {
+            ui.problems.items_add(&[&r.file, &r.line.to_string(), &r.what]);
+        }
+        let more = c.bad + c.hard - c.rows.len();
+        let tis = if c.tis620 > 0 { format!(", TIS-620 {} ไฟล์ (แปลงเป็น UTF-8 ให้)", c.tis620) } else { String::new() };
+        self.say(ui, &format!("ตรวจแล้ว: {} · {} ไฟล์{tis}", c.platform, c.files));
+        if more > 0 {
+            self.say(ui, &format!("รายการแสดง {} จุดแรก อีก {more} จุดอยู่ในรายงาน CONVERT.md", c.rows.len()));
+        }
+        self.checked = Some(c);
+    }
+}
+
 impl MainWindowEvents for MainWindow {
+    fn loaded(&mut self, ui: &MainWindowUi) {
+        self.page(ui, 0);
+    }
+
     fn language_changed(&mut self, ui: &MainWindowUi) {
         self.look_from(ui);
     }
@@ -261,7 +338,134 @@ impl MainWindowEvents for MainWindow {
     }
 
     fn start_clicked(&mut self, ui: &MainWindowUi) {
-        ui.ready_note.set_text("หน้าถัดไป (ตรวจ, แปลง, ลองรัน) กำลังทำ");
+        if self.run.is_some() {
+            return;
+        }
+        // looked at again: a folder may have gone since it was chosen
+        self.look_from(ui);
+        if !ui.start.enabled() {
+            return;
+        }
+        let Some(phs) = run::find_phs() else {
+            ui.ready_note.set_text(&run::not_found());
+            return;
+        };
+        let src = ui.from_folder.text().trim().to_string();
+        let out = ui.to_folder.text().trim().to_string();
+        let db = ui.db_move.checked().then(|| DbMove {
+            host: ui.db_host.text().trim().to_string(),
+            port: ui.db_port.text().trim().parse().unwrap_or(3306),
+            name: ui.db_name.text().trim().to_string(),
+            user: ui.db_user.text().trim().to_string(),
+            pass: ui.db_pass.text(),
+        });
+        // a new run starts clean
+        ui.log.set_text("");
+        self.shown = 0;
+        ui.problems.items_clear();
+        for l in [&ui.files_stat, &ui.lines_stat, &ui.bad_stat, &ui.hard_stat] {
+            l.set_text("-");
+        }
+        ui.open_out.set_enabled(false);
+        ui.open_report.set_enabled(false);
+        ui.next.set_enabled(false);
+        ui.work.set_value(0);
+        ui.work.set_marquee(true);
+        ui.work_note.set_text("ขั้นที่ 1: กำลังตรวจทุกไฟล์...");
+        self.step = 1;
+        self.checked = None;
+        self.page(ui, 1);
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        self.run = Some(shared.clone());
+        self.set_running(ui, true);
+        std::thread::spawn(move || run::work(phs, src, out, db, shared));
+    }
+
+    fn problem_selected(&mut self, ui: &MainWindowUi) {
+        let Some(i) = ui.problems.selected_index() else { return };
+        let Some(r) = self.checked.as_ref().and_then(|c| c.rows.get(i)) else { return };
+        let code = if r.code.is_empty() { String::new() } else { format!("  ·  {}", r.code) };
+        ui.work_note.set_text(&format!("{}:{}  {}{code}", r.file, r.line, r.what));
+    }
+
+    fn back_clicked(&mut self, ui: &MainWindowUi) {
+        if self.run.is_none() {
+            self.page(ui, 0);
+        }
+    }
+
+    fn stop_clicked(&mut self, ui: &MainWindowUi) {
+        if let Some(shared) = &self.run {
+            run::stop(shared);
+            ui.work_note.set_text("กำลังหยุด...");
+        }
+    }
+
+    fn open_out_clicked(&mut self, ui: &MainWindowUi) {
+        let out = ui.to_folder.text();
+        if Path::new(out.trim()).is_dir() {
+            phai_ui::app::open_with_windows(out.trim());
+        }
+    }
+
+    fn open_report_clicked(&mut self, ui: &MainWindowUi) {
+        let report = Path::new(ui.to_folder.text().trim()).join("CONVERT.md");
+        if report.is_file() {
+            phai_ui::app::open_with_windows(&report.to_string_lossy());
+        }
+    }
+
+    fn next_clicked(&mut self, ui: &MainWindowUi) {
+        ui.work_note.set_text("หน้าลองรัน (เทียบหน้า PHP กับ phs) กำลังทำ");
+    }
+
+    fn pump_ticked(&mut self, ui: &MainWindowUi) {
+        let Some(shared) = self.run.clone() else { return };
+        let (lines, checked, step, done, stopped) = {
+            let mut s = shared.lock().unwrap();
+            (std::mem::take(&mut s.lines), s.checked.take(), s.step, s.done, s.stopped)
+        };
+        if let Some(c) = checked {
+            self.show_checked(ui, c);
+        }
+        if step != self.step && !stopped {
+            self.step = step;
+            ui.work_note.set_text(match step {
+                2 => "ขั้นที่ 2: กำลังเขียนเว็บ phs...",
+                3 => "ขั้นที่ 3: กำลังย้ายฐานข้อมูลเข้าฐานข้อมูลไผ่...",
+                _ => "ขั้นที่ 1: กำลังตรวจทุกไฟล์...",
+            });
+        }
+        for l in &lines {
+            self.say(ui, l);
+        }
+        let Some(ok) = done else { return };
+        self.run = None;
+        self.set_running(ui, false);
+        ui.work.set_marquee(false);
+        let out = ui.to_folder.text();
+        let report = Path::new(out.trim()).join("CONVERT.md");
+        let (note, value) = if stopped {
+            ("หยุดแล้ว: ผลที่เขียนไปแล้วอาจไม่ครบ", 0)
+        } else if ok {
+            ("เสร็จแล้ว: เปิดรายงานเพื่อดูจุดที่ต้องดู", 100)
+        } else {
+            ("ไม่สำเร็จ: ดูข้อความด้านล่าง", 0)
+        };
+        ui.work.set_value(value);
+        ui.work_note.set_text(note);
+        self.say(ui, note);
+        ui.open_out.set_enabled(Path::new(out.trim()).is_dir());
+        ui.open_report.set_enabled(report.is_file());
+        ui.next.set_enabled(ok && !stopped);
+    }
+
+    fn closed(&mut self, ui: &MainWindowUi) {
+        // never left running behind a closed window
+        if let Some(shared) = &self.run {
+            run::stop(shared);
+        }
+        ui.pump.stop();
     }
 }
 

@@ -35,3 +35,5 @@ button.primary {
 }
 button.primary:hover { background-image: linear-gradient(to bottom, #12855f, #107352); }
 button.primary:disabled { background-image: none; background: #e3e9e6; color: #9aa8a2; box-shadow: none; border-color: #d5e2dc; }
+
+label.stat { font-size: 20pt; font-weight: 700; color: #12855f; }

@@ -9,6 +9,9 @@ min_size = [640, 600]
 theme = "theme.css"
 font_size = 10
 
+[form.events]
+closed = "closed"
+
 [[control]]
 kind = "label"
 id = "heading"
@@ -26,18 +29,27 @@ bounds = [24, 52, 712, 22]
 anchor = "left top right"
 
 [[control]]
+kind = "tabs"
+id = "pages"
+bounds = [24, 80, 712, 30]
+visible = false
+tabs = ["Settings", "Convert"]
+
+[[control]]
 kind = "group"
 id = "from_box"
 text = "1  ต้นทาง"
 class = "card"
 bounds = [24, 86, 712, 150]
 anchor = "left top right"
+page = 0
 
 [[control]]
 kind = "label"
 id = "language_label"
 text = "ภาษา"
 bounds = [44, 116, 90, 24]
+page = 0
 
 [[control]]
 kind = "combo"
@@ -45,12 +57,14 @@ id = "language"
 items = ["ให้โปรแกรมดูให้", "PHP", "TypeScript (กำลังมา)"]
 bounds = [140, 114, 260, 26]
 on_change = "language_changed"
+page = 0
 
 [[control]]
 kind = "label"
 id = "from_label"
 text = "โฟลเดอร์"
 bounds = [44, 152, 90, 24]
+page = 0
 
 [[control]]
 kind = "edit"
@@ -58,6 +72,7 @@ id = "from_folder"
 bounds = [140, 150, 470, 26]
 anchor = "left top right"
 on_change = "from_changed"
+page = 0
 
 [[control]]
 kind = "button"
@@ -66,6 +81,7 @@ text = "เลือก..."
 bounds = [620, 150, 96, 26]
 anchor = "top right"
 on_click = "from_browse_clicked"
+page = 0
 
 [[control]]
 kind = "label"
@@ -74,6 +90,7 @@ text = "ยังไม่ได้เลือกโฟลเดอร์ขอ
 class = "hint"
 bounds = [140, 186, 576, 40]
 anchor = "left top right"
+page = 0
 
 [[control]]
 kind = "group"
@@ -82,12 +99,14 @@ text = "2  ปลายทาง"
 class = "card"
 bounds = [24, 248, 712, 104]
 anchor = "left top right"
+page = 0
 
 [[control]]
 kind = "label"
 id = "to_label"
 text = "โฟลเดอร์"
 bounds = [44, 280, 90, 24]
+page = 0
 
 [[control]]
 kind = "edit"
@@ -95,6 +114,7 @@ id = "to_folder"
 bounds = [140, 278, 470, 26]
 anchor = "left top right"
 on_change = "to_changed"
+page = 0
 
 [[control]]
 kind = "button"
@@ -103,6 +123,7 @@ text = "เลือก..."
 bounds = [620, 278, 96, 26]
 anchor = "top right"
 on_click = "to_browse_clicked"
+page = 0
 
 [[control]]
 kind = "label"
@@ -111,6 +132,7 @@ text = "โปรแกรมจะเสนอให้เมื่อเลื
 class = "hint"
 bounds = [140, 312, 576, 30]
 anchor = "left top right"
+page = 0
 
 [[control]]
 kind = "group"
@@ -119,6 +141,7 @@ text = "3  ฐานข้อมูล"
 class = "card"
 bounds = [24, 364, 712, 196]
 anchor = "left top right"
+page = 0
 
 [[control]]
 kind = "radio"
@@ -128,6 +151,7 @@ group = 1
 checked = true
 bounds = [44, 392, 230, 24]
 on_click = "db_kind_changed"
+page = 0
 
 [[control]]
 kind = "radio"
@@ -136,6 +160,7 @@ text = "ย้ายเข้าฐานข้อมูลไผ่"
 group = 1
 bounds = [284, 392, 200, 24]
 on_click = "db_kind_changed"
+page = 0
 
 [[control]]
 kind = "radio"
@@ -144,12 +169,14 @@ text = "ยังไม่ต่อ"
 group = 1
 bounds = [494, 392, 150, 24]
 on_click = "db_kind_changed"
+page = 0
 
 [[control]]
 kind = "label"
 id = "host_label"
 text = "เครื่อง"
 bounds = [44, 428, 90, 24]
+page = 0
 
 [[control]]
 kind = "edit"
@@ -157,12 +184,14 @@ id = "db_host"
 text = "127.0.0.1"
 bounds = [140, 426, 250, 26]
 on_change = "db_changed"
+page = 0
 
 [[control]]
 kind = "label"
 id = "port_label"
 text = "พอร์ต"
 bounds = [410, 428, 60, 24]
+page = 0
 
 [[control]]
 kind = "edit"
@@ -170,36 +199,42 @@ id = "db_port"
 text = "3306"
 bounds = [474, 426, 80, 26]
 on_change = "db_changed"
+page = 0
 
 [[control]]
 kind = "label"
 id = "name_label"
 text = "ชื่อฐาน"
 bounds = [44, 462, 90, 24]
+page = 0
 
 [[control]]
 kind = "edit"
 id = "db_name"
 bounds = [140, 460, 250, 26]
 on_change = "db_changed"
+page = 0
 
 [[control]]
 kind = "label"
 id = "user_label"
 text = "ผู้ใช้"
 bounds = [44, 496, 90, 24]
+page = 0
 
 [[control]]
 kind = "edit"
 id = "db_user"
 bounds = [140, 494, 250, 26]
 on_change = "db_changed"
+page = 0
 
 [[control]]
 kind = "label"
 id = "pass_label"
 text = "รหัสผ่าน"
 bounds = [410, 496, 60, 24]
+page = 0
 
 [[control]]
 kind = "edit"
@@ -207,6 +242,7 @@ id = "db_pass"
 password = true
 bounds = [474, 494, 242, 26]
 on_change = "db_changed"
+page = 0
 
 [[control]]
 kind = "button"
@@ -215,6 +251,7 @@ text = "ทดสอบ"
 bounds = [620, 426, 96, 26]
 anchor = "top right"
 on_click = "db_test_clicked"
+page = 0
 
 [[control]]
 kind = "label"
@@ -223,6 +260,7 @@ text = "รหัสผ่านใช้ตอนแปลงเท่านั
 class = "hint"
 bounds = [140, 528, 576, 24]
 anchor = "left top right"
+page = 0
 
 [[control]]
 kind = "label"
@@ -231,6 +269,7 @@ text = "ยังขาด: โฟลเดอร์ต้นทาง"
 class = "hint"
 bounds = [24, 580, 560, 28]
 anchor = "left bottom right"
+page = 0
 
 [[control]]
 kind = "button"
@@ -241,3 +280,165 @@ enabled = false
 bounds = [600, 576, 136, 34]
 anchor = "right bottom"
 on_click = "start_clicked"
+page = 0
+
+[[control]]
+kind = "label"
+id = "steps"
+text = "1 ตั้งค่า  ›  2 ตรวจและแปลง  ›  3 ลองรัน  ›  4 ผล"
+class = "hint"
+bounds = [24, 86, 712, 22]
+anchor = "left top right"
+page = 1
+
+[[control]]
+kind = "label"
+id = "files_stat"
+text = "-"
+class = "stat"
+bounds = [24, 116, 170, 40]
+page = 1
+
+[[control]]
+kind = "label"
+id = "lines_stat"
+text = "-"
+class = "stat"
+bounds = [204, 116, 170, 40]
+page = 1
+
+[[control]]
+kind = "label"
+id = "bad_stat"
+text = "-"
+class = "stat"
+bounds = [384, 116, 170, 40]
+page = 1
+
+[[control]]
+kind = "label"
+id = "hard_stat"
+text = "-"
+class = "stat"
+bounds = [564, 116, 172, 40]
+page = 1
+
+[[control]]
+kind = "label"
+id = "files_caption"
+text = "ไฟล์ PHP"
+class = "hint"
+bounds = [24, 156, 170, 22]
+page = 1
+
+[[control]]
+kind = "label"
+id = "lines_caption"
+text = "บรรทัด"
+class = "hint"
+bounds = [204, 156, 170, 22]
+page = 1
+
+[[control]]
+kind = "label"
+id = "bad_caption"
+text = "อ่านไม่ได้"
+class = "hint"
+bounds = [384, 156, 170, 22]
+page = 1
+
+[[control]]
+kind = "label"
+id = "hard_caption"
+text = "จุดนี้ต้องดู"
+class = "hint"
+bounds = [564, 156, 172, 22]
+page = 1
+
+[[control]]
+kind = "progress"
+id = "work"
+bounds = [24, 188, 712, 8]
+anchor = "left top right"
+page = 1
+
+[[control]]
+kind = "label"
+id = "work_note"
+text = "กำลังเตรียม..."
+bounds = [24, 202, 712, 22]
+anchor = "left top right"
+page = 1
+
+[[control]]
+kind = "list"
+id = "problems"
+columns = [["ไฟล์", 250], ["บรรทัด", 60], ["เรื่อง", 380]]
+bounds = [24, 230, 712, 190]
+anchor = "all"
+on_select = "problem_selected"
+page = 1
+
+[[control]]
+kind = "textarea"
+id = "log"
+bounds = [24, 428, 712, 136]
+anchor = "left right bottom"
+page = 1
+
+[[control]]
+kind = "button"
+id = "back"
+text = "‹ กลับ"
+bounds = [24, 576, 110, 34]
+anchor = "left bottom"
+on_click = "back_clicked"
+page = 1
+
+[[control]]
+kind = "button"
+id = "stop"
+text = "หยุด"
+enabled = false
+bounds = [144, 576, 110, 34]
+anchor = "left bottom"
+on_click = "stop_clicked"
+page = 1
+
+[[control]]
+kind = "button"
+id = "open_out"
+text = "เปิดโฟลเดอร์ผล"
+enabled = false
+bounds = [304, 576, 150, 34]
+anchor = "right bottom"
+on_click = "open_out_clicked"
+page = 1
+
+[[control]]
+kind = "button"
+id = "open_report"
+text = "เปิดรายงาน"
+enabled = false
+bounds = [464, 576, 126, 34]
+anchor = "right bottom"
+on_click = "open_report_clicked"
+page = 1
+
+[[control]]
+kind = "button"
+id = "next"
+text = "ลองรัน ›"
+class = "primary"
+enabled = false
+bounds = [600, 576, 136, 34]
+anchor = "right bottom"
+on_click = "next_clicked"
+page = 1
+
+[[control]]
+kind = "timer"
+id = "pump"
+value = 100
+enabled = false
+on_tick = "pump_ticked"

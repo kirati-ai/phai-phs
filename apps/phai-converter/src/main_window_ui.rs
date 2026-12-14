@@ -17,6 +17,8 @@ use windows::Win32::UI::WindowsAndMessaging as wm;
 pub const TEXTS: &[&str] = &[
     "แปลงโค\u{e49}ดไผ\u{e48} · Phai Converter",
     "เล\u{e37}อกเว\u{e47}บต\u{e49}นทาง ท\u{e35}\u{e48}เก\u{e47}บผล และฐานข\u{e49}อม\u{e39}ล แล\u{e49}วกดเร\u{e34}\u{e48}มแปลง",
+    "Settings",
+    "Convert",
     "1  ต\u{e49}นทาง",
     "ภาษา",
     "ให\u{e49}โปรแกรมด\u{e39}ให\u{e49}",
@@ -40,6 +42,20 @@ pub const TEXTS: &[&str] = &[
     "รห\u{e31}สผ\u{e48}านใช\u{e49}ตอนแปลงเท\u{e48}าน\u{e31}\u{e49}น ไม\u{e48}เข\u{e35}ยนลงไฟล\u{e4c}ใด",
     "ย\u{e31}งขาด: โฟลเดอร\u{e4c}ต\u{e49}นทาง",
     "เร\u{e34}\u{e48}มแปลง",
+    "1 ต\u{e31}\u{e49}งค\u{e48}า  ›  2 ตรวจและแปลง  ›  3 ลองร\u{e31}น  ›  4 ผล",
+    "-",
+    "ไฟล\u{e4c} PHP",
+    "บรรท\u{e31}ด",
+    "อ\u{e48}านไม\u{e48}ได\u{e49}",
+    "จ\u{e38}ดน\u{e35}\u{e49}ต\u{e49}องด\u{e39}",
+    "กำล\u{e31}งเตร\u{e35}ยม...",
+    "ไฟล\u{e4c}",
+    "เร\u{e37}\u{e48}อง",
+    "‹ กล\u{e31}บ",
+    "หย\u{e38}ด",
+    "เป\u{e34}ดโฟลเดอร\u{e4c}ผล",
+    "เป\u{e34}ดรายงาน",
+    "ลองร\u{e31}น ›",
 ];
 
 const ID_LANGUAGE_CHANGED: i32 = 1000;
@@ -51,39 +67,66 @@ const ID_DB_KIND_CHANGED: i32 = 1005;
 const ID_DB_CHANGED: i32 = 1006;
 const ID_DB_TEST_CLICKED: i32 = 1007;
 const ID_START_CLICKED: i32 = 1008;
+const ID_PROBLEM_SELECTED: i32 = 1009;
+const ID_BACK_CLICKED: i32 = 1010;
+const ID_STOP_CLICKED: i32 = 1011;
+const ID_OPEN_OUT_CLICKED: i32 = 1012;
+const ID_OPEN_REPORT_CLICKED: i32 = 1013;
+const ID_NEXT_CLICKED: i32 = 1014;
+const ID_PUMP_TICKED: i32 = 1015;
 const ID_TOOLBAR: i32 = 1999;
 const CONTROL_HEADING: i32 = 2000;
 const CONTROL_SUBHEADING: i32 = 2001;
-const CONTROL_FROM_BOX: i32 = 2002;
-const CONTROL_LANGUAGE_LABEL: i32 = 2003;
-const CONTROL_LANGUAGE: i32 = 2004;
-const CONTROL_FROM_LABEL: i32 = 2005;
-const CONTROL_FROM_FOLDER: i32 = 2006;
-const CONTROL_FROM_BROWSE: i32 = 2007;
-const CONTROL_FROM_NOTE: i32 = 2008;
-const CONTROL_TO_BOX: i32 = 2009;
-const CONTROL_TO_LABEL: i32 = 2010;
-const CONTROL_TO_FOLDER: i32 = 2011;
-const CONTROL_TO_BROWSE: i32 = 2012;
-const CONTROL_TO_NOTE: i32 = 2013;
-const CONTROL_DB_BOX: i32 = 2014;
-const CONTROL_DB_KEEP: i32 = 2015;
-const CONTROL_DB_MOVE: i32 = 2016;
-const CONTROL_DB_NONE: i32 = 2017;
-const CONTROL_HOST_LABEL: i32 = 2018;
-const CONTROL_DB_HOST: i32 = 2019;
-const CONTROL_PORT_LABEL: i32 = 2020;
-const CONTROL_DB_PORT: i32 = 2021;
-const CONTROL_NAME_LABEL: i32 = 2022;
-const CONTROL_DB_NAME: i32 = 2023;
-const CONTROL_USER_LABEL: i32 = 2024;
-const CONTROL_DB_USER: i32 = 2025;
-const CONTROL_PASS_LABEL: i32 = 2026;
-const CONTROL_DB_PASS: i32 = 2027;
-const CONTROL_DB_TEST: i32 = 2028;
-const CONTROL_DB_NOTE: i32 = 2029;
-const CONTROL_READY_NOTE: i32 = 2030;
-const CONTROL_START: i32 = 2031;
+const CONTROL_PAGES: i32 = 2002;
+const CONTROL_FROM_BOX: i32 = 2003;
+const CONTROL_LANGUAGE_LABEL: i32 = 2004;
+const CONTROL_LANGUAGE: i32 = 2005;
+const CONTROL_FROM_LABEL: i32 = 2006;
+const CONTROL_FROM_FOLDER: i32 = 2007;
+const CONTROL_FROM_BROWSE: i32 = 2008;
+const CONTROL_FROM_NOTE: i32 = 2009;
+const CONTROL_TO_BOX: i32 = 2010;
+const CONTROL_TO_LABEL: i32 = 2011;
+const CONTROL_TO_FOLDER: i32 = 2012;
+const CONTROL_TO_BROWSE: i32 = 2013;
+const CONTROL_TO_NOTE: i32 = 2014;
+const CONTROL_DB_BOX: i32 = 2015;
+const CONTROL_DB_KEEP: i32 = 2016;
+const CONTROL_DB_MOVE: i32 = 2017;
+const CONTROL_DB_NONE: i32 = 2018;
+const CONTROL_HOST_LABEL: i32 = 2019;
+const CONTROL_DB_HOST: i32 = 2020;
+const CONTROL_PORT_LABEL: i32 = 2021;
+const CONTROL_DB_PORT: i32 = 2022;
+const CONTROL_NAME_LABEL: i32 = 2023;
+const CONTROL_DB_NAME: i32 = 2024;
+const CONTROL_USER_LABEL: i32 = 2025;
+const CONTROL_DB_USER: i32 = 2026;
+const CONTROL_PASS_LABEL: i32 = 2027;
+const CONTROL_DB_PASS: i32 = 2028;
+const CONTROL_DB_TEST: i32 = 2029;
+const CONTROL_DB_NOTE: i32 = 2030;
+const CONTROL_READY_NOTE: i32 = 2031;
+const CONTROL_START: i32 = 2032;
+const CONTROL_STEPS: i32 = 2033;
+const CONTROL_FILES_STAT: i32 = 2034;
+const CONTROL_LINES_STAT: i32 = 2035;
+const CONTROL_BAD_STAT: i32 = 2036;
+const CONTROL_HARD_STAT: i32 = 2037;
+const CONTROL_FILES_CAPTION: i32 = 2038;
+const CONTROL_LINES_CAPTION: i32 = 2039;
+const CONTROL_BAD_CAPTION: i32 = 2040;
+const CONTROL_HARD_CAPTION: i32 = 2041;
+const CONTROL_WORK: i32 = 2042;
+const CONTROL_WORK_NOTE: i32 = 2043;
+const CONTROL_PROBLEMS: i32 = 2044;
+const CONTROL_LOG: i32 = 2045;
+const CONTROL_BACK: i32 = 2046;
+const CONTROL_STOP: i32 = 2047;
+const CONTROL_OPEN_OUT: i32 = 2048;
+const CONTROL_OPEN_REPORT: i32 = 2049;
+const CONTROL_NEXT: i32 = 2050;
+const CONTROL_PUMP: i32 = 2051;
 
 /// The window and every control in it, by the ids the form gives them.
 pub struct MainWindowUi {
@@ -95,6 +138,9 @@ pub struct MainWindowUi {
     /// The Label `subheading` on this window: `ui.subheading.` lists what it can do.
     /// ไทย: Label ชื่อ subheading บนหน้าต่างนี้ - พิมพ์ ui.subheading. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
     pub subheading: phai_ui::ctl::Label,
+    /// The TabControl `pages` on this window: `ui.pages.` lists what it can do.
+    /// ไทย: TabControl ชื่อ pages บนหน้าต่างนี้ - พิมพ์ ui.pages. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
+    pub pages: phai_ui::ctl::TabControl,
     /// The GroupBox `from_box` on this window: `ui.from_box.` lists what it can do.
     /// ไทย: GroupBox ชื่อ from_box บนหน้าต่างนี้ - พิมพ์ ui.from_box. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
     pub from_box: phai_ui::ctl::GroupBox,
@@ -185,6 +231,63 @@ pub struct MainWindowUi {
     /// The Button `start` on this window: `ui.start.` lists what it can do.
     /// ไทย: Button ชื่อ start บนหน้าต่างนี้ - พิมพ์ ui.start. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
     pub start: phai_ui::ctl::Button,
+    /// The Label `steps` on this window: `ui.steps.` lists what it can do.
+    /// ไทย: Label ชื่อ steps บนหน้าต่างนี้ - พิมพ์ ui.steps. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
+    pub steps: phai_ui::ctl::Label,
+    /// The Label `files_stat` on this window: `ui.files_stat.` lists what it can do.
+    /// ไทย: Label ชื่อ files_stat บนหน้าต่างนี้ - พิมพ์ ui.files_stat. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
+    pub files_stat: phai_ui::ctl::Label,
+    /// The Label `lines_stat` on this window: `ui.lines_stat.` lists what it can do.
+    /// ไทย: Label ชื่อ lines_stat บนหน้าต่างนี้ - พิมพ์ ui.lines_stat. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
+    pub lines_stat: phai_ui::ctl::Label,
+    /// The Label `bad_stat` on this window: `ui.bad_stat.` lists what it can do.
+    /// ไทย: Label ชื่อ bad_stat บนหน้าต่างนี้ - พิมพ์ ui.bad_stat. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
+    pub bad_stat: phai_ui::ctl::Label,
+    /// The Label `hard_stat` on this window: `ui.hard_stat.` lists what it can do.
+    /// ไทย: Label ชื่อ hard_stat บนหน้าต่างนี้ - พิมพ์ ui.hard_stat. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
+    pub hard_stat: phai_ui::ctl::Label,
+    /// The Label `files_caption` on this window: `ui.files_caption.` lists what it can do.
+    /// ไทย: Label ชื่อ files_caption บนหน้าต่างนี้ - พิมพ์ ui.files_caption. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
+    pub files_caption: phai_ui::ctl::Label,
+    /// The Label `lines_caption` on this window: `ui.lines_caption.` lists what it can do.
+    /// ไทย: Label ชื่อ lines_caption บนหน้าต่างนี้ - พิมพ์ ui.lines_caption. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
+    pub lines_caption: phai_ui::ctl::Label,
+    /// The Label `bad_caption` on this window: `ui.bad_caption.` lists what it can do.
+    /// ไทย: Label ชื่อ bad_caption บนหน้าต่างนี้ - พิมพ์ ui.bad_caption. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
+    pub bad_caption: phai_ui::ctl::Label,
+    /// The Label `hard_caption` on this window: `ui.hard_caption.` lists what it can do.
+    /// ไทย: Label ชื่อ hard_caption บนหน้าต่างนี้ - พิมพ์ ui.hard_caption. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
+    pub hard_caption: phai_ui::ctl::Label,
+    /// The ProgressBar `work` on this window: `ui.work.` lists what it can do.
+    /// ไทย: ProgressBar ชื่อ work บนหน้าต่างนี้ - พิมพ์ ui.work. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
+    pub work: phai_ui::ctl::ProgressBar,
+    /// The Label `work_note` on this window: `ui.work_note.` lists what it can do.
+    /// ไทย: Label ชื่อ work_note บนหน้าต่างนี้ - พิมพ์ ui.work_note. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
+    pub work_note: phai_ui::ctl::Label,
+    /// The ListView `problems` on this window: `ui.problems.` lists what it can do.
+    /// ไทย: ListView ชื่อ problems บนหน้าต่างนี้ - พิมพ์ ui.problems. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
+    pub problems: phai_ui::ctl::ListView,
+    /// The TextBox `log` on this window: `ui.log.` lists what it can do.
+    /// ไทย: TextBox ชื่อ log บนหน้าต่างนี้ - พิมพ์ ui.log. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
+    pub log: phai_ui::ctl::TextBox,
+    /// The Button `back` on this window: `ui.back.` lists what it can do.
+    /// ไทย: Button ชื่อ back บนหน้าต่างนี้ - พิมพ์ ui.back. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
+    pub back: phai_ui::ctl::Button,
+    /// The Button `stop` on this window: `ui.stop.` lists what it can do.
+    /// ไทย: Button ชื่อ stop บนหน้าต่างนี้ - พิมพ์ ui.stop. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
+    pub stop: phai_ui::ctl::Button,
+    /// The Button `open_out` on this window: `ui.open_out.` lists what it can do.
+    /// ไทย: Button ชื่อ open_out บนหน้าต่างนี้ - พิมพ์ ui.open_out. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
+    pub open_out: phai_ui::ctl::Button,
+    /// The Button `open_report` on this window: `ui.open_report.` lists what it can do.
+    /// ไทย: Button ชื่อ open_report บนหน้าต่างนี้ - พิมพ์ ui.open_report. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
+    pub open_report: phai_ui::ctl::Button,
+    /// The Button `next` on this window: `ui.next.` lists what it can do.
+    /// ไทย: Button ชื่อ next บนหน้าต่างนี้ - พิมพ์ ui.next. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
+    pub next: phai_ui::ctl::Button,
+    /// The Timer `pump` on this window: `ui.pump.` lists what it can do.
+    /// ไทย: Timer ชื่อ pump บนหน้าต่างนี้ - พิมพ์ ui.pump. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
+    pub pump: phai_ui::ctl::Timer,
     layout: Layout,
 }
 
@@ -201,6 +304,14 @@ pub trait MainWindowEvents {
     fn db_changed(&mut self, ui: &MainWindowUi) {}
     fn db_test_clicked(&mut self, ui: &MainWindowUi) {}
     fn start_clicked(&mut self, ui: &MainWindowUi) {}
+    fn problem_selected(&mut self, ui: &MainWindowUi) {}
+    fn back_clicked(&mut self, ui: &MainWindowUi) {}
+    fn stop_clicked(&mut self, ui: &MainWindowUi) {}
+    fn open_out_clicked(&mut self, ui: &MainWindowUi) {}
+    fn open_report_clicked(&mut self, ui: &MainWindowUi) {}
+    fn next_clicked(&mut self, ui: &MainWindowUi) {}
+    fn pump_ticked(&mut self, ui: &MainWindowUi) {}
+    fn closed(&mut self, ui: &MainWindowUi) {}
 }
 
 struct Host<E> {
@@ -274,6 +385,8 @@ impl MainWindowUi {
             let ui = Self::build(hwnd);
             let mut host = Box::new(Host { ui, events, main });
             host.events.loaded(&host.ui);
+            let shown = win::visible_flag(host.ui.pages.hwnd());
+            host.ui.show_page(if shown { host.ui.pages.selected_index() } else { usize::MAX });
             win::set_state(hwnd, host);
             win::theme_frame(hwnd);
             let style = wm::GetWindowLongW(hwnd, wm::GWL_STYLE) as u32;
@@ -314,6 +427,10 @@ impl MainWindowUi {
         let subheading = win::label(hwnd, t("เล\u{e37}อกเว\u{e47}บต\u{e49}นทาง ท\u{e35}\u{e48}เก\u{e47}บผล และฐานข\u{e49}อม\u{e39}ล แล\u{e49}วกดเร\u{e34}\u{e48}มแปลง"), CONTROL_SUBHEADING, font);
         win::set_css(subheading, "hint", "subheading");
         layout.add(subheading, Item { bounds: Rect::new(24, 52, 712, 22), dock: Dock::None, anchor: Anchor { left: true, top: true, right: true, bottom: false } });
+        let pages = controls::tabs(hwnd, CONTROL_PAGES, font, &[t("Settings"), t("Convert")]);
+        win::set_css(pages, "", "pages");
+        win::set_held(pages, true);
+        layout.add(pages, Item { bounds: Rect::new(24, 80, 712, 30), dock: Dock::None, anchor: Anchor { left: true, top: true, right: false, bottom: false } });
         let from_box = controls::group(hwnd, t("1  ต\u{e49}นทาง"), CONTROL_FROM_BOX, font);
         win::set_css(from_box, "card", "from_box");
         layout.add(from_box, Item { bounds: Rect::new(24, 86, 712, 150), dock: Dock::None, anchor: Anchor { left: true, top: true, right: true, bottom: false } });
@@ -405,11 +522,89 @@ impl MainWindowUi {
         win::set_css(start, "primary", "start");
         win::enable(start, false);
         layout.add(start, Item { bounds: Rect::new(600, 576, 136, 34), dock: Dock::None, anchor: Anchor { left: false, top: false, right: true, bottom: true } });
+        let steps = win::label(hwnd, t("1 ต\u{e31}\u{e49}งค\u{e48}า  ›  2 ตรวจและแปลง  ›  3 ลองร\u{e31}น  ›  4 ผล"), CONTROL_STEPS, font);
+        win::set_css(steps, "hint", "steps");
+        win::show_on_page(steps, false);
+        layout.add(steps, Item { bounds: Rect::new(24, 86, 712, 22), dock: Dock::None, anchor: Anchor { left: true, top: true, right: true, bottom: false } });
+        let files_stat = win::label(hwnd, t("-"), CONTROL_FILES_STAT, font);
+        win::set_css(files_stat, "stat", "files_stat");
+        win::show_on_page(files_stat, false);
+        layout.add(files_stat, Item { bounds: Rect::new(24, 116, 170, 40), dock: Dock::None, anchor: Anchor { left: true, top: true, right: false, bottom: false } });
+        let lines_stat = win::label(hwnd, t("-"), CONTROL_LINES_STAT, font);
+        win::set_css(lines_stat, "stat", "lines_stat");
+        win::show_on_page(lines_stat, false);
+        layout.add(lines_stat, Item { bounds: Rect::new(204, 116, 170, 40), dock: Dock::None, anchor: Anchor { left: true, top: true, right: false, bottom: false } });
+        let bad_stat = win::label(hwnd, t("-"), CONTROL_BAD_STAT, font);
+        win::set_css(bad_stat, "stat", "bad_stat");
+        win::show_on_page(bad_stat, false);
+        layout.add(bad_stat, Item { bounds: Rect::new(384, 116, 170, 40), dock: Dock::None, anchor: Anchor { left: true, top: true, right: false, bottom: false } });
+        let hard_stat = win::label(hwnd, t("-"), CONTROL_HARD_STAT, font);
+        win::set_css(hard_stat, "stat", "hard_stat");
+        win::show_on_page(hard_stat, false);
+        layout.add(hard_stat, Item { bounds: Rect::new(564, 116, 172, 40), dock: Dock::None, anchor: Anchor { left: true, top: true, right: false, bottom: false } });
+        let files_caption = win::label(hwnd, t("ไฟล\u{e4c} PHP"), CONTROL_FILES_CAPTION, font);
+        win::set_css(files_caption, "hint", "files_caption");
+        win::show_on_page(files_caption, false);
+        layout.add(files_caption, Item { bounds: Rect::new(24, 156, 170, 22), dock: Dock::None, anchor: Anchor { left: true, top: true, right: false, bottom: false } });
+        let lines_caption = win::label(hwnd, t("บรรท\u{e31}ด"), CONTROL_LINES_CAPTION, font);
+        win::set_css(lines_caption, "hint", "lines_caption");
+        win::show_on_page(lines_caption, false);
+        layout.add(lines_caption, Item { bounds: Rect::new(204, 156, 170, 22), dock: Dock::None, anchor: Anchor { left: true, top: true, right: false, bottom: false } });
+        let bad_caption = win::label(hwnd, t("อ\u{e48}านไม\u{e48}ได\u{e49}"), CONTROL_BAD_CAPTION, font);
+        win::set_css(bad_caption, "hint", "bad_caption");
+        win::show_on_page(bad_caption, false);
+        layout.add(bad_caption, Item { bounds: Rect::new(384, 156, 170, 22), dock: Dock::None, anchor: Anchor { left: true, top: true, right: false, bottom: false } });
+        let hard_caption = win::label(hwnd, t("จ\u{e38}ดน\u{e35}\u{e49}ต\u{e49}องด\u{e39}"), CONTROL_HARD_CAPTION, font);
+        win::set_css(hard_caption, "hint", "hard_caption");
+        win::show_on_page(hard_caption, false);
+        layout.add(hard_caption, Item { bounds: Rect::new(564, 156, 172, 22), dock: Dock::None, anchor: Anchor { left: true, top: true, right: false, bottom: false } });
+        let work = win::progress(hwnd, CONTROL_WORK, 0, 100, 0);
+        win::set_css(work, "", "work");
+        win::show_on_page(work, false);
+        layout.add(work, Item { bounds: Rect::new(24, 188, 712, 8), dock: Dock::None, anchor: Anchor { left: true, top: true, right: true, bottom: false } });
+        let work_note = win::label(hwnd, t("กำล\u{e31}งเตร\u{e35}ยม..."), CONTROL_WORK_NOTE, font);
+        win::set_css(work_note, "", "work_note");
+        win::show_on_page(work_note, false);
+        layout.add(work_note, Item { bounds: Rect::new(24, 202, 712, 22), dock: Dock::None, anchor: Anchor { left: true, top: true, right: true, bottom: false } });
+        let problems = win::list(hwnd, CONTROL_PROBLEMS, font, &[(t("ไฟล\u{e4c}"), 250), (t("บรรท\u{e31}ด"), 60), (t("เร\u{e37}\u{e48}อง"), 380)]);
+        win::set_css(problems, "", "problems");
+        win::show_on_page(problems, false);
+        layout.add(problems, Item { bounds: Rect::new(24, 230, 712, 190), dock: Dock::None, anchor: Anchor { left: true, top: true, right: true, bottom: true } });
+        let log = win::textarea_with(hwnd, "", CONTROL_LOG, font, true, "vertical");
+        win::set_css(log, "", "log");
+        win::show_on_page(log, false);
+        layout.add(log, Item { bounds: Rect::new(24, 428, 712, 136), dock: Dock::None, anchor: Anchor { left: true, top: false, right: true, bottom: true } });
+        let back = win::button(hwnd, t("‹ กล\u{e31}บ"), CONTROL_BACK, font, false);
+        win::set_css(back, "", "back");
+        win::show_on_page(back, false);
+        layout.add(back, Item { bounds: Rect::new(24, 576, 110, 34), dock: Dock::None, anchor: Anchor { left: true, top: false, right: false, bottom: true } });
+        let stop = win::button(hwnd, t("หย\u{e38}ด"), CONTROL_STOP, font, false);
+        win::set_css(stop, "", "stop");
+        win::enable(stop, false);
+        win::show_on_page(stop, false);
+        layout.add(stop, Item { bounds: Rect::new(144, 576, 110, 34), dock: Dock::None, anchor: Anchor { left: true, top: false, right: false, bottom: true } });
+        let open_out = win::button(hwnd, t("เป\u{e34}ดโฟลเดอร\u{e4c}ผล"), CONTROL_OPEN_OUT, font, false);
+        win::set_css(open_out, "", "open_out");
+        win::enable(open_out, false);
+        win::show_on_page(open_out, false);
+        layout.add(open_out, Item { bounds: Rect::new(304, 576, 150, 34), dock: Dock::None, anchor: Anchor { left: false, top: false, right: true, bottom: true } });
+        let open_report = win::button(hwnd, t("เป\u{e34}ดรายงาน"), CONTROL_OPEN_REPORT, font, false);
+        win::set_css(open_report, "", "open_report");
+        win::enable(open_report, false);
+        win::show_on_page(open_report, false);
+        layout.add(open_report, Item { bounds: Rect::new(464, 576, 126, 34), dock: Dock::None, anchor: Anchor { left: false, top: false, right: true, bottom: true } });
+        let next = win::button(hwnd, t("ลองร\u{e31}น ›"), CONTROL_NEXT, font, false);
+        win::set_css(next, "primary", "next");
+        win::enable(next, false);
+        win::show_on_page(next, false);
+        layout.add(next, Item { bounds: Rect::new(600, 576, 136, 34), dock: Dock::None, anchor: Anchor { left: false, top: false, right: true, bottom: true } });
+        let pump = phai_ui::ctl::Timer::new(hwnd, CONTROL_PUMP, 100, false);
         MainWindowUi {
             hwnd,
             font,
             heading: phai_ui::ctl::Label(heading),
             subheading: phai_ui::ctl::Label(subheading),
+            pages: phai_ui::ctl::TabControl(pages),
             from_box: phai_ui::ctl::GroupBox(from_box),
             language_label: phai_ui::ctl::Label(language_label),
             language: phai_ui::ctl::ComboBox(language),
@@ -440,6 +635,25 @@ impl MainWindowUi {
             db_note: phai_ui::ctl::Label(db_note),
             ready_note: phai_ui::ctl::Label(ready_note),
             start: phai_ui::ctl::Button(start),
+            steps: phai_ui::ctl::Label(steps),
+            files_stat: phai_ui::ctl::Label(files_stat),
+            lines_stat: phai_ui::ctl::Label(lines_stat),
+            bad_stat: phai_ui::ctl::Label(bad_stat),
+            hard_stat: phai_ui::ctl::Label(hard_stat),
+            files_caption: phai_ui::ctl::Label(files_caption),
+            lines_caption: phai_ui::ctl::Label(lines_caption),
+            bad_caption: phai_ui::ctl::Label(bad_caption),
+            hard_caption: phai_ui::ctl::Label(hard_caption),
+            work: phai_ui::ctl::ProgressBar(work),
+            work_note: phai_ui::ctl::Label(work_note),
+            problems: phai_ui::ctl::ListView(problems),
+            log: phai_ui::ctl::TextBox(log),
+            back: phai_ui::ctl::Button(back),
+            stop: phai_ui::ctl::Button(stop),
+            open_out: phai_ui::ctl::Button(open_out),
+            open_report: phai_ui::ctl::Button(open_report),
+            next: phai_ui::ctl::Button(next),
+            pump,
             layout,
         }
     }
@@ -596,6 +810,7 @@ impl MainWindowUi {
         win::set_text(self.hwnd, t("แปลงโค\u{e49}ดไผ\u{e48} · Phai Converter"));
         win::set_text(self.heading, t("แปลงโค\u{e49}ดไผ\u{e48} · Phai Converter"));
         win::set_text(self.subheading, t("เล\u{e37}อกเว\u{e47}บต\u{e49}นทาง ท\u{e35}\u{e48}เก\u{e47}บผล และฐานข\u{e49}อม\u{e39}ล แล\u{e49}วกดเร\u{e34}\u{e48}มแปลง"));
+        controls::tabs_relabel(self.pages.hwnd(), &[t("Settings"), t("Convert")]);
         win::set_text(self.from_box, t("1  ต\u{e49}นทาง"));
         win::set_text(self.language_label, t("ภาษา"));
         win::set_text(self.from_label, t("โฟลเดอร\u{e4c}"));
@@ -618,6 +833,76 @@ impl MainWindowUi {
         win::set_text(self.db_note, t("รห\u{e31}สผ\u{e48}านใช\u{e49}ตอนแปลงเท\u{e48}าน\u{e31}\u{e49}น ไม\u{e48}เข\u{e35}ยนลงไฟล\u{e4c}ใด"));
         win::set_text(self.ready_note, t("ย\u{e31}งขาด: โฟลเดอร\u{e4c}ต\u{e49}นทาง"));
         win::set_text(self.start, t("เร\u{e34}\u{e48}มแปลง"));
+        win::set_text(self.steps, t("1 ต\u{e31}\u{e49}งค\u{e48}า  ›  2 ตรวจและแปลง  ›  3 ลองร\u{e31}น  ›  4 ผล"));
+        win::set_text(self.files_stat, t("-"));
+        win::set_text(self.lines_stat, t("-"));
+        win::set_text(self.bad_stat, t("-"));
+        win::set_text(self.hard_stat, t("-"));
+        win::set_text(self.files_caption, t("ไฟล\u{e4c} PHP"));
+        win::set_text(self.lines_caption, t("บรรท\u{e31}ด"));
+        win::set_text(self.bad_caption, t("อ\u{e48}านไม\u{e48}ได\u{e49}"));
+        win::set_text(self.hard_caption, t("จ\u{e38}ดน\u{e35}\u{e49}ต\u{e49}องด\u{e39}"));
+        win::set_text(self.work_note, t("กำล\u{e31}งเตร\u{e35}ยม..."));
+        win::set_text(self.back, t("‹ กล\u{e31}บ"));
+        win::set_text(self.stop, t("หย\u{e38}ด"));
+        win::set_text(self.open_out, t("เป\u{e34}ดโฟลเดอร\u{e4c}ผล"));
+        win::set_text(self.open_report, t("เป\u{e34}ดรายงาน"));
+        win::set_text(self.next, t("ลองร\u{e31}น ›"));
+    }
+
+    /// Shows the controls of pages's chosen page and hides its others.
+    /// Drawn once when all have changed, so the page does not flicker.
+    fn show_page(&self, page: usize) {
+        win::without_flicker(self.hwnd, || {
+            win::show_on_page(self.from_box, page == 0);
+            win::show_on_page(self.language_label, page == 0);
+            win::show_on_page(self.language, page == 0);
+            win::show_on_page(self.from_label, page == 0);
+            win::show_on_page(self.from_folder, page == 0);
+            win::show_on_page(self.from_browse, page == 0);
+            win::show_on_page(self.from_note, page == 0);
+            win::show_on_page(self.to_box, page == 0);
+            win::show_on_page(self.to_label, page == 0);
+            win::show_on_page(self.to_folder, page == 0);
+            win::show_on_page(self.to_browse, page == 0);
+            win::show_on_page(self.to_note, page == 0);
+            win::show_on_page(self.db_box, page == 0);
+            win::show_on_page(self.db_keep, page == 0);
+            win::show_on_page(self.db_move, page == 0);
+            win::show_on_page(self.db_none, page == 0);
+            win::show_on_page(self.host_label, page == 0);
+            win::show_on_page(self.db_host, page == 0);
+            win::show_on_page(self.port_label, page == 0);
+            win::show_on_page(self.db_port, page == 0);
+            win::show_on_page(self.name_label, page == 0);
+            win::show_on_page(self.db_name, page == 0);
+            win::show_on_page(self.user_label, page == 0);
+            win::show_on_page(self.db_user, page == 0);
+            win::show_on_page(self.pass_label, page == 0);
+            win::show_on_page(self.db_pass, page == 0);
+            win::show_on_page(self.db_test, page == 0);
+            win::show_on_page(self.db_note, page == 0);
+            win::show_on_page(self.ready_note, page == 0);
+            win::show_on_page(self.start, page == 0);
+            win::show_on_page(self.steps, page == 1);
+            win::show_on_page(self.files_stat, page == 1);
+            win::show_on_page(self.lines_stat, page == 1);
+            win::show_on_page(self.bad_stat, page == 1);
+            win::show_on_page(self.hard_stat, page == 1);
+            win::show_on_page(self.files_caption, page == 1);
+            win::show_on_page(self.lines_caption, page == 1);
+            win::show_on_page(self.bad_caption, page == 1);
+            win::show_on_page(self.hard_caption, page == 1);
+            win::show_on_page(self.work, page == 1);
+            win::show_on_page(self.work_note, page == 1);
+            win::show_on_page(self.problems, page == 1);
+            win::show_on_page(self.log, page == 1);
+            win::show_on_page(self.back, page == 1);
+            win::show_on_page(self.stop, page == 1);
+            win::show_on_page(self.open_out, page == 1);
+            win::show_on_page(self.open_report, page == 1);
+            win::show_on_page(self.next, page == 1);
+        });
     }
 }
 
@@ -636,6 +921,7 @@ extern "system" fn proc_<E: MainWindowEvents + 'static>(hwnd: HWND, msg: u32, w:
             let (id, code) = (win::loword(w.0) as i32, win::hiword(w.0));
             let Host { ui, events, .. } = host;
             match id {
+                CONTROL_PAGES => { ui.show_page(code as usize); }
                 CONTROL_LANGUAGE if code == 1 => events.language_changed(ui), // CBN_SELCHANGE
                 CONTROL_FROM_FOLDER if code == 0x0300 => events.from_changed(ui), // EN_CHANGE, win::VALUE_CHANGED
                 CONTROL_FROM_BROWSE if code == 0 => events.from_browse_clicked(ui),
@@ -651,9 +937,34 @@ extern "system" fn proc_<E: MainWindowEvents + 'static>(hwnd: HWND, msg: u32, w:
                 CONTROL_DB_PASS if code == 0x0300 => events.db_changed(ui), // EN_CHANGE, win::VALUE_CHANGED
                 CONTROL_DB_TEST if code == 0 => events.db_test_clicked(ui),
                 CONTROL_START if code == 0 => events.start_clicked(ui),
+                CONTROL_BACK if code == 0 => events.back_clicked(ui),
+                CONTROL_STOP if code == 0 => events.stop_clicked(ui),
+                CONTROL_OPEN_OUT if code == 0 => events.open_out_clicked(ui),
+                CONTROL_OPEN_REPORT if code == 0 => events.open_report_clicked(ui),
+                CONTROL_NEXT if code == 0 => events.next_clicked(ui),
                 _ => {}
             }
             LRESULT(0)
+        }
+        wm::WM_TIMER => {
+            let Host { ui, events, .. } = host;
+            match w.0 as i32 {
+                CONTROL_PUMP => events.pump_ticked(ui),
+                _ => {}
+            }
+            LRESULT(0)
+        }
+        wm::WM_NOTIFY => {
+            use windows::Win32::UI::Controls as cc;
+            let hdr = unsafe { &*(l.0 as *const cc::NMHDR) };
+            let Host { ui, events, .. } = host;
+            if hdr.idFrom == CONTROL_PROBLEMS as usize && hdr.code == cc::LVN_ITEMCHANGED {
+                let it = unsafe { &*(l.0 as *const cc::NMLISTVIEW) };
+                if it.uNewState & cc::LVIS_SELECTED.0 != 0 && it.uOldState & cc::LVIS_SELECTED.0 == 0 {
+                    events.problem_selected(ui);
+                }
+            }
+            win::def(hwnd, msg, w, l)
         }
         phai_ui::invoke::WM_INVOKE => {
             // Work handed over from another thread (begin_invoke, invoke).
@@ -673,6 +984,7 @@ extern "system" fn proc_<E: MainWindowEvents + 'static>(hwnd: HWND, msg: u32, w:
             LRESULT(0)
         }
         wm::WM_DESTROY => {
+            host.events.closed(&host.ui);
             // The program ends with its main window; a window shown over another only closes.
             if host.main {
                 unsafe { wm::PostQuitMessage(0) };
