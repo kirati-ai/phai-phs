@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::run::{self, Checked, DbMove, Shared};
+use crate::run::{self, Checked, DbMove, FileRow, Shared};
 
 /// The log keeps this many lines at most (then its older half goes).
 const LOG_LINES: usize = 2000;
@@ -37,8 +37,10 @@ pub struct MainWindow {
     run: Option<Arc<Mutex<Shared>>>,
     /// The log's lines, kept to cut it to `LOG_LINES`.
     shown: usize,
-    /// What the check found, for the list's rows.
-    checked: Option<Checked>,
+    /// Every file and what became of it, the grid's rows.
+    files: Vec<FileRow>,
+    /// The source folder of the run shown (the code view reads its files).
+    src: PathBuf,
     /// The step shown last (1 check, 2 convert, 3 database).
     step: u8,
 }
@@ -253,23 +255,103 @@ impl MainWindow {
         ui.lines_stat.set_text(&n(c.lines));
         ui.bad_stat.set_text(&n(c.bad));
         ui.hard_stat.set_text(&n(c.hard));
-        ui.problems.items_clear();
-        for r in &c.rows {
-            ui.problems.items_add(&[&r.file, &r.line.to_string(), &r.what]);
-        }
-        let more = c.bad + c.hard - c.rows.len();
         let tis = if c.tis620 > 0 { format!(", TIS-620 {} ไฟล์ (แปลงเป็น UTF-8 ให้)", c.tis620) } else { String::new() };
         self.say(ui, &format!("ตรวจแล้ว: {} · {} ไฟล์{tis}", c.platform, c.files));
-        if more > 0 {
-            self.say(ui, &format!("รายการแสดง {} จุดแรก อีก {more} จุดอยู่ในรายงาน CONVERT.md", c.rows.len()));
+        self.files = c.files_rows;
+        self.fill(ui);
+    }
+
+    /// The grid again from `files`: the files with something to say first, then by name.
+    fn fill(&mut self, ui: &MainWindowUi) {
+        self.files.sort_by(|a, b| {
+            let rank = |f: &FileRow| if f.error.is_some() { 0 } else if f.spots.is_empty() { 2 } else { 1 };
+            rank(a).cmp(&rank(b)).then_with(|| a.file.cmp(&b.file))
+        });
+        let rows: Vec<Vec<String>> = self
+            .files
+            .iter()
+            .map(|f| {
+                let look = f.spots.len() + f.error.is_some() as usize;
+                vec![f.status(), f.file.clone(), f.lines.to_string(), if look == 0 { String::new() } else { look.to_string() }, f.classes.to_string(), f.functions.to_string()]
+            })
+            .collect();
+        ui.files.fill(&rows);
+        let look = self.files.iter().filter(|f| f.error.is_some() || !f.spots.is_empty()).count();
+        ui.hard_stat.set_text(&self.files.iter().map(|f| f.spots.len()).sum::<usize>().to_string());
+        ui.detail.set_text(&format!("{} ไฟล์ต้องดู จาก {} · คลิกไฟล์เพื่อดูโค้ดและจุดที่ต้องดู", look, self.files.len()));
+    }
+
+    /// The writer's remarks added to their files' places (each once).
+    fn add_remarks(&mut self, ui: &MainWindowUi, found: Vec<(String, u32, String)>) {
+        let at: std::collections::HashMap<String, usize> = self.files.iter().enumerate().map(|(i, f)| (f.file.clone(), i)).collect();
+        let mut added = 0;
+        for (file, line, why) in found {
+            if let Some(&i) = at.get(&file) {
+                let spots = &mut self.files[i].spots;
+                if !spots.iter().any(|(l, w)| *l == line && *w == why) {
+                    spots.push((line, why));
+                    added += 1;
+                }
+            }
         }
-        self.checked = Some(c);
+        for f in &mut self.files {
+            f.spots.sort();
+        }
+        if added > 0 {
+            self.say(ui, &format!("จุดที่เขียนเป็น Rust ไม่ได้: {added} จุด (มี remark ในไฟล์ .rs ตรงจุดนั้น)"));
+        }
+        self.fill(ui);
+    }
+
+    /// The code view: the file numbered, each place to look at marked with ▶ and its why under it;
+    /// the first one chosen and scrolled to.
+    fn show_file(&mut self, ui: &MainWindowUi, f: &FileRow) {
+        let path = self.src.join(&f.file);
+        let bytes = std::fs::read(&path).unwrap_or_default();
+        let (text, _) = phs_convert::text_of(&bytes);
+        let mut marks: std::collections::BTreeMap<u32, Vec<String>> = std::collections::BTreeMap::new();
+        for (l, w) in &f.spots {
+            marks.entry(*l).or_default().push(w.clone());
+        }
+        if let Some((l, w)) = &f.error {
+            marks.entry(*l).or_default().push(format!("อ่านไม่ได้: {w}"));
+        }
+        let mut out = String::new();
+        let mut first: Option<(usize, usize)> = None;
+        // a file of tens of thousands of lines is shown up to 20,000 of them
+        for (i, line) in text.lines().take(20_000).enumerate() {
+            let n = i as u32 + 1;
+            let here = marks.get(&n);
+            let row = format!("{} {:>5}  {}\r\n", if here.is_some() { "▶" } else { " " }, n, line.trim_end());
+            if here.is_some() && first.is_none() {
+                first = Some((out.encode_utf16().count(), row.encode_utf16().count().saturating_sub(2)));
+            }
+            out.push_str(&row);
+            for w in here.into_iter().flatten() {
+                out.push_str(&format!("         ⚠ {w}\r\n"));
+            }
+        }
+        ui.log.set_visible(false);
+        ui.code.set_visible(true);
+        ui.code.set_text(&out);
+        if let Some((at, len)) = first {
+            ui.code.select(at, len);
+            ui.code.scroll_to_caret();
+        }
+        let why = match (&f.error, f.spots.len()) {
+            (Some((l, w)), _) => format!("{}: อ่านไม่ได้ที่บรรทัด {l}: {w}", f.file),
+            (None, 0) => format!("{}: แปลงได้ ไม่มีจุดที่ต้องดู", f.file),
+            (None, n) => format!("{}: {n} จุดต้องดู (▶ ในโค้ด) · remark อยู่ในไฟล์ .rs ที่แปลงแล้วด้วย", f.file),
+        };
+        ui.detail.set_text(&why);
     }
 }
 
 impl MainWindowEvents for MainWindow {
     fn loaded(&mut self, ui: &MainWindowUi) {
         self.page(ui, 0);
+        ui.code.set_read_only(true);
+        ui.log.set_read_only(true);
     }
 
     fn language_changed(&mut self, ui: &MainWindowUi) {
@@ -362,7 +444,11 @@ impl MainWindowEvents for MainWindow {
         // a new run starts clean
         ui.log.set_text("");
         self.shown = 0;
-        ui.problems.items_clear();
+        ui.files.fill(&[]);
+        self.files.clear();
+        self.src = PathBuf::from(&src);
+        ui.code.set_visible(false);
+        ui.log.set_visible(true);
         for l in [&ui.files_stat, &ui.lines_stat, &ui.bad_stat, &ui.hard_stat] {
             l.set_text("-");
         }
@@ -373,7 +459,6 @@ impl MainWindowEvents for MainWindow {
         ui.work.set_marquee(true);
         ui.work_note.set_text("ขั้นที่ 1: กำลังตรวจทุกไฟล์...");
         self.step = 1;
-        self.checked = None;
         self.page(ui, 1);
         let shared = Arc::new(Mutex::new(Shared::default()));
         self.run = Some(shared.clone());
@@ -381,11 +466,17 @@ impl MainWindowEvents for MainWindow {
         std::thread::spawn(move || run::work(phs, src, out, db, shared));
     }
 
-    fn problem_selected(&mut self, ui: &MainWindowUi) {
-        let Some(i) = ui.problems.selected_index() else { return };
-        let Some(r) = self.checked.as_ref().and_then(|c| c.rows.get(i)) else { return };
-        let code = if r.code.is_empty() { String::new() } else { format!("  ·  {}", r.code) };
-        ui.work_note.set_text(&format!("{}:{}  {}{code}", r.file, r.line, r.what));
+    fn file_chosen(&mut self, ui: &MainWindowUi) {
+        // the row's file by its name: the grid may be sorted or filtered
+        let Some(i) = ui.files.selected_row() else { return };
+        let name = ui.files.cell(i, 1);
+        let Some(f) = self.files.iter().find(|f| f.file == name).cloned() else { return };
+        self.show_file(ui, &f);
+    }
+
+    fn show_log_clicked(&mut self, ui: &MainWindowUi) {
+        ui.code.set_visible(false);
+        ui.log.set_visible(true);
     }
 
     fn back_clicked(&mut self, ui: &MainWindowUi) {
@@ -421,12 +512,15 @@ impl MainWindowEvents for MainWindow {
 
     fn pump_ticked(&mut self, ui: &MainWindowUi) {
         let Some(shared) = self.run.clone() else { return };
-        let (lines, checked, step, done, stopped) = {
+        let (lines, checked, remarks, step, done, stopped) = {
             let mut s = shared.lock().unwrap();
-            (std::mem::take(&mut s.lines), s.checked.take(), s.step, s.done, s.stopped)
+            (std::mem::take(&mut s.lines), s.checked.take(), s.remarks.take(), s.step, s.done, s.stopped)
         };
         if let Some(c) = checked {
             self.show_checked(ui, c);
+        }
+        if let Some(r) = remarks {
+            self.add_remarks(ui, r);
         }
         if step != self.step && !stopped {
             self.step = step;

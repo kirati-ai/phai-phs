@@ -371,19 +371,69 @@ anchor = "left top right"
 page = 1
 
 [[control]]
-kind = "list"
-id = "problems"
-columns = [["ไฟล์", 250], ["บรรทัด", 60], ["เรื่อง", 380]]
-bounds = [24, 230, 712, 190]
+kind = "grid"
+id = "files"
+columns = [["สถานะ", 110], ["ไฟล์", 300], ["บรรทัด", 70], ["ต้องดู", 70], ["class", 60], ["function", 70]]
+bounds = [24, 230, 712, 170]
+anchor = "left top right"
+alternate_row_color = "#f4f8f6"
+header_back_color = "#12855f"
+header_fore_color = "#ffffff"
+find_panel = "ctrl_f"
+page = 1
+
+[control.events]
+selection_changed = "file_chosen"
+
+[[control.column_props]]
+rules = ["contains \"อ่านไม่ได้\" back=#ffe4e4 fore=#b00020", "contains \"ต้องดู\" back=#fff4d6 fore=#8a5a00", "contains \"แปลงได้\" fore=#12855f"]
+
+[[control.column_props]]
+
+[[control.column_props]]
+align = "right"
+format = "n0"
+
+[[control.column_props]]
+align = "right"
+
+[[control.column_props]]
+align = "right"
+
+[[control.column_props]]
+align = "right"
+
+[[control]]
+kind = "label"
+id = "detail"
+text = "คลิกไฟล์ในตารางเพื่อดูโค้ดและจุดที่ต้องดู"
+class = "hint"
+bounds = [24, 404, 600, 22]
+anchor = "left top right"
+page = 1
+
+[[control]]
+kind = "button"
+id = "show_log"
+text = "บันทึก"
+bounds = [636, 402, 100, 26]
+anchor = "top right"
+on_click = "show_log_clicked"
+page = 1
+
+[[control]]
+kind = "textarea"
+id = "code"
+visible = false
+bounds = [24, 430, 712, 134]
 anchor = "all"
-on_select = "problem_selected"
 page = 1
 
 [[control]]
 kind = "textarea"
 id = "log"
-bounds = [24, 428, 712, 136]
-anchor = "left right bottom"
+bounds = [24, 430, 712, 134]
+anchor = "all"
 page = 1
 
 [[control]]

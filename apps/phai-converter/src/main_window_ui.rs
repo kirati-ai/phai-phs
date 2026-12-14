@@ -49,8 +49,13 @@ pub const TEXTS: &[&str] = &[
     "อ\u{e48}านไม\u{e48}ได\u{e49}",
     "จ\u{e38}ดน\u{e35}\u{e49}ต\u{e49}องด\u{e39}",
     "กำล\u{e31}งเตร\u{e35}ยม...",
+    "สถานะ",
     "ไฟล\u{e4c}",
-    "เร\u{e37}\u{e48}อง",
+    "ต\u{e49}องด\u{e39}",
+    "class",
+    "function",
+    "คล\u{e34}กไฟล\u{e4c}ในตารางเพ\u{e37}\u{e48}อด\u{e39}โค\u{e49}ดและจ\u{e38}ดท\u{e35}\u{e48}ต\u{e49}องด\u{e39}",
+    "บ\u{e31}นท\u{e36}ก",
     "‹ กล\u{e31}บ",
     "หย\u{e38}ด",
     "เป\u{e34}ดโฟลเดอร\u{e4c}ผล",
@@ -67,7 +72,7 @@ const ID_DB_KIND_CHANGED: i32 = 1005;
 const ID_DB_CHANGED: i32 = 1006;
 const ID_DB_TEST_CLICKED: i32 = 1007;
 const ID_START_CLICKED: i32 = 1008;
-const ID_PROBLEM_SELECTED: i32 = 1009;
+const ID_SHOW_LOG_CLICKED: i32 = 1009;
 const ID_BACK_CLICKED: i32 = 1010;
 const ID_STOP_CLICKED: i32 = 1011;
 const ID_OPEN_OUT_CLICKED: i32 = 1012;
@@ -119,14 +124,17 @@ const CONTROL_BAD_CAPTION: i32 = 2040;
 const CONTROL_HARD_CAPTION: i32 = 2041;
 const CONTROL_WORK: i32 = 2042;
 const CONTROL_WORK_NOTE: i32 = 2043;
-const CONTROL_PROBLEMS: i32 = 2044;
-const CONTROL_LOG: i32 = 2045;
-const CONTROL_BACK: i32 = 2046;
-const CONTROL_STOP: i32 = 2047;
-const CONTROL_OPEN_OUT: i32 = 2048;
-const CONTROL_OPEN_REPORT: i32 = 2049;
-const CONTROL_NEXT: i32 = 2050;
-const CONTROL_PUMP: i32 = 2051;
+const CONTROL_FILES: i32 = 2044;
+const CONTROL_DETAIL: i32 = 2045;
+const CONTROL_SHOW_LOG: i32 = 2046;
+const CONTROL_CODE: i32 = 2047;
+const CONTROL_LOG: i32 = 2048;
+const CONTROL_BACK: i32 = 2049;
+const CONTROL_STOP: i32 = 2050;
+const CONTROL_OPEN_OUT: i32 = 2051;
+const CONTROL_OPEN_REPORT: i32 = 2052;
+const CONTROL_NEXT: i32 = 2053;
+const CONTROL_PUMP: i32 = 2054;
 
 /// The window and every control in it, by the ids the form gives them.
 pub struct MainWindowUi {
@@ -264,9 +272,18 @@ pub struct MainWindowUi {
     /// The Label `work_note` on this window: `ui.work_note.` lists what it can do.
     /// ไทย: Label ชื่อ work_note บนหน้าต่างนี้ - พิมพ์ ui.work_note. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
     pub work_note: phai_ui::ctl::Label,
-    /// The ListView `problems` on this window: `ui.problems.` lists what it can do.
-    /// ไทย: ListView ชื่อ problems บนหน้าต่างนี้ - พิมพ์ ui.problems. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
-    pub problems: phai_ui::ctl::ListView,
+    /// The Grid `files` on this window: `ui.files.` lists what it can do.
+    /// ไทย: Grid ชื่อ files บนหน้าต่างนี้ - พิมพ์ ui.files. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
+    pub files: phai_ui::ctl::Grid,
+    /// The Label `detail` on this window: `ui.detail.` lists what it can do.
+    /// ไทย: Label ชื่อ detail บนหน้าต่างนี้ - พิมพ์ ui.detail. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
+    pub detail: phai_ui::ctl::Label,
+    /// The Button `show_log` on this window: `ui.show_log.` lists what it can do.
+    /// ไทย: Button ชื่อ show_log บนหน้าต่างนี้ - พิมพ์ ui.show_log. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
+    pub show_log: phai_ui::ctl::Button,
+    /// The TextBox `code` on this window: `ui.code.` lists what it can do.
+    /// ไทย: TextBox ชื่อ code บนหน้าต่างนี้ - พิมพ์ ui.code. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
+    pub code: phai_ui::ctl::TextBox,
     /// The TextBox `log` on this window: `ui.log.` lists what it can do.
     /// ไทย: TextBox ชื่อ log บนหน้าต่างนี้ - พิมพ์ ui.log. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
     pub log: phai_ui::ctl::TextBox,
@@ -304,7 +321,7 @@ pub trait MainWindowEvents {
     fn db_changed(&mut self, ui: &MainWindowUi) {}
     fn db_test_clicked(&mut self, ui: &MainWindowUi) {}
     fn start_clicked(&mut self, ui: &MainWindowUi) {}
-    fn problem_selected(&mut self, ui: &MainWindowUi) {}
+    fn show_log_clicked(&mut self, ui: &MainWindowUi) {}
     fn back_clicked(&mut self, ui: &MainWindowUi) {}
     fn stop_clicked(&mut self, ui: &MainWindowUi) {}
     fn open_out_clicked(&mut self, ui: &MainWindowUi) {}
@@ -312,6 +329,7 @@ pub trait MainWindowEvents {
     fn next_clicked(&mut self, ui: &MainWindowUi) {}
     fn pump_ticked(&mut self, ui: &MainWindowUi) {}
     fn closed(&mut self, ui: &MainWindowUi) {}
+    fn file_chosen(&mut self, ui: &MainWindowUi) {}
 }
 
 struct Host<E> {
@@ -566,14 +584,36 @@ impl MainWindowUi {
         win::set_css(work_note, "", "work_note");
         win::show_on_page(work_note, false);
         layout.add(work_note, Item { bounds: Rect::new(24, 202, 712, 22), dock: Dock::None, anchor: Anchor { left: true, top: true, right: true, bottom: false } });
-        let problems = win::list(hwnd, CONTROL_PROBLEMS, font, &[(t("ไฟล\u{e4c}"), 250), (t("บรรท\u{e31}ด"), 60), (t("เร\u{e37}\u{e48}อง"), 380)]);
-        win::set_css(problems, "", "problems");
-        win::show_on_page(problems, false);
-        layout.add(problems, Item { bounds: Rect::new(24, 230, 712, 190), dock: Dock::None, anchor: Anchor { left: true, top: true, right: true, bottom: true } });
+        let files = phai_ui::grid::grid(hwnd, CONTROL_FILES, font, &[(t("สถานะ"), 110), (t("ไฟล\u{e4c}"), 300), (t("บรรท\u{e31}ด"), 70), (t("ต\u{e49}องด\u{e39}"), 70), (t("class"), 60), (t("function"), 70)]);
+        win::set_css(files, "", "files");
+        phai_ui::props::alternate_row_color(files, "#f4f8f6");
+        phai_ui::props::header_back_color(files, "#12855f");
+        phai_ui::props::header_fore_color(files, "#ffffff");
+        phai_ui::props::find_panel(files, "ctrl_f");
+        phai_ui::grid::set_column(files, 0, phai_ui::grid::Column { rules: phai_ui::grid::rules(&["contains \"อ\u{e48}านไม\u{e48}ได\u{e49}\" back=#ffe4e4 fore=#b00020", "contains \"ต\u{e49}องด\u{e39}\" back=#fff4d6 fore=#8a5a00", "contains \"แปลงได\u{e49}\" fore=#12855f"]), ..phai_ui::grid::Column::new() });
+        phai_ui::grid::set_column(files, 2, phai_ui::grid::Column { align: phai_ui::grid::Align::Right, format: "n0".to_string(), ..phai_ui::grid::Column::new() });
+        phai_ui::grid::set_column(files, 3, phai_ui::grid::Column { align: phai_ui::grid::Align::Right, ..phai_ui::grid::Column::new() });
+        phai_ui::grid::set_column(files, 4, phai_ui::grid::Column { align: phai_ui::grid::Align::Right, ..phai_ui::grid::Column::new() });
+        phai_ui::grid::set_column(files, 5, phai_ui::grid::Column { align: phai_ui::grid::Align::Right, ..phai_ui::grid::Column::new() });
+        win::show_on_page(files, false);
+        layout.add(files, Item { bounds: Rect::new(24, 230, 712, 170), dock: Dock::None, anchor: Anchor { left: true, top: true, right: true, bottom: false } });
+        let detail = win::label(hwnd, t("คล\u{e34}กไฟล\u{e4c}ในตารางเพ\u{e37}\u{e48}อด\u{e39}โค\u{e49}ดและจ\u{e38}ดท\u{e35}\u{e48}ต\u{e49}องด\u{e39}"), CONTROL_DETAIL, font);
+        win::set_css(detail, "hint", "detail");
+        win::show_on_page(detail, false);
+        layout.add(detail, Item { bounds: Rect::new(24, 404, 600, 22), dock: Dock::None, anchor: Anchor { left: true, top: true, right: true, bottom: false } });
+        let show_log = win::button(hwnd, t("บ\u{e31}นท\u{e36}ก"), CONTROL_SHOW_LOG, font, false);
+        win::set_css(show_log, "", "show_log");
+        win::show_on_page(show_log, false);
+        layout.add(show_log, Item { bounds: Rect::new(636, 402, 100, 26), dock: Dock::None, anchor: Anchor { left: false, top: true, right: true, bottom: false } });
+        let code = win::textarea_with(hwnd, "", CONTROL_CODE, font, true, "vertical");
+        win::set_css(code, "", "code");
+        win::set_held(code, true);
+        win::show_on_page(code, false);
+        layout.add(code, Item { bounds: Rect::new(24, 430, 712, 134), dock: Dock::None, anchor: Anchor { left: true, top: true, right: true, bottom: true } });
         let log = win::textarea_with(hwnd, "", CONTROL_LOG, font, true, "vertical");
         win::set_css(log, "", "log");
         win::show_on_page(log, false);
-        layout.add(log, Item { bounds: Rect::new(24, 428, 712, 136), dock: Dock::None, anchor: Anchor { left: true, top: false, right: true, bottom: true } });
+        layout.add(log, Item { bounds: Rect::new(24, 430, 712, 134), dock: Dock::None, anchor: Anchor { left: true, top: true, right: true, bottom: true } });
         let back = win::button(hwnd, t("‹ กล\u{e31}บ"), CONTROL_BACK, font, false);
         win::set_css(back, "", "back");
         win::show_on_page(back, false);
@@ -646,7 +686,10 @@ impl MainWindowUi {
             hard_caption: phai_ui::ctl::Label(hard_caption),
             work: phai_ui::ctl::ProgressBar(work),
             work_note: phai_ui::ctl::Label(work_note),
-            problems: phai_ui::ctl::ListView(problems),
+            files: phai_ui::ctl::Grid(files),
+            detail: phai_ui::ctl::Label(detail),
+            show_log: phai_ui::ctl::Button(show_log),
+            code: phai_ui::ctl::TextBox(code),
             log: phai_ui::ctl::TextBox(log),
             back: phai_ui::ctl::Button(back),
             stop: phai_ui::ctl::Button(stop),
@@ -843,6 +886,8 @@ impl MainWindowUi {
         win::set_text(self.bad_caption, t("อ\u{e48}านไม\u{e48}ได\u{e49}"));
         win::set_text(self.hard_caption, t("จ\u{e38}ดน\u{e35}\u{e49}ต\u{e49}องด\u{e39}"));
         win::set_text(self.work_note, t("กำล\u{e31}งเตร\u{e35}ยม..."));
+        win::set_text(self.detail, t("คล\u{e34}กไฟล\u{e4c}ในตารางเพ\u{e37}\u{e48}อด\u{e39}โค\u{e49}ดและจ\u{e38}ดท\u{e35}\u{e48}ต\u{e49}องด\u{e39}"));
+        win::set_text(self.show_log, t("บ\u{e31}นท\u{e36}ก"));
         win::set_text(self.back, t("‹ กล\u{e31}บ"));
         win::set_text(self.stop, t("หย\u{e38}ด"));
         win::set_text(self.open_out, t("เป\u{e34}ดโฟลเดอร\u{e4c}ผล"));
@@ -895,7 +940,10 @@ impl MainWindowUi {
             win::show_on_page(self.hard_caption, page == 1);
             win::show_on_page(self.work, page == 1);
             win::show_on_page(self.work_note, page == 1);
-            win::show_on_page(self.problems, page == 1);
+            win::show_on_page(self.files, page == 1);
+            win::show_on_page(self.detail, page == 1);
+            win::show_on_page(self.show_log, page == 1);
+            win::show_on_page(self.code, page == 1);
             win::show_on_page(self.log, page == 1);
             win::show_on_page(self.back, page == 1);
             win::show_on_page(self.stop, page == 1);
@@ -937,6 +985,7 @@ extern "system" fn proc_<E: MainWindowEvents + 'static>(hwnd: HWND, msg: u32, w:
                 CONTROL_DB_PASS if code == 0x0300 => events.db_changed(ui), // EN_CHANGE, win::VALUE_CHANGED
                 CONTROL_DB_TEST if code == 0 => events.db_test_clicked(ui),
                 CONTROL_START if code == 0 => events.start_clicked(ui),
+                CONTROL_SHOW_LOG if code == 0 => events.show_log_clicked(ui),
                 CONTROL_BACK if code == 0 => events.back_clicked(ui),
                 CONTROL_STOP if code == 0 => events.stop_clicked(ui),
                 CONTROL_OPEN_OUT if code == 0 => events.open_out_clicked(ui),
@@ -958,10 +1007,10 @@ extern "system" fn proc_<E: MainWindowEvents + 'static>(hwnd: HWND, msg: u32, w:
             use windows::Win32::UI::Controls as cc;
             let hdr = unsafe { &*(l.0 as *const cc::NMHDR) };
             let Host { ui, events, .. } = host;
-            if hdr.idFrom == CONTROL_PROBLEMS as usize && hdr.code == cc::LVN_ITEMCHANGED {
+            if hdr.idFrom == CONTROL_FILES as usize && hdr.code == cc::LVN_ITEMCHANGED {
                 let it = unsafe { &*(l.0 as *const cc::NMLISTVIEW) };
                 if it.uNewState & cc::LVIS_SELECTED.0 != 0 && it.uOldState & cc::LVIS_SELECTED.0 == 0 {
-                    events.problem_selected(ui);
+                    events.file_chosen(ui);
                 }
             }
             win::def(hwnd, msg, w, l)

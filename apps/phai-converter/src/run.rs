@@ -28,6 +28,34 @@ pub struct Row {
     pub code: String,
 }
 
+/// One PHP file and what became of it: its numbers, why it could not be read, and its places to
+/// look at (the reader's, then the writer's remarks once it is written).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FileRow {
+    pub file: String,
+    pub lines: usize,
+    pub classes: usize,
+    pub functions: usize,
+    pub tis620: bool,
+    /// Not read: the line and the reader's words.
+    pub error: Option<(u32, String)>,
+    /// Each place: line, why.
+    pub spots: Vec<(u32, String)>,
+}
+
+impl FileRow {
+    /// Its status as the grid shows it.
+    pub fn status(&self) -> String {
+        if self.error.is_some() {
+            "✗ อ่านไม่ได้".into()
+        } else if self.spots.is_empty() {
+            "✓ แปลงได้".into()
+        } else {
+            "⚠ ต้องดู".into()
+        }
+    }
+}
+
 /// What the check found.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Checked {
@@ -40,6 +68,8 @@ pub struct Checked {
     /// Every place to look at (the rows may be fewer).
     pub hard: usize,
     pub rows: Vec<Row>,
+    /// Every file, one row each.
+    pub files_rows: Vec<FileRow>,
 }
 
 /// What a run tells the window.
@@ -47,6 +77,8 @@ pub struct Checked {
 pub struct Shared {
     pub lines: Vec<String>,
     pub checked: Option<Checked>,
+    /// The writer's remarks read back from the written site: file, line, why.
+    pub remarks: Option<Vec<(String, u32, String)>>,
     /// The step running now: 1 check, 2 convert, 3 database.
     pub step: u8,
     /// `Some(true)`: every step finished well; `Some(false)`: one failed or was stopped.
@@ -124,6 +156,17 @@ pub fn check(src: &Path) -> Checked {
         ..Checked::default()
     };
     for f in &r.files {
+        c.files_rows.push(FileRow {
+            file: shown(&f.path),
+            lines: f.lines,
+            classes: f.classes,
+            functions: f.functions,
+            tis620: f.tis620,
+            error: f.error.as_ref().map(|e| (e.line as u32, e.msg.to_string())),
+            spots: f.hard.iter().map(|h| (h.line, h.what.clone())).collect(),
+        });
+    }
+    for f in &r.files {
         if let Some(e) = &f.error {
             c.bad += 1;
             if c.rows.len() < MAX_ROWS {
@@ -173,7 +216,42 @@ pub fn work(phs: PathBuf, src: String, out: String, db: Option<DbMove>, shared: 
             ok = run_one(&phs, &a, &env, &shared);
         }
     }
+    if !shared.lock().unwrap().stopped {
+        let found = remarks(Path::new(&out));
+        shared.lock().unwrap().remarks = Some(found);
+    }
     shared.lock().unwrap().done = Some(ok);
+}
+
+/// The remarks phs convert left in the written Rust (`/* ⚠ phs convert: FILE:LINE: WHY */`), from
+/// `src/code/*.rs` of the site written: file, line, why. A file too big to be Rust that people
+/// write (over 20 MB) is passed over, never read whole.
+pub fn remarks(out: &Path) -> Vec<(String, u32, String)> {
+    const MARK: &str = "/* ⚠ phs convert: ";
+    let mut found = Vec::new();
+    let Ok(dir) = std::fs::read_dir(out.join("src").join("code")) else { return found };
+    let mut paths: Vec<PathBuf> = dir.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "rs")).collect();
+    paths.sort();
+    for p in paths {
+        if std::fs::metadata(&p).map_or(true, |m| m.len() > 20 << 20) {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&p) else { continue };
+        let mut rest = text.as_str();
+        while let Some(at) = rest.find(MARK) {
+            rest = &rest[at + MARK.len()..];
+            let Some(end) = rest.find(" */") else { break };
+            let one = &rest[..end];
+            rest = &rest[end..];
+            // FILE:LINE: WHY
+            let Some((file, more)) = one.split_once(':') else { continue };
+            let Some((line, why)) = more.split_once(": ") else { continue };
+            if let Ok(line) = line.parse::<u32>() {
+                found.push((file.to_string(), line, why.to_string()));
+            }
+        }
+    }
+    found
 }
 
 /// Runs `phs` with `args` to its end, each line it prints (out and err) given to `shared`;
@@ -288,6 +366,32 @@ mod tests {
         assert!(c.rows.iter().any(|r| r.file == "public/bad.php" && r.what.starts_with("อ่านไม่ได้")), "{:?}", c.rows);
         assert!(c.rows.iter().any(|r| r.file == "public/index.php" && r.line == 3 && r.code.contains("eval")), "{:?}", c.rows);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn remarks_are_read_back_and_files_say_their_state() {
+        let d = std::env::temp_dir().join(format!("phai-converter-remarks-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("src/code")).unwrap();
+        std::fs::write(
+            d.join("src/code/src_a.rs"),
+            "fn a() { /* ⚠ phs convert: src/a.php:3: class ไม่มีชื่อ / an anonymous class · $o = new class {}; */ x(); }\n/* ⚠ phs convert: src/a.php:9: eval: โค้ด / code · eval($s); */",
+        )
+        .unwrap();
+        std::fs::write(d.join("src/code/notes.txt"), "/* ⚠ phs convert: no.php:1: not rust */").unwrap();
+        let r = remarks(&d);
+        assert_eq!(r.len(), 2, "{r:?}");
+        assert_eq!(r[0], ("src/a.php".to_string(), 3, "class ไม่มีชื่อ / an anonymous class · $o = new class {};".to_string()));
+        assert_eq!(r[1].1, 9);
+        // no folder: nothing, never a stop
+        assert!(remarks(&d.join("nowhere")).is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+        let mut f = FileRow { file: "a.php".into(), ..FileRow::default() };
+        assert_eq!(f.status(), "✓ แปลงได้");
+        f.spots.push((3, "x".into()));
+        assert_eq!(f.status(), "⚠ ต้องดู");
+        f.error = Some((1, "y".into()));
+        assert_eq!(f.status(), "✗ อ่านไม่ได้");
     }
 
     #[test]
