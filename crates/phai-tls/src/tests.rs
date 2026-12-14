@@ -151,3 +151,12 @@ fn the_machines_roots_are_found() {
     let n = super::roots::system().len();
     assert!(n > 20, "{n} roots");
 }
+
+#[test]
+fn the_tls_1_2_prf_gives_the_known_answer() {
+    // the P_SHA256 test vector circulated with RFC 5246 (secret, "test label", seed)
+    let hx = |s: &str| (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect::<Vec<u8>>();
+    let out = super::client::prf(phai_crypto::mac::Hash::Sha256, &hx("9bbe436ba940f017b17652849a71db35"), "test label", &hx("a0ba9f936cda311827a6f796ffd5198c"), 100);
+    assert_eq!(out[..16], hx("e3f229ba727be17b8d122620557cd453")[..]);
+    assert_eq!(out.len(), 100);
+}

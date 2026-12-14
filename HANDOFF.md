@@ -1116,6 +1116,11 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
   (POST, header, chunked, gzip, redirect, timeout, multipart), stream_socket_client (tcp:// ssl://),
   stream_socket_enable_crypto (STARTTLS), stream_set_timeout; socket เป็น `Phs\Stream` ใน proc.rs จึงใช้ fgets/fwrite/fclose ได้.
   เทสต์ 6 ข้อบนเซิร์ฟเวอร์ในเครื่อง + ของจริงเมื่อ PHAI_TLS_NET=1 (4 เว็บได้ 200, smtp.gmail.com:587 STARTTLS ได้ถึง AUTH)
-- **ยังขาด**: TLS 1.2. เครื่องที่พูดแค่ 1.2 (rd.go.th, badssl.com) ถูกปฏิเสธ พร้อมข้อความบอกว่าน่าจะเป็น 1.2.
-  ขั้นต่อไปเขียน TLS 1.2 (RFC 5246 + ECDHE + AEAD, RFC 7627 extended master secret). ยังไม่ได้ทำ:
-  stream_context_create (http), http_get_last_response_headers, การทดสอบผ่านหน้า ERP ที่แปลงแล้ว
+- TLS 1.2 (เจ้านาย: "มันก็ต้องทำทั้ง 1.1, 1.2, 1.3 ไหมน่ะ"; ตกลงทำ 1.2 กับ 1.3, ไม่ทำ 1.1/1.0 เพราะ RFC 8996 เลิกแล้ว):
+  ECDHE + AEAD เท่านั้น (AES-GCM, ChaCha20), extended master secret (RFC 7627), กันการถูกบังคับลดรุ่น (DOWNGRD).
+  ไม่มี RSA key transport, CBC, renegotiation. ได้กับ rd.go.th (กรมสรรพากร, P-384, AES-256-GCM) และ badssl ecc256/ecc384/
+  rsa2048/rsa4096/sha256; expired, wrong.host, self-signed, untrusted-root ถูกปฏิเสธพร้อมเหตุผล. PRF ตรง test vector.
+  จุดที่เจอระหว่างทาง: record หลัง ServerHello ต้องเป็น 3.3 (ไม่งั้นได้ illegal_parameter / protocol_version);
+  ECDSA ใน 1.2 บอกแค่ hash (0603 = SHA-512 บน P-256) จึงตัด hash ให้เท่าเส้นโค้ง (FIPS 186-4). PHAI_TLS_DEBUG=1 พิมพ์ชนิด record
+- **ยังขาด**: ตรวจใบรับรองที่ถูกเพิกถอน (CRL/OCSP): revoked.badssl.com ยังผ่าน. ยังไม่ได้ทำ: stream_context_create (http),
+  http_get_last_response_headers, การทดสอบผ่านหน้า ERP ที่แปลงแล้ว, กุญแจแบบทนควอนตัม (X25519MLKEM768), ECH

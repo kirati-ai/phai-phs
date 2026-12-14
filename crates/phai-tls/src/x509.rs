@@ -220,7 +220,8 @@ pub fn ec_verify(key: &Key, digest: &[u8], der_sig: &[u8]) -> bool {
         })
     };
     let (Some(r), Some(s)) = (fit(&r), fit(&s)) else { return false };
-    curve.verify(point, digest, &r, &s)
+    // a hash longer than the curve is cut to its leftmost bits (FIPS 186-4 6.4): SHA-512 with P-256
+    curve.verify(point, &digest[..digest.len().min(l)], &r, &s)
 }
 
 /// A SubjectPublicKeyInfo's key.

@@ -4,6 +4,11 @@
 //! for them (HelloRetryRequest, 4.1.4); the server proven by its certificate chain (x509.rs) and
 //! its CertificateVerify (4.4.3): ECDSA P-256/P-384 or RSA-PSS. No early data, no resumption, no
 //! client certificate (an empty one is sent when asked, 4.4.2.4).
+//!
+//! TLS 1.2 (RFC 5246) for servers that speak nothing newer: ECDHE only (RFC 8422), AEAD only (AES-GCM,
+//! RFC 5288/5289; ChaCha20-Poly1305, RFC 7905), the extended master secret (RFC 7627), and the
+//! guard of RFC 8446 4.1.3 against being pushed down from 1.3. No RSA key transport, no CBC, no
+//! renegotiation, no 1.1 or 1.0 (RFC 8996).
 
 use crate::x509::{self, Cert, Key};
 use phai_crypto::ecdsa::Curve;
@@ -46,6 +51,15 @@ pub enum Suite {
 }
 
 impl Suite {
+    /// TLS 1.2's ECDHE suites with the same ciphers and hashes.
+    fn from12(id: u16) -> Option<Suite> {
+        Some(match id {
+            0xc02b | 0xc02f => Suite::Aes128Gcm,
+            0xcca8 | 0xcca9 => Suite::Chacha20,
+            0xc02c | 0xc030 => Suite::Aes256Gcm,
+            _ => return None,
+        })
+    }
     fn from(id: u16) -> Option<Suite> {
         Some(match id {
             0x1301 => Suite::Aes128Gcm,
@@ -104,6 +118,22 @@ fn derive(h: Hash, secret: &[u8], label: &str, transcript: &[u8]) -> Vec<u8> {
     expand_label(h, secret, label, &h.digest(transcript), h.len())
 }
 
+/// TLS 1.2's PRF (RFC 5246 5): P_hash over HMAC with the suite's hash.
+pub fn prf(h: Hash, secret: &[u8], label: &str, seed: &[u8], len: usize) -> Vec<u8> {
+    let mut ls = label.as_bytes().to_vec();
+    ls.extend_from_slice(seed);
+    let mut out = Vec::with_capacity(len + 64);
+    let mut a = mac::hmac(h, secret, &ls);
+    while out.len() < len {
+        let mut x = a.clone();
+        x.extend_from_slice(&ls);
+        out.extend_from_slice(&mac::hmac(h, secret, &x));
+        a = mac::hmac(h, secret, &a);
+    }
+    out.truncate(len);
+    out
+}
+
 /// One direction's traffic keys (7.3) and its record numbers.
 struct Keys {
     suite: Suite,
@@ -111,6 +141,9 @@ struct Keys {
     key: Vec<u8>,
     iv: [u8; 12],
     seq: u64,
+    /// TLS 1.2's records: the type in the header, the sequence number in the AAD, GCM's nonce
+    /// partly sent (its first 4 bytes fixed here, the other 8 written before each record).
+    v12: bool,
 }
 
 impl Keys {
@@ -120,7 +153,15 @@ impl Keys {
         let iv_v = expand_label(h, &secret, "iv", b"", 12);
         let mut iv = [0u8; 12];
         iv.copy_from_slice(&iv_v);
-        Keys { suite, secret, key, iv, seq: 0 }
+        Keys { suite, secret, key, iv, seq: 0, v12: false }
+    }
+
+    /// TLS 1.2's keys from the key block: GCM's 4 fixed bytes (the rest zero, so the nonce is
+    /// they and the sequence number), ChaCha20's 12 (XORed with it, RFC 7905 2).
+    fn v12(suite: Suite, key: Vec<u8>, fixed: &[u8]) -> Keys {
+        let mut iv = [0u8; 12];
+        iv[..fixed.len()].copy_from_slice(fixed);
+        Keys { suite, secret: Vec::new(), key, iv, seq: 0, v12: true }
     }
 
     /// The next record's nonce (5.3): the IV with the record number in its last 8 bytes.
@@ -158,6 +199,7 @@ pub struct Stream<S: Read + Write> {
     sock: S,
     rd: Option<Keys>,
     wr: Option<Keys>,
+    rd_next: Option<Keys>,
     hs: Vec<u8>,
     plain: Vec<u8>,
     at: usize,
@@ -166,15 +208,50 @@ pub struct Stream<S: Read + Write> {
     pub suite: Suite,
     /// The application protocol the server chose (ALPN).
     pub alpn: Option<Vec<u8>>,
+    /// 0x0304 for TLS 1.3, 0x0303 for TLS 1.2.
+    pub version: u16,
+}
+
+impl<S: Read + Write> Stream<S> {
+    /// What was agreed, as people read it: `TLS 1.3 TLS_AES_128_GCM_SHA256`.
+    pub fn describe(&self) -> String {
+        if self.version == 0x0303 {
+            let kind = match self.suite {
+                Suite::Aes128Gcm => "AES_128_GCM_SHA256",
+                Suite::Aes256Gcm => "AES_256_GCM_SHA384",
+                Suite::Chacha20 => "CHACHA20_POLY1305_SHA256",
+            };
+            format!("TLS 1.2 ECDHE_{kind}")
+        } else {
+            format!("TLS 1.3 {}", self.suite.name())
+        }
+    }
 }
 
 impl<S: Read + Write> Stream<S> {
     fn send_record(&mut self, typ: u8, data: &[u8]) -> io::Result<()> {
+        if debug() {
+            eprintln!("phai-tls > record {typ} {} bytes {:02x?}", data.len(), &data[..data.len().min(6)]);
+        }
         let mut out = Vec::with_capacity(data.len() + 64);
         for chunk in data.chunks(MAX_PLAIN).chain(if data.is_empty() { Some(&[][..]) } else { None }) {
             match self.wr.as_mut() {
+                Some(k) if k.v12 => {
+                    let seq = k.seq;
+                    let nonce = k.nonce();
+                    let mut aad = seq.to_be_bytes().to_vec();
+                    aad.extend_from_slice(&[typ, 3, 3, (chunk.len() >> 8) as u8, chunk.len() as u8]);
+                    let sealed = k.suite.seal(&k.key, &nonce, &aad, chunk);
+                    let explicit: &[u8] = if k.suite == Suite::Chacha20 { &[] } else { &nonce[4..] };
+                    let len = explicit.len() + sealed.len();
+                    out.extend_from_slice(&[typ, 3, 3, (len >> 8) as u8, len as u8]);
+                    out.extend_from_slice(explicit);
+                    out.extend_from_slice(&sealed);
+                }
                 None => {
-                    out.extend_from_slice(&[typ, 3, if typ == 22 { 1 } else { 3 }]);
+                    // 3.1 for the ClientHello only, as RFC 8446 5.1 allows for old servers; 3.3 after,
+                    // which TLS 1.2 servers check
+                    out.extend_from_slice(&[typ, 3, if typ == 22 && chunk.first() == Some(&1) { 1 } else { 3 }]);
                     out.extend_from_slice(&(chunk.len() as u16).to_be_bytes());
                     out.extend_from_slice(chunk);
                 }
@@ -207,7 +284,32 @@ impl<S: Read + Write> Stream<S> {
         let mut body = vec![0u8; len];
         self.sock.read_exact(&mut body)?;
         // change_cipher_spec is never encrypted (5, D.4): passed on as it is
-        if head[0] != 23 || self.rd.is_none() {
+        if head[0] == 20 || self.rd.is_none() {
+            return Ok((head[0], body));
+        }
+        if self.rd.as_ref().is_some_and(|k| k.v12) {
+            let k = self.rd.as_mut().expect("read keys");
+            let seq = k.seq;
+            let mut nonce = k.nonce();
+            let ct = if k.suite == Suite::Chacha20 {
+                &body[..]
+            } else {
+                if body.len() < 8 {
+                    return Err(err("record สั้นเกิน / a record too short"));
+                }
+                nonce[4..].copy_from_slice(&body[..8]);
+                &body[8..]
+            };
+            if ct.len() < 16 {
+                return Err(err("record สั้นเกิน / a record too short"));
+            }
+            let n = ct.len() - 16;
+            let mut aad = seq.to_be_bytes().to_vec();
+            aad.extend_from_slice(&[head[0], 3, 3, (n >> 8) as u8, n as u8]);
+            let plain = k.suite.open(&k.key, &nonce, &aad, ct).ok_or_else(|| err("ถอดรหัสข้อมูลจากปลายทางไม่ได้ (bad_record_mac) / a record did not decrypt"))?;
+            return Ok((head[0], plain));
+        }
+        if head[0] != 23 {
             return Ok((head[0], body));
         }
         let k = self.rd.as_mut().expect("read keys");
@@ -237,7 +339,7 @@ impl<S: Read + Write> Stream<S> {
             48 => "unknown_ca",
             50 => "decode_error",
             51 => "decrypt_error",
-            70 => "protocol_version (เครื่องปลายทางไม่รองรับ TLS 1.3 / the server does not speak TLS 1.3)",
+            70 => "protocol_version (รุ่น TLS ไม่ตรงกัน / the TLS version is refused)",
             71 => "insufficient_security",
             80 => "internal_error",
             109 => "missing_extension",
@@ -263,9 +365,20 @@ impl<S: Read + Write> Stream<S> {
                 }
             }
             let (typ, body) = self.read_record()?;
+            if debug() {
+                eprintln!("phai-tls < record {typ} {} bytes {:02x?}", body.len(), &body[..body.len().min(6)]);
+            }
             match typ {
                 22 => self.hs.extend_from_slice(&body),
-                20 => {}
+                20 => {
+                    // TLS 1.2: the server's keys begin here (RFC 5246 7.1)
+                    if let Some(k) = self.rd_next.take() {
+                        if !self.hs.is_empty() {
+                            return Err(err("ข้อความ handshake ข้ามจุดเปลี่ยนกุญแจ / handshake data across a key change"));
+                        }
+                        self.rd = Some(k);
+                    }
+                }
                 21 => return Err(self.alert(&body)),
                 _ => return Err(err(format!("ได้ record ชนิด {typ} ระหว่าง handshake / unexpected record"))),
             }
@@ -320,7 +433,7 @@ impl<S: Read + Write> Read for Stream<S> {
                         let rest = self.hs.split_off(4 + len);
                         let m = std::mem::replace(&mut self.hs, rest);
                         // NewSessionTicket (4): not kept (no resumption); KeyUpdate (24): followed
-                        if m[0] == 24 {
+                        if m[0] == 24 && self.version == 0x0304 {
                             if let Some(k) = self.rd.as_mut() {
                                 k.update();
                             }
@@ -476,7 +589,12 @@ fn client_hello(host: &str, random: &[u8; 32], session: &[u8; 32], share: &Share
         b.extend_from_slice(&list);
         ext(&mut e, 16, &b);
     }
-    ext(&mut e, 43, &[2, 3, 4]);
+    ext(&mut e, 43, &[4, 3, 4, 3, 3]);
+    // for TLS 1.2: uncompressed points (RFC 8422 5.1.2), the extended master secret (RFC 7627),
+    // and that this is a first handshake (RFC 5746 3.4)
+    ext(&mut e, 11, &[1, 0]);
+    ext(&mut e, 23, &[]);
+    ext(&mut e, 0xff01, &[0]);
     if let Some(c) = cookie {
         let mut b = Vec::new();
         put16(&mut b, c.len());
@@ -495,7 +613,7 @@ fn client_hello(host: &str, random: &[u8; 32], session: &[u8; 32], share: &Share
     body.extend_from_slice(random);
     body.push(32);
     body.extend_from_slice(session);
-    body.extend_from_slice(&[0, 6, 0x13, 0x01, 0x13, 0x03, 0x13, 0x02]);
+    body.extend_from_slice(&[0, 18, 0x13, 0x01, 0x13, 0x03, 0x13, 0x02, 0xc0, 0x2b, 0xc0, 0x2f, 0xcc, 0xa9, 0xcc, 0xa8, 0xc0, 0x2c, 0xc0, 0x30]);
     body.extend_from_slice(&[1, 0]);
     put16(&mut body, e.len());
     body.extend_from_slice(&e);
@@ -544,6 +662,8 @@ impl<'a> R<'a> {
 /// A ServerHello's parts.
 struct Hello {
     retry: bool,
+    random: [u8; 32],
+    ems: bool,
     suite: Suite,
     version: Option<u16>,
     share: Option<(u16, Vec<u8>)>,
@@ -553,17 +673,15 @@ struct Hello {
 
 fn server_hello(m: &[u8], session: &[u8; 32]) -> io::Result<Hello> {
     let mut r = R(&m[4..]);
-    r.take(2)?;
+    let legacy = r.u16()? as u16;
     let random = r.take(32)?;
     let retry = random == phai_crypto::Sha256::digest(b"HelloRetryRequest").as_slice();
-    if r.v8()? != session {
-        return Err(err("ปลายทางตอบ session id ไม่ตรง (illegal_parameter) / the session id is not echoed"));
-    }
+    let echoed = r.v8()? == session;
     let id = r.u16()? as u16;
     if r.u8()? != 0 {
         return Err(err("ปลายทางเลือกการบีบอัด / the server chose compression"));
     }
-    let mut h = Hello { retry, suite: Suite::Aes128Gcm, version: None, share: None, group: None, cookie: None };
+    let mut h = Hello { retry, random: random.try_into().expect("32"), ems: false, suite: Suite::Aes128Gcm, version: None, share: None, group: None, cookie: None };
     let mut e = R(if r.0.is_empty() { &[] } else { r.v16()? });
     while !e.0.is_empty() {
         let typ = e.u16()?;
@@ -576,11 +694,20 @@ fn server_hello(m: &[u8], session: &[u8; 32]) -> io::Result<Hello> {
                 h.share = Some((g, b.v16()?.to_vec()));
             }
             44 => h.cookie = Some(b.v16()?.to_vec()),
+            23 => h.ems = true,
             _ => {}
         }
     }
+    if h.version.is_none() && legacy == 0x0303 && !retry {
+        h.version = Some(0x0303);
+        h.suite = Suite::from12(id).ok_or_else(|| err(format!("ปลายทางเลือก cipher suite ที่ไม่ได้เสนอ {id:04x} / an unoffered cipher suite")))?;
+        return Ok(h);
+    }
     if h.version != Some(0x0304) {
-        return Err(err(format!("เครื่องปลายทางยังพูดแค่ TLS 1.2 หรือเก่ากว่า (ไผ่พูด TLS 1.3) / the server does not speak TLS 1.3 (cipher {id:04x})")));
+        return Err(err(format!("เครื่องปลายทางพูดแค่ TLS 1.1 หรือเก่ากว่า ซึ่งเลิกใช้แล้ว (RFC 8996) / the server speaks only TLS 1.1 or older ({legacy:04x})")));
+    }
+    if !echoed {
+        return Err(err("ปลายทางตอบ session id ไม่ตรง (illegal_parameter) / the session id is not echoed"));
     }
     h.suite = Suite::from(id).ok_or_else(|| err(format!("ปลายทางเลือก cipher suite ที่ไม่ได้เสนอ {id:04x} / an unoffered cipher suite")))?;
     Ok(h)
@@ -602,7 +729,7 @@ fn verify_cv(key: &Key, scheme: u16, content: &[u8], sig: &[u8]) -> bool {
 /// stream, or why not, Thai first.
 pub fn connect<S: Read + Write>(sock: S, host: &str, cfg: &Config) -> io::Result<Stream<S>> {
     let host = host.trim_start_matches('[').trim_end_matches(']');
-    let mut st = Stream { sock, rd: None, wr: None, hs: Vec::new(), plain: Vec::new(), at: 0, eof: false, suite: Suite::Aes128Gcm, alpn: None };
+    let mut st = Stream { sock, rd: None, wr: None, rd_next: None, hs: Vec::new(), plain: Vec::new(), at: 0, eof: false, suite: Suite::Aes128Gcm, alpn: None, version: 0x0304 };
     let rand: [u8; 32] = random();
     let session: [u8; 32] = random();
     let mut share = Share::new(0x001d).ok_or_else(|| err("สร้างกุญแจไม่ได้ / no key share"))?;
@@ -610,7 +737,7 @@ pub fn connect<S: Read + Write>(sock: S, host: &str, cfg: &Config) -> io::Result
     st.send_record(22, &ch1)?;
     let mut transcript = ch1;
     // a refusal of the first hello is most often a server that speaks only TLS 1.2 or older
-    let mut sh_msg = st.handshake().map_err(|e| err(format!("{e} - เครื่องปลายทางน่าจะพูดแค่ TLS 1.2 หรือเก่ากว่า ไผ่ยังพูด TLS 1.3 อย่างเดียว / the server likely speaks only TLS 1.2 or older")))?;
+    let mut sh_msg = st.handshake()?;
     if sh_msg[0] != 2 {
         return Err(err(format!("ปลายทางตอบข้อความ {} แทน ServerHello / expected ServerHello", sh_msg[0])));
     }
@@ -631,9 +758,13 @@ pub fn connect<S: Read + Write>(sock: S, host: &str, cfg: &Config) -> io::Result
         let first_suite = hello.suite;
         sh_msg = st.handshake()?;
         hello = server_hello(&sh_msg, &session)?;
-        if hello.retry || hello.suite != first_suite {
+        if hello.retry || hello.suite != first_suite || hello.version != Some(0x0304) {
             return Err(err("ปลายทางขอ HelloRetryRequest ซ้ำ หรือเปลี่ยน cipher suite / a second retry"));
         }
+    }
+    if hello.version == Some(0x0303) {
+        transcript.extend_from_slice(&sh_msg);
+        return tls12(st, transcript, hello, &rand, host, cfg);
     }
     let suite = hello.suite;
     let h = suite.hash();
@@ -661,15 +792,7 @@ pub fn connect<S: Read + Write>(sock: S, host: &str, cfg: &Config) -> io::Result
         st.send_record(20, &[1])?;
     }
 
-    let roots_owned;
-    let roots: &[Cert] = match &cfg.roots {
-        Some(r) => r,
-        None => {
-            roots_owned = crate::roots::system();
-            roots_owned
-        }
-    };
-    let now = cfg.now.unwrap_or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64));
+    let (roots, now) = trust(cfg);
     let mut server_key: Option<Key> = None;
     let mut asked: Option<Vec<u8>> = None;
     let mut seen_cert = false;
@@ -704,14 +827,7 @@ pub fn connect<S: Read + Write>(sock: S, host: &str, cfg: &Config) -> io::Result
                     certs.push(list.v24()?.to_vec());
                     list.v16()?;
                 }
-                if cfg.verify {
-                    if roots.is_empty() {
-                        return Err(err("ไม่พบใบรับรองรากของเครื่องนี้ (ตั้ง PHAI_TLS_CA_FILE ได้) / no root certificates on this machine"));
-                    }
-                    server_key = Some(x509::check_chain(&certs, host, now, roots).map_err(|e| err(e.to_string()))?);
-                } else {
-                    server_key = certs.first().and_then(|c| Cert::parse(c)).map(|c| c.key);
-                }
+                server_key = server_key_of(&certs, host, cfg, roots, now)?;
                 seen_cert = true;
                 transcript.extend_from_slice(&m);
             }
@@ -767,4 +883,154 @@ pub fn connect<S: Read + Write>(sock: S, host: &str, cfg: &Config) -> io::Result
     st.rd = Some(Keys::new(suite, s_ap));
     st.wr = Some(Keys::new(suite, c_ap));
     Ok(st)
+}
+
+/// The roots to trust and the time to check at.
+fn trust(cfg: &Config) -> (&[Cert], i64) {
+    let roots: &[Cert] = match &cfg.roots {
+        Some(r) => r,
+        None => crate::roots::system(),
+    };
+    let now = cfg.now.unwrap_or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64));
+    (roots, now)
+}
+
+/// The server's key from its chain: proven (cfg.verify), or only read.
+fn server_key_of(certs: &[Vec<u8>], host: &str, cfg: &Config, roots: &[Cert], now: i64) -> io::Result<Option<Key>> {
+    if !cfg.verify {
+        return Ok(certs.first().and_then(|c| Cert::parse(c)).map(|c| c.key));
+    }
+    if roots.is_empty() {
+        return Err(err("ไม่พบใบรับรองรากของเครื่องนี้ (ตั้ง PHAI_TLS_CA_FILE ได้) / no root certificates on this machine"));
+    }
+    Ok(Some(x509::check_chain(certs, host, now, roots).map_err(|e| err(e.to_string()))?))
+}
+
+/// Whether the server's signature over its ECDHE share (RFC 5246 7.4.3) holds: RSA PKCS #1 v1.5 is
+/// taken here as TLS 1.2 allows, besides what 1.3 takes.
+fn verify_ske(key: &Key, scheme: u16, content: &[u8], sig: &[u8]) -> bool {
+    match (scheme, key) {
+        (0x0401, Key::Rsa(k)) => k.verify_pkcs1(rsa::Hash::Sha256, content, sig),
+        (0x0501, Key::Rsa(k)) => k.verify_pkcs1(rsa::Hash::Sha384, content, sig),
+        (0x0601, Key::Rsa(k)) => k.verify_pkcs1(rsa::Hash::Sha512, content, sig),
+        // in TLS 1.2 an ECDSA scheme names only the hash; the curve is the certificate's
+        (0x0403, Key::Ec(..)) => x509::ec_verify(key, &rsa::Hash::Sha256.digest(content), sig),
+        (0x0503, Key::Ec(..)) => x509::ec_verify(key, &rsa::Hash::Sha384.digest(content), sig),
+        (0x0603, Key::Ec(..)) => x509::ec_verify(key, &rsa::Hash::Sha512.digest(content), sig),
+        _ => verify_cv(key, scheme, content, sig),
+    }
+}
+
+/// TLS 1.2 after its ServerHello (RFC 5246 7.3): the server's certificate, its signed ECDHE
+/// share, our share, the keys from the master secret, and both Finished messages.
+fn tls12<S: Read + Write>(mut st: Stream<S>, mut transcript: Vec<u8>, hello: Hello, client_random: &[u8; 32], host: &str, cfg: &Config) -> io::Result<Stream<S>> {
+    // a server that speaks 1.3 and still answers 1.2 says so in its random (RFC 8446 4.1.3):
+    // someone between us took 1.3 out of our hello
+    if hello.random[24..] == *b"DOWNGRD\x01" || hello.random[24..] == *b"DOWNGRD\x00" {
+        return Err(err("มีผู้แทรกกลางทางบังคับให้ลดรุ่น TLS (downgrade) / a downgrade to TLS 1.2 was forced"));
+    }
+    let suite = hello.suite;
+    let h = suite.hash();
+    st.suite = suite;
+    st.version = 0x0303;
+    let (roots, now) = trust(cfg);
+    let mut server_key: Option<Key> = None;
+    let mut seen_cert = false;
+    let mut share: Option<(u16, Vec<u8>)> = None;
+    let mut asked = false;
+    loop {
+        let m = st.handshake()?;
+        match m[0] {
+            11 => {
+                let mut r = R(&m[4..]);
+                let mut list = R(r.v24()?);
+                let mut certs = Vec::new();
+                while !list.0.is_empty() {
+                    certs.push(list.v24()?.to_vec());
+                }
+                server_key = server_key_of(&certs, host, cfg, roots, now)?;
+                seen_cert = true;
+            }
+            12 => {
+                let mut r = R(&m[4..]);
+                if r.u8()? != 3 {
+                    return Err(err("ปลายทางใช้เส้นโค้งที่ไม่ได้ตั้งชื่อ / an unnamed curve"));
+                }
+                let group = r.u16()? as u16;
+                let point = r.v8()?.to_vec();
+                let params = &m[4..4 + 4 + point.len()];
+                let scheme = r.u16()? as u16;
+                let sig = r.v16()?;
+                if cfg.verify {
+                    let key = server_key.as_ref().ok_or_else(|| err("ServerKeyExchange มาก่อนใบรับรอง / no certificate"))?;
+                    let mut content = client_random.to_vec();
+                    content.extend_from_slice(&hello.random);
+                    content.extend_from_slice(params);
+                    if !verify_ske(key, scheme, &content, sig) {
+                        return Err(err(format!("ลายเซ็นของเครื่องปลายทางไม่ถูก (แบบ {scheme:04x}) / the server's signature is wrong")));
+                    }
+                }
+                share = Some((group, point));
+            }
+            13 => asked = true,
+            14 => {
+                transcript.extend_from_slice(&m);
+                break;
+            }
+            t => return Err(err(format!("ได้ข้อความ handshake {t} ที่ไม่คาด (TLS 1.2) / unexpected handshake message"))),
+        }
+        transcript.extend_from_slice(&m);
+    }
+    if cfg.verify && !seen_cert {
+        return Err(err("ปลายทางไม่แสดงใบรับรอง / the server showed no certificate"));
+    }
+    let (group, peer) = share.ok_or_else(|| err("ปลายทางไม่ใช้ ECDHE (RSA key exchange ไม่ปลอดภัย ไผ่ไม่รับ) / no ECDHE key exchange"))?;
+    let mine = Share::new(group).ok_or_else(|| err(format!("ปลายทางขอกลุ่มกุญแจ {group:04x} ที่ไผ่ไม่มี / an unknown group")))?;
+    let mut pre = mine.shared(&peer).ok_or_else(|| err("กุญแจของปลายทางไม่ถูก / a bad key share"))?;
+    if asked {
+        let c = [11u8, 0, 0, 3, 0, 0, 0];
+        st.send_record(22, &c)?;
+        transcript.extend_from_slice(&c);
+    }
+    let n = mine.public.len() + 1;
+    let mut cke = vec![16, 0, (n >> 8) as u8, n as u8, mine.public.len() as u8];
+    cke.extend_from_slice(&mine.public);
+    st.send_record(22, &cke)?;
+    transcript.extend_from_slice(&cke);
+    let master = if hello.ems {
+        prf(h, &pre, "extended master secret", &h.digest(&transcript), 48)
+    } else {
+        let mut seed = client_random.to_vec();
+        seed.extend_from_slice(&hello.random);
+        prf(h, &pre, "master secret", &seed, 48)
+    };
+    phai_crypto::zeroize(&mut pre);
+    let (kl, il) = (suite.key_len(), if suite == Suite::Chacha20 { 12 } else { 4 });
+    let mut seed = hello.random.to_vec();
+    seed.extend_from_slice(client_random);
+    let mut kb = prf(h, &master, "key expansion", &seed, 2 * kl + 2 * il);
+    let client = Keys::v12(suite, kb[..kl].to_vec(), &kb[2 * kl..2 * kl + il]);
+    let server = Keys::v12(suite, kb[kl..2 * kl].to_vec(), &kb[2 * kl + il..]);
+    phai_crypto::zeroize(&mut kb);
+    st.send_record(20, &[1])?;
+    st.wr = Some(client);
+    let mut fin = vec![20, 0, 0, 12];
+    fin.extend_from_slice(&prf(h, &master, "client finished", &h.digest(&transcript), 12));
+    st.send_record(22, &fin)?;
+    transcript.extend_from_slice(&fin);
+    st.rd_next = Some(server);
+    let m = st.handshake()?;
+    if st.rd.is_none() || m[0] != 20 {
+        return Err(err("ปลายทางไม่ส่ง Finished หลังเปลี่ยนกุญแจ / no Finished after ChangeCipherSpec"));
+    }
+    if m[4..] != prf(h, &master, "server finished", &h.digest(&transcript), 12)[..] {
+        return Err(err("Finished ของปลายทางไม่ตรง (decrypt_error) / the server's Finished is wrong"));
+    }
+    Ok(st)
+}
+
+/// PHAI_TLS_DEBUG=1: each record's type and first bytes on stderr (never the keys).
+fn debug() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("PHAI_TLS_DEBUG").is_some())
 }

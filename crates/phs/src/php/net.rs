@@ -916,7 +916,7 @@ mod tests {
         if std::env::var("PHAI_TLS_NET").is_err() {
             return;
         }
-        for url in ["https://example.com/", "https://api.github.com/zen", "https://www.google.com/robots.txt", "https://phai-studio.monrak.net/"] {
+        for url in ["https://example.com/", "https://api.github.com/zen", "https://www.google.com/robots.txt", "https://phai-studio.monrak.net/", "https://www.rd.go.th/"] {
             let h = curl_init(&mut [Value::from(url)]).unwrap();
             opt(&h, "CURLOPT_RETURNTRANSFER", Value::Bool(true));
             opt(&h, "CURLOPT_USERAGENT", Value::from("phs-curl"));
@@ -959,5 +959,6 @@ mod tests {
         opt(&h, "CURLOPT_RETURNTRANSFER", Value::Bool(true));
         assert!(matches!(curl_exec(&mut [h.clone()]).unwrap(), Value::Bool(false)));
         println!("expired: {} {}", curl_errno(&mut [h.clone()]).unwrap().int(), curl_error(&mut [h.clone()]).unwrap().string());
+        assert_eq!(curl_errno(&mut [h.clone()]).unwrap().int(), 60, "an expired certificate is CURLE_PEER_FAILED_VERIFICATION");
     }
 }

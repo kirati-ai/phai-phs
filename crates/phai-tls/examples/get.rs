@@ -15,7 +15,7 @@ fn main() {
             let mut body = Vec::new();
             let r = s.read_to_end(&mut body);
             let first = String::from_utf8_lossy(&body).lines().next().unwrap_or("").to_string();
-            println!("{host}: {} alpn={:?} handshake {:?} total {:?} bytes {} | {first} {:?}", s.suite.name(), s.alpn.as_deref().map(String::from_utf8_lossy), hs, t.elapsed(), body.len(), r.err());
+            println!("{host}: {} alpn={:?} handshake {:?} total {:?} bytes {} | {first} {:?}", s.describe(), s.alpn.as_deref().map(String::from_utf8_lossy), hs, t.elapsed(), body.len(), r.err());
         }
         Err(e) => println!("{host}: ERROR {e}"),
     }
