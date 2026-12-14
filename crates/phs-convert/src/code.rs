@@ -430,7 +430,9 @@ impl<'a> FileWriter<'a> {
             let _ = n;
             self.spot(line, "คำสั่งนอก class อยู่ในหลาย namespace ของไฟล์เดียว: ใช้ชื่อของ namespace แรก / statements in more than one namespace: the first one's names are used".into());
         }
-        if let Some((_, n)) = top.first() {
+        // the names as they stand after the first namespace's last statement: a `use` below its
+        // first statement (after a `declare`, or text before `<?php`) is in force for all of it
+        if let Some((_, n)) = top.iter().take_while(|(_, n)| top.first().is_some_and(|(_, f)| f.ns == n.ns)).last() {
             self.names = n.clone();
         }
         let line = top.first().map_or(1, |(s, _)| s.line);

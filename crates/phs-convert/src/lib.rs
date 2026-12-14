@@ -203,11 +203,13 @@ struct Look {
     functions: usize,
 }
 
-/// PHP's functions that work on names in strings or on the scope itself.
+/// PHP's functions that work on names in strings or on the scope itself, that the converter
+/// cannot write (code.rs). What it writes by itself is not said here, so the list is what a person
+/// must change (the owner, 2026-12-14: "บอกว่า บันทัดไหน ที่ convert ไม่ได้"): `->$name`,
+/// `->$m()`, `::$m()`, `new $class`, `include $file`, `global`, `call_user_func`, `compact('a')`
+/// and `extract` (EXTR_OVERWRITE, EXTR_SKIP) are written and run.
 const HARD_CALLS: &[(&str, &str)] = &[
     ("eval", "eval: โค้ดที่สร้างตอนเว็บทำงาน / code made while the site runs"),
-    ("extract", "extract: ตัวแปรที่สร้างจากคีย์ของ array / variables made from an array's keys"),
-    ("compact", "compact: array ที่สร้างจากชื่อตัวแปร / an array made from variables' names"),
     ("create_function", "create_function: โค้ดอยู่ในสตริง / code in a string"),
     ("get_defined_vars", "get_defined_vars: ตัวแปรทั้งหมดเป็น array / the scope as an array"),
     ("parse_str", "parse_str อาร์กิวเมนต์เดียว: ตัวแปรที่สร้างจาก query / parse_str with one argument: variables made from a query"),
@@ -285,7 +287,6 @@ impl Look {
                     self.stmts(f);
                 }
             }
-            S::Global(names) => self.say(l, format!("global ${}: a variable shared by the whole site", names.join(", $"))),
             S::StaticVar(items) => items.iter().filter_map(|(_, e)| e.as_ref()).for_each(|e| self.expr(e, l)),
             S::Goto(label) => self.say(l, format!("goto {label}")),
             S::Halt => self.say(l, "__halt_compiler: ข้อมูลต่อท้ายโค้ด / data after the code"),
@@ -343,7 +344,6 @@ impl Look {
             E::Prop { base, name, .. } => {
                 self.expr(base, l);
                 if !matches!(**name, E::Name(_)) {
-                    self.say(l, "->$name: property ที่ชื่อมาจากค่า / a property named by a value");
                     self.expr(name, l);
                 }
             }
@@ -363,8 +363,21 @@ impl Look {
                                 self.say(l, *why);
                             }
                         }
-                        if matches!(bare.as_str(), "call_user_func" | "call_user_func_array") && matches!(args.first().map(|a| &a.value), Some(E::Str(_) | E::Interp(_) | E::Var(_))) {
-                            self.say(l, format!("{bare}: a function called by its name in a value"));
+                        // compact() with a name that is not written out, extract() with a way other
+                        // than EXTR_OVERWRITE or EXTR_SKIP: what code.rs cannot write or run
+                        if bare == "compact" && args.iter().any(|a| !matches!(a.value, E::Str(_))) {
+                            self.say(l, "compact ที่ชื่อมาจากค่า / compact with names from values");
+                        }
+                        if bare == "extract" {
+                            let plain = match args.get(1).map(|a| &a.value) {
+                                None => true,
+                                Some(E::Name(n)) => matches!(n.trim_start_matches('\\'), "EXTR_OVERWRITE" | "EXTR_SKIP"),
+                                Some(E::Int(i)) => i == "0" || i == "1",
+                                Some(_) => false,
+                            };
+                            if !plain || args.is_empty() {
+                                self.say(l, "extract แบบอื่นนอกจาก EXTR_OVERWRITE, EXTR_SKIP / extract with another way");
+                            }
                         }
                     }
                     // $f(): mostly a closure kept in a variable (`$num = fn...`), a Rust closure; a
@@ -378,7 +391,6 @@ impl Look {
             E::MethodCall { obj, name, args, .. } => {
                 self.expr(obj, l);
                 if !matches!(**name, E::Name(_)) {
-                    self.say(l, "->$method(): method ที่ชื่อมาจากค่า / a method named by a value");
                     self.expr(name, l);
                 }
                 self.args(args, l);
@@ -386,14 +398,11 @@ impl Look {
             E::StaticCall { class, name, args } => {
                 self.expr(class, l);
                 if !matches!(**name, E::Name(_)) {
-                    self.say(l, "::$method(): method ที่ชื่อมาจากค่า / a method named by a value");
+                    self.expr(name, l);
                 }
                 self.args(args, l);
             }
             E::New { class, args } => {
-                if !matches!(**class, E::Name(_)) {
-                    self.say(l, "new $class: class ที่ชื่อมาจากค่า / a class named by a value");
-                }
                 self.expr(class, l);
                 self.args(args, l);
             }
@@ -419,12 +428,7 @@ impl Look {
             }
             E::Isset(es) => es.iter().for_each(|x| self.expr(x, l)),
             E::Exit(Some(x)) => self.expr(x, l),
-            E::Include { e, .. } => {
-                if !matches!(**e, E::Str(_) | E::Binary { .. } | E::Name(_)) {
-                    self.say(l, "include ไฟล์ที่ชื่อมาจากค่า / include of a file named by a value");
-                }
-                self.expr(e, l);
-            }
+            E::Include { e, .. } => self.expr(e, l),
             E::Yield { key, value } => {
                 for x in key.iter().chain(value.iter()) {
                     self.expr(x, l);

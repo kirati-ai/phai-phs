@@ -172,7 +172,9 @@ fn what_is_hard_is_found() {
     let dir = std::env::temp_dir().join(format!("phs-convert-hard-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("vendor/x")).unwrap();
-    std::fs::write(dir.join("a.php"), "<?php\n$x = 1;\neval($code);\n$$name = 2;\nextract($row);\n$f();\nglobal $db;\ninclude $page;\ninclude __DIR__ . '/b.php';\n").unwrap();
+    // what code.rs writes and runs is not said: extract (the usual ways), global, include $page,
+    // new $class, ->$p, ->$m(), compact('a'); what it cannot is
+    std::fs::write(dir.join("a.php"), "<?php\n$x = 1;\neval($code);\n$$name = 2;\nextract($row);\n$f();\nglobal $db;\ninclude $page;\ninclude __DIR__ . '/b.php';\n$o = new $class();\n$o->$p = 1;\n$o->$m();\n$c = compact('x');\nextract($row, EXTR_PREFIX_ALL, 'r');\n$d = compact($names);\n").unwrap();
     std::fs::write(dir.join("vendor/x/skip.php"), "<?php this is not read").unwrap();
     // TIS-620: "ไทย" in Windows-874
     std::fs::write(dir.join("t.php"), [b"<p>".as_slice(), &[0xe4, 0xb7, 0xc2], b"</p>"].concat()).unwrap();
@@ -180,7 +182,7 @@ fn what_is_hard_is_found() {
     assert_eq!(r.files.len(), 2, "vendor left out");
     let a = &r.files[0];
     let lines: Vec<u32> = a.hard.iter().map(|h| h.line).collect();
-    assert_eq!(lines, vec![3, 4, 5, 7, 8], "$f() is not hard: {:?}", a.hard);
+    assert_eq!(lines, vec![3, 4, 14, 15], "only what is not converted: {:?}", a.hard);
     assert_eq!(a.hard[0].code, "eval($code);", "the code shown with it");
     let t = &r.files[1];
     assert!(t.tis620 && t.template && t.error.is_none());
@@ -214,4 +216,22 @@ fn a_real_site_reads_whole() {
         }
         assert!(bad.is_empty(), "{} of {} files not read", bad.len(), r.files.len());
     }
+}
+
+/// A command-line script's `#!/usr/bin/env php`: skipped as PHP's CLI skips it (never sent out),
+/// the lines after it keep their numbers, and the file's `use` lines are in force for all of it,
+/// so named arguments find the constructor they name (Phai ERP's bin/phai, 2026-12-14).
+#[test]
+fn a_scripts_first_line_is_skipped_and_its_names_hold() {
+    let bin = "#!/usr/bin/env php\n<?php\n\ndeclare(strict_types=1);\nuse P\\I\\In;\nswitch ($a) {\n    case 'x':\n        $in = new In(\n            p: 2, h: 'y',\n        );\n}\n";
+    let st = parse::parse(bin).unwrap();
+    assert!(!format!("{st:?}").contains("usr/bin"), "the #! line is not the page's: {st:?}");
+    assert!(lex::lex(bin).unwrap().iter().any(|t| t.line == 8), "lines keep their numbers");
+    let a = "<?php\nnamespace P\\I;\nfinal class In {\n    public function __construct(\n        #[L(max: 2)]\n        public string $h = 'x',\n        public int $p = 1,\n    ) {}\n}\n";
+    let files = vec![("src/In.php".to_string(), parse::parse(a).unwrap()), ("bin/x".to_string(), st)];
+    let src: std::collections::HashMap<String, String> = [("src/In.php".to_string(), a.to_string()), ("bin/x".to_string(), bin.to_string())].into();
+    let out = code::write(&files, &src);
+    assert!(out.spots.is_empty(), "{:?}", out.spots);
+    let x = &out.files.iter().find(|(p, _)| p.contains("bin")).unwrap().1;
+    assert!(!x.contains("usr/bin"), "{x}");
 }

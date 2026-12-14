@@ -1094,3 +1094,11 @@ shop-db 32,000 → 37,000 (VPS, สำเนาแยกพอร์ต 18090-18
   Cargo.toml ของเว็บใหม่ `[package.metadata.phs] database = "phai-sql" | "mysql"` (ยังไม่มีใครอ่าน: Studio กับ phs ใช้ต่อได้). การย้ายข้อมูลเข้า .phdb
   (phs convert-db) ไม่อยู่ในหน้าต่างแล้ว ยังใช้จาก CLI ได้.
 - Studio: แม่แบบ wizard ใช้ `tab_strip = false` แทน `visible = false` (เปิดมาว่าง) ff96901 ใน phai-studio; หน้าต่างแปลงโค้ดไผ่ก็เช่นกัน.
+- **14 จุดต้องดูของ ERP เหลือ 0** (เจ้านาย 2026-12-14 "Fix the 14 spots"): 13 จุดเป็นตัวตรวจ (lib.rs Look) บอกเกินจริง: `include $file`,
+  `new $class`, `->$p`, `->$m()`, `::$m()`, `global`, `call_user_func`, `compact('a')`, `extract` (EXTR_OVERWRITE/SKIP) code.rs เขียนและรันได้อยู่แล้ว
+  ตอนนี้ตัวตรวจบอกเฉพาะที่แปลงไม่ได้จริง (eval, $$name, create_function, get_defined_vars, parse_str 1 ตัว, assert สตริง, compact ชื่อจากค่า,
+  extract แบบอื่น). อีก 1 จุดเป็นบั๊กจริง: ไฟล์ที่ขึ้นต้นด้วย `#!/usr/bin/env php` (bin/phai) ตัวเขียนใช้ชื่อ (`use`) ของคำสั่งแรก คือบรรทัด #! ที่ยัง
+  ไม่มี use จึงหา constructor ของ `new InstallInput(db_host: ...)` ไม่เจอ; แก้: lex ข้ามบรรทัด #! อย่าง PHP CLI (ไม่ส่งออก เลขบรรทัดคงเดิม)
+  และใช้ชื่อ ณ คำสั่งสุดท้ายของ namespace แรก. เทสต์ `a_scripts_first_line_is_skipped_and_its_names_hold`, `what_is_hard_is_found` ปรับ.
+  phs-convert lib 28, run_php, run_site ผ่าน. แปลง ERP ใหม่: remark ⚠ ในโค้ด 0. ที่เหลือจริง: ฟังก์ชัน PHP 12 ตัวที่ phs::php ยังไม่มี
+  (curl_*, stream_socket_*, stream_context_create, opcache_invalidate, http_get_last_response_headers) เรียกแล้วเกิด exception.

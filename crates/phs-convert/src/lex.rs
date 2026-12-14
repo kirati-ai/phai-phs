@@ -115,6 +115,14 @@ struct Lexer<'a> {
 
 /// A whole file's words: it starts in HTML, as PHP reads a file.
 pub fn lex(src: &str) -> Result<Vec<Token>, Error> {
+    // `#!/usr/bin/env php` on the first line (a command-line script): PHP's CLI skips it, so it is
+    // never sent out (its line break too); what follows keeps its line numbers
+    if let Some(rest) = src.strip_prefix("#!") {
+        if let Some(nl) = rest.find('\n') {
+            return lex_from(&rest[nl + 1..], true, 2);
+        }
+        return Ok(Vec::new());
+    }
     lex_from(src, true, 1)
 }
 
