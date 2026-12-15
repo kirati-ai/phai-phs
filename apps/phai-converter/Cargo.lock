@@ -119,6 +119,13 @@ name = "phai-theme"
 version = "0.2.26"
 
 [[package]]
+name = "phai-tls"
+version = "0.1.0"
+dependencies = [
+ "phai-crypto",
+]
+
+[[package]]
 name = "phai-ui"
 version = "0.2.26"
 dependencies = [
@@ -146,6 +153,7 @@ dependencies = [
  "phai-gzip",
  "phai-http",
  "phai-sys",
+ "phai-tls",
 ]
 
 [[package]]
