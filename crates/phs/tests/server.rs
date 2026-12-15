@@ -22,7 +22,11 @@ static ROUTES: &[Route] = &[
     Route { segs: &[Seg::Lit("upload")], file: "pages/upload.phs", open: false },
     Route { segs: &[Seg::Lit("guess")], file: "pages/guess.phs", open: false },
     Route { segs: &[Seg::Lit("stuck")], file: "pages/stuck.phs", open: false },
+    Route { segs: &[Seg::Lit("gate")], file: "pages/gate.phs", open: false },
 ];
+
+/// `/gate` waits while this is set (its own: the turned-away test's).
+static GATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// `/stuck` waits while this is set (its own, so no other test's `/hold` is held).
 static STUCK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -127,6 +131,12 @@ fn call(i: usize, req: &mut Request, _db: &(), ans: &mut Answer) -> Result<()> {
                 std::thread::sleep(Duration::from_millis(5));
             }
             ans.page(200, |out| out.text("unstuck"))
+        }
+        16 => {
+            while GATE.load(std::sync::atomic::Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            ans.page(200, |out| out.text("open"))
         }
         _ => Err(phs::not_found()),
     }
@@ -241,6 +251,53 @@ fn a_full_queue_answers_503_at_once() {
     assert_eq!(r.status, 503);
     assert!(t.elapsed() < Duration::from_millis(500));
     HOLD.store(false, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(busy.join().unwrap().unwrap(), 200);
+    assert_eq!(queued.join().unwrap().unwrap(), 200);
+    s.stop();
+}
+
+/// A flood turned away: every one reads its 503 with Retry-After, though none reads before all
+/// have asked and each sent part of a body the server never reads (a socket closed with that
+/// unread resets, and a reset throws the answer away). 300 is past the 256 the closer once held
+/// (it took them one at a time, waiting on each, and dropped the rest unanswered: load test of
+/// 2026-12-15).
+#[test]
+fn a_flood_turned_away_reads_its_503() {
+    use std::io::Write;
+    use std::sync::atomic::Ordering::SeqCst;
+    let (s, a) = start(Config { threads: 1, queue: 1, page_limit: Duration::from_secs(30), ..Config::default() });
+    GATE.store(true, SeqCst);
+    let (a1, a2) = (a.clone(), a.clone());
+    let busy = std::thread::spawn(move || phai_http::get(&a1, "/gate").map(|r| r.status));
+    let until = |what: &dyn Fn() -> bool| {
+        let t = Instant::now();
+        while !what() {
+            assert!(t.elapsed() < Duration::from_secs(5), "the server never got there");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+    until(&|| s.busy.load(SeqCst) == 1);
+    let queued = std::thread::spawn(move || phai_http::get(&a2, "/gate").map(|r| r.status));
+    until(&|| s.waiting.load(SeqCst) == 1);
+    let t = Instant::now();
+    let body = vec![b'x'; 2000];
+    let conns: Vec<std::net::TcpStream> = (0..300)
+        .map(|_| {
+            let c = std::net::TcpStream::connect(&a).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let head = format!("POST / HTTP/1.1\r\nHost: t\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\r\n", 100_000);
+            (&c).write_all(head.as_bytes()).unwrap();
+            let _ = (&c).write_all(&body);
+            c
+        })
+        .collect();
+    for (i, c) in conns.iter().enumerate() {
+        let r = phai_http::read_response(&mut std::io::BufReader::new(c), false).unwrap_or_else(|e| panic!("connection {i}: {e}"));
+        assert_eq!(r.status, 503, "connection {i}");
+        assert!(r.header("retry-after").is_some(), "connection {i}: no Retry-After");
+    }
+    assert!(t.elapsed() < Duration::from_secs(8), "{:?}", t.elapsed());
+    GATE.store(false, SeqCst);
     assert_eq!(busy.join().unwrap().unwrap(), 200);
     assert_eq!(queued.join().unwrap().unwrap(), 200);
     s.stop();
@@ -683,6 +740,30 @@ impl Kept {
 }
 
 const GET: &str = "GET / HTTP/1.1\r\nHost: t\r\n\r\n";
+
+/// The lobby full (it holds `queue` connections): a kept connection with nothing more asked is
+/// closed gently, never sent a 503 it did not ask for (a client reads that as the answer to its
+/// next request).
+#[test]
+fn a_full_lobby_closes_a_quiet_kept_connection_without_a_503() {
+    use std::io::Read;
+    let (s, a) = start(Config { threads: 1, queue: 1, keep_alive: Duration::from_secs(30), ..Config::default() });
+    let mut first = Kept::open(&a);
+    first.send(GET);
+    assert_eq!(first.answer().status, 200);
+    // the first waits in the lobby; the second, answered, finds it full
+    std::thread::sleep(Duration::from_millis(200));
+    let mut second = Kept::open(&a);
+    second.send(GET);
+    assert_eq!(second.answer().status, 200);
+    let mut rest = Vec::new();
+    let _ = second.r.read_to_end(&mut rest);
+    assert!(rest.is_empty(), "nothing unasked: {:?}", String::from_utf8_lossy(&rest));
+    // the first is still kept and asks again
+    first.send(GET);
+    assert_eq!(first.answer().status, 200);
+    s.stop();
+}
 
 #[test]
 fn keep_alive_answers_many_on_one_connection() {

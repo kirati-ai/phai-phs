@@ -48,6 +48,10 @@ pub struct Config {
     pub threads: usize,
     /// Connections waiting for a thread; more get 503 at once.
     pub queue: usize,
+    /// Connections the system holds before they are taken (the listen backlog; 4096, at most
+    /// 65535, 0: the standard library's 128). Past it they are refused before the server can even
+    /// answer 503. The system may hold fewer (Linux: `net.core.somaxconn`; said at the start).
+    pub backlog: u32,
     /// The site's folder (`public/` is in it).
     pub root: PathBuf,
     /// `phs dev`: pages reload themselves, `<?debug ?>` shows, errors are shown in full.
@@ -120,6 +124,7 @@ impl Default for Config {
             listen: "127.0.0.1:8080".into(),
             threads,
             queue: threads * 64,
+            backlog: 4096,
             root: PathBuf::from("."),
             dev: false,
             page_limit: Duration::from_secs(30),
@@ -185,6 +190,7 @@ impl Config {
             match a.as_str() {
                 "--listen" => c.listen = value("--listen")?,
                 "--root" => c.root = value("--root")?.into(),
+                "--backlog" => c.backlog = value("--backlog")?.parse().map_err(|_| "--backlog takes a number (0: the system's default 128)")?,
                 "--threads" => c.threads = value("--threads")?.parse().map_err(|_| "--threads takes a number")?,
                 "--page-limit" => c.page_limit = Duration::from_secs(value("--page-limit")?.parse().map_err(|_| "--page-limit takes seconds")?),
                 "--dev" => c.dev = true,
@@ -202,7 +208,7 @@ impl Config {
                 }
                 "--keep-alive" => c.keep_alive = Duration::from_secs(value("--keep-alive")?.parse().map_err(|_| "--keep-alive takes seconds (0: never)")?),
                 "--session-idle" => c.session_idle = Duration::from_secs(value("--session-idle")?.parse().map_err(|_| "--session-idle takes seconds")?),
-                other => return Err(format!("unknown argument {other} (--listen ADDR --root DIR --threads N --page-limit SECONDS --dev --fastcgi --stop-file FILE --until-stdin-closes --bind-wait SECONDS --session-idle SECONDS --keep-alive SECONDS --max-body MB --max-upload MB --trust-proxy IPS|none --max-per-ip N --rate-per-ip N)")),
+                other => return Err(format!("unknown argument {other} (--listen ADDR --root DIR --threads N --backlog N --page-limit SECONDS --dev --fastcgi --stop-file FILE --until-stdin-closes --bind-wait SECONDS --session-idle SECONDS --keep-alive SECONDS --max-body MB --max-upload MB --trust-proxy IPS|none --max-per-ip N --rate-per-ip N)")),
             }
         }
         c.threads = c.threads.max(1);
@@ -774,7 +780,10 @@ pub fn serve<D: 'static>(site: Site<D>, mut cfg: Config) -> io::Result<Server> {
     crate::upload::sweep_left(UPLOAD_LEFT);
     // a site whose public/ files could never be served does not start silently (F-10)
     crate::files::can_serve(&cfg.root).map_err(|why| io::Error::new(io::ErrorKind::Unsupported, why))?;
-    let listener = bind(&cfg.listen, cfg.bind_wait)?;
+    let listener = bind(&cfg.listen, cfg.backlog, cfg.bind_wait)?;
+    if let Some(cap) = phai_sys::listen::effective_cap().filter(|&c| c < cfg.backlog) {
+        eprintln!("phs: ระบบรับคิวรอเชื่อมต่อได้ {cap} ไม่ถึง {} (ตั้ง sysctl net.core.somaxconn ให้สูงขึ้น) / the system holds {cap} waiting connections, not {} (raise net.core.somaxconn)", cfg.backlog, cfg.backlog);
+    }
     let addr = listener.local_addr()?;
     let (tx, rx) = sync_channel::<Visit>(cfg.queue);
     let (lobby_tx, lobby_rx) = channel::<Visit>();
@@ -939,44 +948,152 @@ fn open_files_limit() -> Option<usize> {
     line["Max open files".len()..].split_whitespace().next()?.parse().ok()
 }
 
-/// Binds, trying again while the address is held, for at most `wait`.
-fn bind(addr: &str, wait: Duration) -> io::Result<TcpListener> {
+/// Binds with `backlog` connections waiting at most ([`phai_sys::listen`]), trying again while
+/// the address is held, for at most `wait`.
+fn bind(addr: &str, backlog: u32, wait: Duration) -> io::Result<TcpListener> {
     let until = Instant::now() + wait;
     loop {
-        match TcpListener::bind(addr) {
+        match phai_sys::listen::bind(addr, backlog) {
             Err(e) if e.kind() == io::ErrorKind::AddrInUse && Instant::now() < until => std::thread::sleep(Duration::from_millis(20)),
             other => return other,
         }
     }
 }
 
-/// Answers the connections turned away (every thread busy, the queue full) off the accept loop:
-/// 503, the sending side closed, then what the visitor sent read off (at most 64 KB or one
-/// second), so the answer is not lost to a reset (a socket closed with unread data resets).
-/// Status 0: answered already (an upload refused while it came), only closed so. Its own queue
-/// has an end: past it a connection is dropped as it is.
-fn closer() -> SyncSender<(TcpStream, u16)> {
-    let (tx, rx) = sync_channel::<(TcpStream, u16)>(256);
-    let _ = std::thread::Builder::new().name("phs-closer".into()).spawn(move || {
-        for (conn, status) in rx {
-            let _ = conn.set_write_timeout(Some(Duration::from_secs(1)));
-            let _ = conn.set_read_timeout(Some(Duration::from_millis(200)));
-            if status != 0 {
-                let _ = (&conn).write_all(&turned_away(status).to_bytes(now_unix(), false));
+/// Most connections the closer holds at once; its queue is as long. Past it the oldest is let go
+/// (it has had the longest to read its answer).
+const CLOSING_MOST: usize = 4096;
+
+/// How long a turned-away connection is held for its answer to be read and its request drained.
+const CLOSING_FOR: Duration = Duration::from_secs(1);
+
+/// What is read off a turned-away connection at most, so the close is not a reset.
+const CLOSING_READ: usize = 64 * 1024;
+
+/// One connection being turned away.
+struct Closing {
+    conn: TcpStream,
+    /// The answer's bytes still to write.
+    out: Vec<u8>,
+    sent: usize,
+    shut: bool,
+    read: usize,
+    until: Instant,
+}
+
+impl Closing {
+    fn new(conn: TcpStream, status: u16) -> Closing {
+        let out = if status != 0 { turned_away(status).to_bytes(now_unix(), false) } else { Vec::new() };
+        let _ = conn.set_nonblocking(true);
+        Closing { conn, out, sent: 0, shut: false, read: 0, until: Instant::now() + CLOSING_FOR }
+    }
+
+    /// Goes on as far as it can without waiting: the answer written, the sending side closed, then
+    /// what the visitor sent read off. True: done with (closed when dropped).
+    fn step(&mut self, buf: &mut [u8], now: Instant) -> (bool, bool) {
+        let mut moved = false;
+        while self.sent < self.out.len() {
+            match (&self.conn).write(&self.out[self.sent..]) {
+                Ok(0) => return (true, moved),
+                Ok(n) => {
+                    self.sent += n;
+                    moved = true;
+                }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => return (now >= self.until, moved),
+                Err(_) => return (true, moved),
             }
-            let _ = conn.shutdown(std::net::Shutdown::Write);
-            let t = Instant::now();
-            let mut buf = [0u8; 8192];
-            let mut read = 0;
-            while read < 64 * 1024 && t.elapsed() < Duration::from_secs(1) {
-                match (&conn).read(&mut buf) {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => read += n,
+        }
+        if !self.shut {
+            self.shut = true;
+            self.out = Vec::new();
+            let _ = self.conn.shutdown(std::net::Shutdown::Write);
+        }
+        while self.read < CLOSING_READ {
+            match (&self.conn).read(buf) {
+                Ok(0) => return (true, moved),
+                Ok(n) => {
+                    self.read += n;
+                    moved = true;
+                }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => return (now >= self.until, moved),
+                Err(_) => return (true, moved),
+            }
+        }
+        (true, moved)
+    }
+}
+
+/// Answers the connections turned away (every thread busy, the queue or the lobby full, an upload
+/// refused) off the accept loop and off the threads: the answer (429 or 503 with Retry-After) written
+/// at once, the sending side closed, then what the visitor sent read off until it closes (at most
+/// [`CLOSING_READ`] or [`CLOSING_FOR`]), so the answer is not lost to a reset (a socket closed with
+/// unread data resets, and a reset throws away what the visitor had not read yet). Status 0:
+/// answered already, only closed so. What if:
+/// - thousands are turned away at once: one thread holds them all, none blocking it (each without
+///   waiting, as the lobby does), at most [`CLOSING_MOST`], each for at most [`CLOSING_FOR`]; past
+///   that the oldest is let go. Once one thread took them in turn, waiting on each, and its queue
+///   of 256 filled within a second of a flood: the rest were dropped with their request unread, a
+///   reset, and the 503 never arrived (load test of 2026-12-15);
+/// - its queue is full all the same: [`turn_away_at_once`] answers on the spot.
+fn closer() -> SyncSender<(TcpStream, u16)> {
+    let (tx, rx) = sync_channel::<(TcpStream, u16)>(CLOSING_MOST);
+    let _ = std::thread::Builder::new().name("phs-closer".into()).spawn(move || {
+        let mut held: std::collections::VecDeque<Closing> = std::collections::VecDeque::new();
+        let mut buf = vec![0u8; 8192];
+        let mut nap = Duration::from_millis(1);
+        let take = |held: &mut std::collections::VecDeque<Closing>, buf: &mut [u8], (conn, status): (TcpStream, u16)| {
+            if held.len() >= CLOSING_MOST {
+                held.pop_front();
+            }
+            let mut c = Closing::new(conn, status);
+            if !c.step(buf, Instant::now()).0 {
+                held.push_back(c);
+            }
+        };
+        loop {
+            // nothing held: wait for the next one; held: wait no longer than the nap
+            let first = if held.is_empty() { rx.recv().map_err(|_| RecvTimeoutError::Disconnected) } else { rx.recv_timeout(nap) };
+            match first {
+                Ok(x) => take(&mut held, &mut buf, x),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => {
+                    if held.is_empty() {
+                        return;
+                    }
+                    std::thread::sleep(nap);
                 }
             }
+            while let Ok(x) = rx.try_recv() {
+                take(&mut held, &mut buf, x);
+            }
+            let now = Instant::now();
+            let mut moved = false;
+            held.retain_mut(|c| {
+                let (done, m) = c.step(&mut buf, now);
+                moved |= m;
+                !done
+            });
+            nap = if moved { Duration::from_millis(1) } else { (nap * 2).min(Duration::from_millis(10)) };
         }
     });
     tx
+}
+
+/// Hands a turned-away connection to the closer; its queue full, answers it here without waiting
+/// (the answer written if the socket takes it, the sending side closed) and lets it go.
+fn turn_away(closer: &SyncSender<(TcpStream, u16)>, conn: TcpStream, status: u16) {
+    if let Err(TrySendError::Full((conn, status)) | TrySendError::Disconnected((conn, status))) = closer.try_send((conn, status)) {
+        turn_away_at_once(conn, status);
+    }
+}
+
+/// The closer's work without the waiting: for when it has no room.
+fn turn_away_at_once(conn: TcpStream, status: u16) {
+    let mut c = Closing::new(conn, status);
+    let mut buf = [0u8; 1024];
+    let _ = c.step(&mut buf, Instant::now());
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1019,7 +1136,7 @@ fn accept(listener: TcpListener, tx: SyncSender<Visit>, stop: Arc<AtomicBool>, f
                 Ok(Err(why)) => {
                     let status = if why == crate::guard::TurnedAway::TooFast { 429 } else { 503 };
                     crate::log::refused(status, why_text(why), conn.peer_addr().ok().map(|a| a.ip()), "");
-                    let _ = turned_away.try_send((conn, status));
+                    turn_away(&turned_away, conn, status);
                     continue;
                 }
                 Err(_) => crate::guard::Ticket::none(),
@@ -1036,7 +1153,7 @@ fn accept(listener: TcpListener, tx: SyncSender<Visit>, stop: Arc<AtomicBool>, f
             TrySendError::Full(Visit { conn, .. }) => {
                 // every thread busy and the queue full: say so now rather than keep them waiting
                 crate::log::refused(503, "busy", conn.peer_addr().ok().map(|a| a.ip()), "");
-                let _ = turned_away.try_send((conn, 503));
+                turn_away(&turned_away, conn, 503);
             }
             TrySendError::Disconnected(_) => break,
                 }
@@ -1427,9 +1544,9 @@ struct Waiting {
 /// each goes to the threads' queue when its head is all there. What if:
 /// - a head never ends: `head_timeout` from when the connection came (or from the first byte of a
 ///   kept one's next request), then closed; a kept connection quiet for `keep_alive`: closed;
-/// - thousands come: at most `queue` wait here (the rest get 503 at once), each holding at most a
-///   head's bytes ([`head_most`]); the lobby looks at each about every 1-10 ms, more often while
-///   bytes are coming;
+/// - thousands come: at most `queue` wait here (the rest get 503 at once, a kept one with nothing
+///   asked closed gently instead), each holding at most a head's bytes ([`head_most`]); the
+///   lobby looks at each about every 1-10 ms, more often while bytes are coming;
 /// - the threads' queue is full when a head is ready: 503 and closed, as at the door;
 /// - the server stops: everyone here is let go.
 fn lobby<D: 'static>(shared: Arc<Shared<D>>, rx: Receiver<Visit>, tx: SyncSender<Visit>) {
@@ -1442,9 +1559,17 @@ fn lobby<D: 'static>(shared: Arc<Shared<D>>, rx: Receiver<Visit>, tx: SyncSender
     let come_in = |room: &mut Vec<Waiting>, v: Visit| {
         let ip = v.conn.peer_addr().ok().map(|a| a.ip());
         if room.len() >= most || v.conn.set_nonblocking(true).is_err() {
-            crate::log::refused(503, "the lobby is full", ip, "");
-            let _ = v.conn.set_nonblocking(false);
-            let _ = shared.closer.try_send((v.conn, 503));
+            // a kept connection with nothing more asked has no request to answer: it is closed
+            // gently, as a server may close a kept connection at any time (RFC 9112 9.3), never
+            // sent a 503 no one asked for (a client reads that as the answer to its next request);
+            // one whose request is coming gets the 503
+            let idle = v.count > 0 && v.pre.is_empty();
+            if idle {
+                crate::log::refused(0, "a kept connection closed: the lobby is full", ip, "");
+            } else {
+                crate::log::refused(503, "the lobby is full", ip, "");
+            }
+            turn_away(&shared.closer, v.conn, if idle { 0 } else { 503 });
             return;
         }
         let now = Instant::now();
@@ -1506,7 +1631,7 @@ fn lobby<D: 'static>(shared: Arc<Shared<D>>, rx: Receiver<Visit>, tx: SyncSender
                             shared.waiting.fetch_sub(1, Ordering::SeqCst);
                             if let TrySendError::Full(v) = e {
                                 crate::log::refused(503, "busy", ip, "");
-                                let _ = shared.closer.try_send((v.conn, 503));
+                                turn_away(&shared.closer, v.conn, 503);
                             }
                         }
                     }
@@ -1532,7 +1657,7 @@ fn refuse_now(shared: &Shared<impl Sized>, conn: &TcpStream, slot: &Slot, why: &
         let _ = turned_away(503).write_to(&mut &*conn, now_unix(), false);
     }
     if let Ok(c) = conn.try_clone() {
-        let _ = shared.closer.try_send((c, 0));
+        turn_away(&shared.closer, c, 0);
     }
 }
 
@@ -1724,7 +1849,7 @@ fn serve_http<D: 'static>(shared: &Shared<D>, conn: &TcpStream, ticket: &crate::
                     let _ = send_reply(&mut wire, r, &cfg.root);
                     drop(wire);
                     if let Ok(c) = conn.try_clone() {
-                        let _ = shared.closer.try_send((c, 0));
+                        turn_away(&shared.closer, c, 0);
                     }
                     return None;
                 }
