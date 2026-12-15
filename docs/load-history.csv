@@ -1,0 +1,7 @@
+date_utc,commit,machine,test,config,k,conns_made,peak_open,req_per_s,s200,s429,s503,other_status,refused,connect_failed,reset,timeouts,other_err,p50_ms,p99_ms,max_ms,stayed_up,server_threads,seconds,build,first_error
+2026-12-15 15:46,70d184b,windows MONRAK-NOTEBOOK 22 threads,phs_http,keepalive,10,90,10,41856,83788,0,0,0,0,0,0,0,0,0.1,0.7,4.5,yes,44,2,debug,""
+2026-12-15 15:46,70d184b,windows MONRAK-NOTEBOOK 22 threads,phs_http,keepalive,200,187,89,65196,136302,0,0,0,0,0,1,0,0,0.3,7.6,422.6,yes,44,2,debug,"read: closed before the answer's head (UnexpectedEof, os None)"
+2026-12-15 15:46,70d184b,windows MONRAK-NOTEBOOK 22 threads,phs_http,keepalive,10000,9918,4765,704,9918,0,0,0,82,0,0,0,0,3646.7,12477.4,14048.5,yes,44,2,debug,"connect: No connection could be made because the target machine actively refused it. (os error 10061) (ConnectionRefused, os Some(10061))"
+2026-12-15 15:46,70d184b,windows MONRAK-NOTEBOOK 22 threads,phs_http,keepalive,10,60,10,26145,52406,0,0,0,0,0,0,0,0,0.2,1.2,5.1,yes,44,2,debug,""
+2026-12-15 15:46,70d184b,windows MONRAK-NOTEBOOK 22 threads,phs_http,keepalive,200,164,100,37756,101773,0,0,0,0,0,0,0,0,0.3,36.7,368.0,yes,44,2,debug,""
+2026-12-15 15:46,70d184b,windows MONRAK-NOTEBOOK 22 threads,phs_http,keepalive,10000,9755,4846,748,16355,0,0,0,245,0,0,0,0,170.9,20175.2,21749.0,yes,44,2,debug,"connect: No connection could be made because the target machine actively refused it. (os error 10061) (ConnectionRefused, os Some(10061))"

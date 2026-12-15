@@ -325,3 +325,24 @@ reqwest/ureq) ขัดกฎเขียนเองจากสเปก จ�
 - **เว็บจริง:** แปลงบัญชีไผ่ทั้งเว็บ นับจุดที่แปลงไม่ได้ (0 เมื่อ 2026-12-14) และ e2e เทียบ PHP (99.7%).
 - **กฎ:** ตัวเลขที่บอกเจ้านายมาจากการรันบนโค้ดสุดท้าย พร้อมวันที่.
 1. ~~`phai-tls` + `curl_*` + `stream_socket_*` + ฟังก์ชันที่เหลือ (ข้อ 5)~~ เสร็จ 2026-12-14.
+
+## 2026-12-15: load on PHS's own HTTP server (Studio's session, at the owner's word)
+
+`crates/phs/examples/load.rs` (`cargo run -p phs --example load -- 2 --levels 10,200,10000`): the server in
+the same process on 127.0.0.1, `Config::default()` (44 threads, queue 2,816 on this PC), per-address limits
+off (all load is one address; `--door` keeps them), K keep-alive connections held by at most 250 client
+threads (K/250 each), each round one `GET /` per connection. Every run appends to `docs/load-history.csv`.
+This PC: Windows 11, MONRAK-NOTEBOOK, 22 threads, **debug build**, 2 s per level, second run:
+
+| K | req/s | 200 | 503/429 | refused at connect | p50 / p99 / max ms | stayed up |
+|---|---|---|---|---|---|---|
+| 10 | 26,145 | 52,406 | 0 | 0 | 0.2 / 1.2 / 5.1 | yes |
+| 200 | 37,756 | 101,773 | 0 | 0 | 0.3 / 36.7 / 368 | yes |
+| 10,000 | 748 | 16,355 | 0 counted | 245 (os error 10061) | 171 / 20,175 / 21,749 | yes |
+
+At 10,000 the server logged "refused 503 the lobby is full" many times (first run) yet the client counted
+no 503: to be looked into (the 503 may be written to a connection the client is not reading yet). Peak
+open at once was 4,846 of 10,000 (connections the server closed were opened again next round). Nothing
+hung: every client thread ended, a fresh `GET /` answered 200 after each level. Not run (stopped at the
+owner's word): 50,000 and 100,000 (they need client sockets on several 127.x source addresses, which std
+cannot bind; Windows' ~16,000 ephemeral ports per address), `--close`, `--door`, a release build.
