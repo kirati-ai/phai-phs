@@ -9,10 +9,14 @@
 //! `rate_per_ip = 0`) to measure the server itself; `--door` keeps them as shipped.
 //!
 //! The load: at most 250 client threads (a thread per connection up to 250), each holding K/250
-//! connections. A round: each thread connects what is not connected, sends one `GET /` on each of
-//! its connections, then reads the answers in turn (a read waits at most 5 s). Rounds repeat for
-//! the given seconds. Keep-alive by default; `--close` sends `Connection: close` (a new connection
-//! each request). Latency: from the request written to its answer read whole.
+//! connections. First every thread connects its share and asks once on each (not counted), and the
+//! clock starts only when all have (or after 30 s): connecting is not counted. A round: each thread connects again what the server
+//! closed, then sends one `GET /` on each of its connections, then reads the answers in turn (a
+//! read waits at most 5 s). Rounds repeat for the given seconds. Keep-alive by default; `--close`
+//! sends `Connection: close` (a new connection each request). Latency: from the request written
+//! to its answer read whole; a round's connects come before its writes, so they are not in it
+//! (until 2026-12-15 a request was written right after its own connect, and the time to connect
+//! the rest of the thread's share was counted in it).
 //!
 //! Counted: connections made and the most open at once, answers by status (200, 429, 503, other),
 //! connects refused or failed (the first error's text kept), resets, timeouts. At the end a fresh
@@ -131,14 +135,18 @@ fn read_answer(s: &mut TcpStream, buf: &mut Vec<u8>) -> std::io::Result<(u16, bo
     Ok((status, close))
 }
 
-fn client(addr: std::net::SocketAddr, conns: usize, close: bool, stop: Arc<AtomicBool>) -> Tally {
+/// Client threads that have connected their share.
+static READY: AtomicUsize = AtomicUsize::new(0);
+
+fn client(addr: std::net::SocketAddr, conns: usize, close: bool, go: Arc<AtomicBool>, stop: Arc<AtomicBool>) -> Tally {
     let mut t = Tally::default();
     let mut cs: Vec<Option<Conn>> = (0..conns).map(|_| None).collect();
     let mut sent: Vec<Option<Instant>> = vec![None; conns];
     let req: &[u8] = if close { b"GET / HTTP/1.1\r\nHost: load\r\nConnection: close\r\n\r\n" } else { b"GET / HTTP/1.1\r\nHost: load\r\n\r\n" };
     let mut buf = Vec::with_capacity(8192);
+    let mut first = true;
     while !stop.load(Ordering::Relaxed) {
-        for (i, c) in cs.iter_mut().enumerate() {
+        for c in cs.iter_mut() {
             if c.is_none() {
                 match TcpStream::connect_timeout(&addr, Duration::from_secs(5)) {
                     Ok(s) => {
@@ -157,11 +165,30 @@ fn client(addr: std::net::SocketAddr, conns: usize, close: bool, stop: Arc<Atomi
                         if t.first_err.is_none() {
                             t.first_err = Some(format!("connect: {e} ({:?}, os {:?})", e.kind(), e.raw_os_error()));
                         }
-                        continue;
                     }
                 }
             }
-            let s = c.as_mut().unwrap();
+        }
+        if first {
+            // before the clock starts: every connection made and asked once (a visitor already
+            // there, kept), its answer not counted
+            first = false;
+            for c in cs.iter_mut() {
+                let Some(s) = c.as_mut() else { continue };
+                if s.0.write_all(req).and_then(|_| read_answer(&mut s.0, &mut buf)).map_or(true, |(_, closes)| closes || close) {
+                    *c = None;
+                }
+            }
+            READY.fetch_add(1, Ordering::SeqCst);
+            while !go.load(Ordering::Relaxed) && !stop.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
+        }
+        for (i, c) in cs.iter_mut().enumerate() {
+            let Some(s) = c.as_mut() else { continue };
             match s.0.write_all(req) {
                 Ok(()) => sent[i] = Some(Instant::now()),
                 Err(e) => {
@@ -275,13 +302,22 @@ fn main() {
         PEAK.store(0, Ordering::Relaxed);
         let nt = k.min(250);
         let stop = Arc::new(AtomicBool::new(false));
+        let go = Arc::new(AtomicBool::new(false));
+        READY.store(0, Ordering::SeqCst);
         let hs: Vec<_> = (0..nt)
             .map(|i| {
                 let share = k / nt + usize::from(i < k % nt);
-                let s = stop.clone();
-                std::thread::Builder::new().stack_size(256 << 10).spawn(move || client(addr, share, close, s)).unwrap()
+                let (g, s) = (go.clone(), stop.clone());
+                std::thread::Builder::new().stack_size(256 << 10).spawn(move || client(addr, share, close, g, s)).unwrap()
             })
             .collect();
+        let c0 = Instant::now();
+        while READY.load(Ordering::SeqCst) < nt && c0.elapsed() < Duration::from_secs(30) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let connecting = c0.elapsed();
+        let open_at_start = OPEN.load(Ordering::Relaxed);
+        go.store(true, Ordering::SeqCst);
         let t0 = Instant::now();
         std::thread::sleep(Duration::from_secs_f64(secs));
         stop.store(true, Ordering::Relaxed);
@@ -319,6 +355,7 @@ fn main() {
             ms(*all.lat_us.last().unwrap_or(&0)),
             if up { "yes" } else { "NO" }
         );
+        println!("    connecting first (each asked once): {open_at_start} of {k} open after {:.1} s (not counted)", connecting.as_secs_f64());
         if let Some(e) = &all.first_err {
             println!("    first error: {e}");
         }

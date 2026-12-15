@@ -344,9 +344,30 @@ At 10,000 the server logged "refused 503 the lobby is full" many times (first ru
 no 503. Looked into 2026-12-15 (HANDOFF, same date): those 503s went to kept connections the client had not
 asked on again (one round outlasted the 2 s: 9,940 connections, 9,940 answers in a rerun at 0e4d86d, 0 503, 60
 refused, p99 8.3 s), and the closer, one blocking thread with a queue of 256, dropped the rest unanswered under a
-flood. A non-blocking closer is written, not yet committed; the refused connects come from std's listen backlog
-(128), the long p99 partly from load.rs counting later connects in a request's time. Peak
+flood; the refused connects came from std's listen backlog (128), the long p99 partly from load.rs counting
+later connects in a request's time. Peak
 open at once was 4,846 of 10,000 (connections the server closed were opened again next round). Nothing
 hung: every client thread ended, a fresh `GET /` answered 200 after each level. Not run (stopped at the
 owner's word): 50,000 and 100,000 (they need client sockets on several 127.x source addresses, which std
 cannot bind; Windows' ~16,000 ephemeral ports per address), `--close`, `--door`, a release build.
+
+### 2026-12-15 (later): the fix, and the numbers after (Studio's session, at the owner's word)
+
+Fixed: the closer holds turned-away connections without blocking (the 503/429 with Retry-After written at once,
+the sending side closed, the request read off until the visitor closes, at most 4,096 for at most 1 s each); a
+full lobby closes a quiet kept connection gently instead of an unasked 503; the listener's backlog is 4,096
+(`--backlog`, `phai_sys::listen`; Windows takes 200-65,535, Linux caps at `net.core.somaxconn`, said at start);
+load.rs connects and asks once on every connection before the clock starts. Same PC, debug, 2 s:
+
+| K | run | req/s | 200 | 503 | refused at connect | reset | p50 / p99 / max ms |
+|---|---|---|---|---|---|---|---|
+| 200 | before (15:46) | 37,756 | 101,773 | 0 | 0 | 0 | 0.3 / 36.7 / 368 |
+| 200 | after (16:01) | 51,835 | 106,821 | 0 | 0 | 1 | 0.2 / 7.9 / 959 |
+| 10,000 | before (15:46) | 748 | 16,355 | 0 | 245 | 0 | 171 / 20,175 / 21,749 |
+| 10,000 | after (16:01) | 4,199 | 8,436 | 6,246 | 0 | 348 | 1,114 / 1,867 / 1,906 |
+
+The 10,000 rows are not measured alike (before: a request's time held its thread's later connects). What is
+left at 10,000: the lobby holds `queue` connections (2,816 here), so of 10,000 kept visitors only about 3,200
+stay kept after their first answer; the rest are closed gently (the 348 resets: a request written on one the
+server had closed) or, asking, get 503. A larger room for quiet kept connections, apart from the threads' queue,
+is the next step if the owner wants 10,000 kept at once.

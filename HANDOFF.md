@@ -1230,3 +1230,26 @@ Left, in order:
 3. The phs crate's whole suite once, its time written; commit server.rs and the test by name
    "(Studio's session, at the owner's word)"; docs/status.md's load section updated.
 4. Points in 3 above (backlog, load.rs measuring) when the owner says.
+
+### 2026-12-15 (later): finished (Studio's session, at the owner's word: "ก็แก้ไปสิให้จบๆ")
+
+Committed what the section above left, and its point 4:
+- crates/phs/src/server.rs: the non-blocking closer, `turn_away`, the lobby's gentle close (as above); `Config::backlog`
+  (4,096; `--backlog N`, 0: std's 128), bound through `phai_sys::listen::bind`; at start, Linux's `somaxconn` below it
+  is said.
+- crates/phai-sys/src/listen.rs (new): a listener with a chosen backlog. Unix: std binds, `listen(2)` again with the
+  backlog. Windows: `WSASocketW`, `bind`, `listen(SOMAXCONN_HINT)` (200-65,535), handed to `TcpListener`. Tests: 600
+  connect while nobody accepts (std's listener refused connection 128, checked), a taken address says `AddrInUse`,
+  IPv6, 0 = std's. phai-os has its own phai-sys: it may take this file when its session wants it.
+- crates/phs/examples/load.rs: every connection made and asked once before the clock starts (not counted).
+- crates/phs/tests/server.rs: `a_flood_turned_away_reads_its_503` (threads 1, queue 1, 300 POSTs with bodies the server
+  never reads, read only after all: each 503 with Retry-After; 0.08 s; on the old server.rs it failed at connection 257
+  with os error 10053 after 52 s) and `a_full_lobby_closes_a_quiet_kept_connection_without_a_503` (old: got the unasked
+  503). `/gate` with its own `GATE`.
+- Suites: phs 156 passed in 16 s (34 s with the build); phai-sys 39 passed.
+- Numbers (docs/load-history.csv, rows of 16:01; docs/status.md's table): at 10,000, refused at connect 245 to 0,
+  503 counted 0 to 6,246, p99 20,175 ms to 1,867 ms, 748 to 4,199 req/s.
+
+Left: the lobby holds `queue` connections, so 10,000 kept visitors cannot all stay kept (about 3,200 do here); a room
+for quiet kept connections of its own (and its limit against open files) when the owner wants it.
+
