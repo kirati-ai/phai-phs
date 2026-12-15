@@ -1179,3 +1179,14 @@ stream_context_create, http_get_last_response_headers, opcache_invalidate); conf
 `docs/brand/logo/phai-converter-logo.svg` (+ .png 256) → `apps/phai-converter/phai-converter.ico` ด้วย `phai-icon ico` (9 ขนาด 16-256),
 ชื่อใน Cargo.toml `[package.metadata.phai] icon`. ดูแล้ว: ไอคอนของ exe ใน Explorer และมุมหน้าต่างขึ้นถูก, 16/32/48 อ่านได้บนพื้นขาวและดำ.
 Studio ได้ skewX/skewY ใน phai-icon (ตัวอักษรเอียงของโลโก้) จากงานนี้.
+
+## 2026-12-15: งานโค้ดจากข้อตัดสิน "ตามเสนอ" (Studio's session จดไว้)
+
+เจ้านายตอบ "ตามเสนอ" ต่อ blueprint-conflicts.md ข้อ 21-25 blueprint.md, convert-blueprint.md และ decisions.md แก้ตามแล้ว **ต้องทำ (งานโค้ด):**
+- **ทิ้งสำเนา phai-tls, phai-ssh, phai-http ของ repo นี้** ใช้ของ phai-os ผ่าน path dependency (`../phai-os/crates/...`) ลำดับ: รอให้ phai-os
+  ยก TLS 1.2 ฝั่งขอจาก `crates/phai-tls/src/client.rs` ของที่นี่เข้า phai-tls ของมันก่อน (งานของ phai-os, docs/status.md ท้ายไฟล์)
+  แล้วจึงสลับ; ส่วนที่ phai-os ยังไม่มี (revoke.rs, roots.rs, ฝั่งขอของ phai-http ที่ curl ใช้ ...) ยกไปที่นั่นพร้อมเทสต์ก่อนสลับ
+  เสร็จเมื่อ `crates/phai-tls`, `crates/phai-ssh`, `crates/phai-http` ไม่อยู่ใน repo นี้ และเทสต์ net ของ phs ผ่านกับของ phai-os
+- **`apps/phai-converter` ใช้ฟอร์มของ Studio** (`phai-studio/apps/studio/src/php_convert.phf` และโค้ดของมัน) แทน `main_window.phf` ของตัวเอง
+  ถ้าฟอร์มของ Studio ขาดอะไรที่หน้าต่างนี้มี (ช่องเลือกแพลตฟอร์ม, ปุ่มเพิ่ม pattern) เพิ่มที่ Studio (ลูกแก้แม่) แล้วจึงลบหน้าต่างของที่นี่
+- ERP ที่แปลงแล้วไปอยู่ใน repository ใหม่ `phai-erp` เมื่อเจ้านายสั่งเริ่ม ยังไม่สร้าง

@@ -12,7 +12,7 @@ docs/blueprint.md ข้อ 5.3 ชี้มาที่นี่. การต�
   ฟังก์ชันที่ runtime ยังไม่มี เราเขียนเพิ่มใน runtime.
 - **ขอบเขต:** ตัวแปลงแปลงให้มากที่สุด บอกบรรทัดที่แปลงไม่ได้ เปิดโปรเจกต์ใน Studio; phs มีฟังก์ชันของ PHP ให้โค้ดที่แปลงแล้วรันได้.
   ค่าตั้งของแต่ละเว็บ (SMTP, key ของบริการภายนอก, config) เป็นของคนทำเว็บเอง ตัวแปลงไม่ตั้งให้.
-- **ตัวพิสูจน์:** บัญชีไผ่ · Phai ERP ของจริง (PHP ล้วน + MySQL) ย้ายเป็น PHS + phai-sql ทั้งระบบ.
+- **ตัวพิสูจน์:** บัญชีไผ่ · Phai ERP ของจริง (PHP ล้วน + MySQL) ย้ายเป็น PHS + phai-sql ทั้งระบบ ตัวที่แปลงแล้วอยู่ใน repository ใหม่ `phai-erp`.
 
 ## 1. การตัดสินใจ
 
@@ -25,6 +25,7 @@ docs/blueprint.md ข้อ 5.3 ชี้มาที่นี่. การต�
 - **ทุกจุดที่แปลงไม่ได้:** บรรทัดในตาราง + คอมเมนต์ `/* ⚠ phs convert: ไฟล์:บรรทัด: เหตุ · โค้ด PHP */` ในโค้ดที่ได้
 - **ตัวตรวจบอกเฉพาะที่แปลงไม่ได้จริง;** ทุกจุดที่เหลือคืองานของตัวแปลงหรือ runtime
 - **ความรู้ของการแปลงเป็นข้อมูล:** ไฟล์ pattern (ข้อ 4) ใช้ร่วมกับตัวแปลงภาษาอื่น
+- **หน้าต่างมีหน้าเดียว:** ฟอร์มของ Studio (`phai-studio/apps/studio/src/php_convert.phf`) ใช้ทั้งในเมนูของ Studio และใน `apps/phai-converter` (ข้อ 3)
 - **HTTP และ TLS ของโค้ดที่แปลงแล้ว** อยู่บน phai-http และ phai-tls ของ phai-os (ข้อ 5)
 - **ไม่ทำส่วนตั้งค่าของเว็บ** (เช่น SMTP); คำแนะนำการตั้ง SMTP อยู่ในคู่มือ
 
@@ -117,7 +118,7 @@ docs/blueprint.md ข้อ 5.3 ชี้มาที่นี่. การต�
 5. **PHS-ก5 เทียบหน้าต่อหน้า:** ข้อมูลชุดเดียวกัน ขอหน้าเดียวกันจากของเดิม (PHP+MySQL) และของใหม่ (PHS+phai-sql) เทียบผลทีละหน้า
    ตัวเลขทางบัญชีทุกรายงานต้องตรงทุกสตางค์; tests/e2e เดิมของ ERP รันกับของใหม่; ฟังก์ชันที่หน้าพิมพ์และไฟล์ต้องใช้
    (`proc_open` และ stream ในชั้นเข้ากันได้, `ZipArchive` ตาม APPNOTE บน phai-gzip, `gz*`, openssl_* ของลายเซ็น, DOM + XPath + C14N)
-   ได้ผลเท่า PHP 8.2 ทุกไบต์. ผลของบัญชีไผ่ที่แปลงแล้วไปอยู่ที่ใหม่ ไม่เขียนลง repository phai-erp เดิม
+   ได้ผลเท่า PHP 8.2 ทุกไบต์. ผลของบัญชีไผ่ที่แปลงแล้วอยู่ใน repository ใหม่ `phai-erp` (`D:\Project.Rust\phai-erp`) ไม่เขียนลงที่เก็บโค้ด PHP เดิมของบัญชีไผ่
 
 ## 3. ส่วนต่างๆ และที่อยู่
 
@@ -130,7 +131,7 @@ docs/blueprint.md ข้อ 5.3 ชี้มาที่นี่. การต�
 | ทั้งเว็บ | `crates/phs-convert/src/out.rs` | โฟลเดอร์ปลายทาง, `CONVERT.md`, `Cargo.toml`, `.phj` |
 | ฐานข้อมูล | `crates/phs-convert-db` (`phs convert-db`, CLI) | ย้ายตารางและข้อมูลเข้า `.phdb` |
 | runtime ของ PHP (ชั้นเข้ากันได้) | `crates/phs/src/php/` | ฟังก์ชันของ PHP ที่โค้ดที่แปลงแล้วเรียก เปิดเองรายเว็บ (blueprint.md ข้อ 5.3) |
-| หน้าต่าง | `apps/phai-converter` (ฟอร์ม `.phf` ของ Studio) | ตั้งค่า แปลง ดูจุด เปิด Studio |
+| หน้าต่าง | ฟอร์มเดียวของ Studio `phai-studio/apps/studio/src/php_convert.phf`; `apps/phai-converter` เปิดฟอร์มนั้นเดี่ยว ๆ ไม่มีฟอร์มของตัวเอง | ตั้งค่า แปลง ดูจุด เปิด Studio |
 | เทสต์เทียบ PHP | `crates/phs-convert/tests/run_php.rs`, `run_site.rs` | โปรแกรม PHP ต้องพิมพ์เหมือน PHP 8.2 ทุกตัวอักษร |
 
 ## 4. Pattern: "PHP เขียนแบบนี้ เราแปลงเป็นแบบนี้"
@@ -151,7 +152,7 @@ Rust ไม่มี HTTP หรือ TLS ในไลบรารีมาต�
 
 | ชิ้น | ที่อยู่ | ทำอะไร |
 |---|---|---|
-| **phai-tls** | phai-os `crates/phai-tls` | TLS 1.3 (RFC 8446) ฝั่งเรียก; ใบรับรอง X.509 (RFC 5280/6125: สาย, เวลา, CA, ลายเซ็น, ชื่อ); รากของเครื่อง (Windows ROOT store, Linux bundle, `PHAI_TLS_CA_FILE`); ตรวจการเพิกถอน: OCSP แนบมา → ถาม OCSP (RFC 6960) → CRL จำไว้ถึง nextUpdate, ถูกเพิกถอน = ปฏิเสธ, ถามไม่ได้ = ผ่าน (Soft, ตั้ง Hard ได้); ไม่มี TLS 1.1/1.0 (RFC 8996), ไม่มี RSA key transport และ CBC. ใบรองรับตาม phai-os `docs/cert/phai-tls.md` |
+| **phai-tls** | phai-os `crates/phai-tls` | TLS 1.3 (RFC 8446) ฝั่งเรียก และ TLS 1.2 (RFC 5246) ฝั่งเรียกสำหรับเซิร์ฟเวอร์ที่ยังไม่มี 1.3: ECDHE กับ AEAD เท่านั้น, extended master secret (RFC 7627), กันการบังคับลดรุ่น (RFC 8446 4.1.3); ใบรับรอง X.509 (RFC 5280/6125: สาย, เวลา, CA, ลายเซ็น, ชื่อ); รากของเครื่อง (Windows ROOT store, Linux bundle, `PHAI_TLS_CA_FILE`); ตรวจการเพิกถอน: OCSP แนบมา → ถาม OCSP (RFC 6960) → CRL จำไว้ถึง nextUpdate, ถูกเพิกถอน = ปฏิเสธ, ถามไม่ได้ = ผ่าน (Soft, ตั้ง Hard ได้); ไม่มี TLS 1.1/1.0 (RFC 8996), ไม่มี RSA key transport และ CBC. ใบรองรับตาม phai-os `docs/cert/phai-tls.md` |
 | **phai-http** | phai-os `crates/phai-http` | ฝั่งขอของ HTTP/1.1 ที่ curl ใช้ |
 | curl | `crates/phs/src/php/net.rs` | `curl_init/setopt/setopt_array/exec/getinfo/error/errno/close/reset/version`: POST, header, chunked, gzip, redirect, timeout, multipart |
 | socket | net.rs + proc.rs | `stream_socket_client` (tcp://, ssl://), `stream_socket_enable_crypto` (STARTTLS), `stream_set_timeout`; ใช้ fgets/fwrite/fclose ได้ |

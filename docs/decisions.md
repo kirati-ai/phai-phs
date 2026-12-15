@@ -200,3 +200,15 @@
 - **-** · เดิมอยู่ที่ convert-blueprint.md ข้อ 7 (กฎตัวเลข) · คำเดิม:
 
   - **กฎ:** ตัวเลขที่บอกเจ้านายมาจากการรันบนโค้ดสุดท้าย พร้อมวันที่.
+
+## 2026-12-15: ข้อที่ blueprint ของหลายโปรเจคขัดกัน (Studio's session ตามคำเจ้านาย)
+
+เจ้านายตอบ "ตามเสนอ" (รายการเต็ม: `D:\Project.Rust\blueprint-conflicts.md` ข้อ 21-25)
+
+| วันที่ | ข้อตัดสิน (คำของเจ้านาย: "ตามเสนอ") | ส่วนที่เปลี่ยน |
+|---|---|---|
+| 2026-12-15 | **TLS 1.2 ฝั่งขอ:** phai-tls ของ phai-os ได้ TLS 1.2 ฝั่งขอ (rd.go.th กรมสรรพากรต้องใช้) ยกมาจาก `crates/phai-tls` ของ repo นี้แล้วแก้ ไม่เขียนใหม่ เข้าใบรองรับของ phai-tls (แถว RFC 5246) ฝั่งเซิร์ฟเวอร์คง TLS 1.3 เท่านั้น แล้ว PHS ใช้ phai-tls ของ phai-os (ชุดเดียว) | blueprint.md ข้อ 0 (ชั้นล่าง), 6.1 (ตาราง phai-tls); convert-blueprint.md ข้อ 5 |
+| 2026-12-15 | **หน้าต่างตัวแปลง PHP:** หน้าต่างเดียวของ Studio (`apps/studio/src/php_convert.phf`) `apps/phai-converter` ใช้ฟอร์มนั้นแทนหน้าต่างของตัวเอง | blueprint.md ข้อ 5.3; convert-blueprint.md ข้อ 1, 3 |
+| 2026-12-15 | **ERP ที่แปลงแล้ว:** อยู่ใน repository ใหม่ชื่อ phai-erp (สร้างทีหลัง เมื่อเจ้านายสั่งเริ่ม) | blueprint.md "ต่อจากนั้น"; convert-blueprint.md ข้อ 0, PHS-ก5 |
+| 2026-12-15 | **ไอคอน:** Phai Studio เป็นเจ้าของไอคอนทั้งตระกูล รวมชุดของระบบ (ไอคอนของ phai-converter และโลโก้ของ PHS ใช้รูปแบบของ phai-studio docs/icons.md) | ไม่เปลี่ยน blueprint |
+| 2026-12-15 | **เครื่องยนต์ของเบราว์เซอร์:** blueprint ของ phai-browser เป็นที่เดียวที่บอก | ไม่เปลี่ยน blueprint |
