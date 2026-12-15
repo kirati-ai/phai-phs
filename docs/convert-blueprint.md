@@ -89,14 +89,14 @@ reqwest/ureq) ขัดกฎเขียนเองจากสเปก จ�
 | curl | `crates/phs/src/php/net.rs` | `curl_init/setopt/setopt_array/exec/getinfo/error/errno/close/reset/version`: POST, header, chunked, gzip, redirect, timeout, multipart | 8cbcaa9 |
 | socket | net.rs + proc.rs | `stream_socket_client` (tcp://, ssl://), `stream_socket_enable_crypto` (STARTTLS), `stream_set_timeout`; ใช้ fgets/fwrite/fclose ได้ | 8cbcaa9 |
 | http stream | net.rs + file.rs | `stream_context_create`, `file_get_contents('http(s)://…', false, $ctx)`, `http_get_last_response_headers`, `opcache_invalidate` (false) | 356ddd8 |
-| extension_loaded | text.rs | `curl`, `openssl` ตอบ true (AI ของ ERP ตรวจก่อนเปิด) | bb2a6c4 |
+| extension_loaded | text.rs | `curl`, `openssl` ตอบ true (โปรแกรมที่แปลงแล้วตรวจก่อนเรียก HTTP ภายนอก) | bb2a6c4 |
 
 **วัดแล้ว (2026-12-14):**
 - **phai-tls กับเครื่องจริง:** TLS 1.3 กับ google, cloudflare, github, mozilla, scb, kasikornbank, bot.or.th, phai-studio.monrak.net
   (handshake 57-470 ms); TLS 1.2 กับ rd.go.th (กรมสรรพากร) 335 ms; ใบหมดอายุ, ชื่อไม่ตรง, ออกเอง, รากไม่รู้จัก, ถูกเพิกถอน
   ถูกปฏิเสธพร้อมเหตุผลภาษาไทย (curl error 60).
-- **ผ่านหน้า ERP ที่แปลงแล้ว** (สำเนา erp4, ฐานข้อมูลไผ่ของสำเนา): อีเมลทดสอบและคำถาม AI ไปเซิร์ฟเวอร์จำลองได้ 200 (0.64 s, 1.14 s)
-  เนื้อความไทยถูก; ของจริงไม่ใช้บัญชี: Gmail STARTTLS ตอบ 530 และ Anthropic ตอบ 401 กลับมาในหน้า.
+- **ผ่านหน้า ERP ที่แปลงแล้ว** (สำเนา erp4, ฐานข้อมูลไผ่ของสำเนา): อีเมลทดสอบและคำขอ HTTPS ภายนอก ไปเซิร์ฟเวอร์จำลองได้ 200 (0.64 s, 1.14 s)
+  เนื้อความไทยถูก; ของจริงไม่ใช้บัญชี: Gmail STARTTLS ตอบ 530 และบริการภายนอกตอบ 401 กลับมาในหน้า.
 
 **ที่ยังไม่ทำ (รู้อยู่):** ตรวจการเพิกถอนเฉพาะใบของเซิร์ฟเวอร์ ไม่ตรวจ CA ชั้นกลาง; ไม่มี TLS 1.1/1.0 (ตั้งใจ); ไม่มี RSA key transport
 และ CBC; ยังไม่มีกุญแจทนควอนตัม (X25519MLKEM768) และ ECH; การเชื่อมต่อครั้งแรกกับแต่ละเว็บช้าลง 0.3-0.8 s จากการถามการเพิกถอน.
