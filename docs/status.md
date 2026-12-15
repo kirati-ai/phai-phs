@@ -341,7 +341,11 @@ This PC: Windows 11, MONRAK-NOTEBOOK, 22 threads, **debug build**, 2 s per level
 | 10,000 | 748 | 16,355 | 0 counted | 245 (os error 10061) | 171 / 20,175 / 21,749 | yes |
 
 At 10,000 the server logged "refused 503 the lobby is full" many times (first run) yet the client counted
-no 503: to be looked into (the 503 may be written to a connection the client is not reading yet). Peak
+no 503. Looked into 2026-12-15 (HANDOFF, same date): those 503s went to kept connections the client had not
+asked on again (one round outlasted the 2 s: 9,940 connections, 9,940 answers in a rerun at 0e4d86d, 0 503, 60
+refused, p99 8.3 s), and the closer, one blocking thread with a queue of 256, dropped the rest unanswered under a
+flood. A non-blocking closer is written, not yet committed; the refused connects come from std's listen backlog
+(128), the long p99 partly from load.rs counting later connects in a request's time. Peak
 open at once was 4,846 of 10,000 (connections the server closed were opened again next round). Nothing
 hung: every client thread ended, a fresh `GET /` answered 200 after each level. Not run (stopped at the
 owner's word): 50,000 and 100,000 (they need client sockets on several 127.x source addresses, which std

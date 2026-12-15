@@ -1190,3 +1190,43 @@ Studio ได้ skewX/skewY ใน phai-icon (ตัวอักษรเอี
 - **`apps/phai-converter` ใช้ฟอร์มของ Studio** (`phai-studio/apps/studio/src/php_convert.phf` และโค้ดของมัน) แทน `main_window.phf` ของตัวเอง
   ถ้าฟอร์มของ Studio ขาดอะไรที่หน้าต่างนี้มี (ช่องเลือกแพลตฟอร์ม, ปุ่มเพิ่ม pattern) เพิ่มที่ Studio (ลูกแก้แม่) แล้วจึงลบหน้าต่างของที่นี่
 - ERP ที่แปลงแล้วไปอยู่ใน repository ใหม่ `phai-erp` เมื่อเจ้านายสั่งเริ่ม ยังไม่สร้าง
+
+## 2026-12-15: where the load test's 503 went (Studio's session, at the owner's word; stopped partway, the owner: "unfinished is fine")
+
+Found (load test `crates/phs/examples/load.rs`, 10,000 keep-alive connections, run again today at commit 0e4d86d,
+level 10,000 alone: 9,940 connections, 9,940 answers 200, 0 counted 503, 60 refused at connect, p99 8.3 s; the server's
+log said "refused 503 the lobby is full" about 2,500 times):
+1. **The lobby's 503s went to kept connections with nothing asked.** At 10,000 the client finished only one round in
+   the 2 s (each connection asked once, 9,940 = 9,940); after its answer each kept connection went to the lobby (at most
+   `queue` = 2,816), the rest were "the lobby is full": a 503 written to a connection whose client had not asked again
+   and never did within the level, so nothing could count it. An unasked 503 is also wrong in itself (a client reads it as
+   the answer to its next request).
+2. **The closer lost 503s under a flood.** `closer()` was one thread taking turned-away connections one at a time,
+   blocking on each (write, then read up to 200 ms waiting for the visitor to close, up to 1 s); its queue held 256.
+   A flood filled it within a second and `try_send` failed silently: the connection was dropped with its request
+   unread, which is a reset, and a reset throws away the 503 the visitor had not read yet.
+3. **The refused connects (os error 10061) and the long p99** are not in the turn-away path: std's `TcpListener`
+   listens with a backlog of 128, so 10,000 connecting at once overflow it (Windows retries SYN, then 10061), and
+   load.rs writes each request right after its connect, then connects the rest of its share before reading, so a
+   request's measured time includes the later connects' waits. Left: a larger backlog (needs the socket made before
+   `listen`, no crate: FFI or phai-sys) and load.rs connecting all, then writing, then reading.
+
+Done, **not committed** (crates/phs/src/server.rs, builds; `cargo test -p phs --test server -- a_full_queue keep_alive
+kept_connection`: 5 passed in 1.09 s):
+- `closer()` rewritten: one thread holding turned-away connections without blocking (`Closing`: the 503/429 with
+  Retry-After written at once, `shutdown(Write)`, then reads until the visitor closes, 64 KB or 1 s), at most 4,096
+  (`CLOSING_MOST`, its queue as long; past it the oldest let go), napping 1-10 ms by `recv_timeout`.
+- `turn_away(closer, conn, status)` for every hand-off (accept, lobby, refused uploads); the closer's queue full, it
+  answers on the spot without waiting (`turn_away_at_once`) instead of dropping.
+- the lobby full: a kept connection with nothing asked (`count > 0`, `pre` empty) is closed gently, no 503 (logged
+  status 0 "a kept connection closed: the lobby is full"); one whose request is coming still gets the 503.
+
+Left, in order:
+1. The test (≤10 s) in crates/phs/tests/server.rs: `threads: 1, queue: 1`, `/hold` held, then e.g. 300 clients from
+   one thread each send a request (some with a body never read) and only then read: each must get 503 with
+   `Retry-After` (300 > the old 256, so it fails on the old closer).
+2. `cargo run -p phs --example load -- 2 --levels 200,10000` (rows to docs/load-history.csv), compare with the rows
+   of 15:46: 503 counted, p99. Expect the 10,000 level's 503s still 0 while one round outlasts 2 s (point 1): say so.
+3. The phs crate's whole suite once, its time written; commit server.rs and the test by name
+   "(Studio's session, at the owner's word)"; docs/status.md's load section updated.
+4. Points in 3 above (backlog, load.rs measuring) when the owner says.
