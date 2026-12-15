@@ -66,6 +66,13 @@ Rules of this repository:
   the machine, free, with no account and no monthly fee, never offers itself, and leaves nothing behind when removed.
   Only when it is installed may a program add plain menu items (translate this page, summarise) that appear when
   people ask. Every Phai program does all its work without AI.
+- **A blueprint is the design only.** It says what is built, its parts, how they fit, the phases and what
+  "done" means, in the present tense: no names, dates or quoted orders. An order that changes the design rewrites
+  that section (never added below the old text), and the order itself, with its date and reason, goes in the
+  repository's `docs/decisions.md` (added to only, each entry naming the section it changed); progress goes in HANDOFF.
+  A matter several projects share is written once, in the blueprint of the project that owns it, and the others link
+  to it instead of restating it. When two blueprints disagree, follow neither: ask the owner, then rewrite the side
+  that lost.
 - Write down what you did, as the repository's HANDOFF does, so the next person or AI can carry on.
 - **Never copy `passwords.txt`** (test machines' passwords) into a commit, an image or a chat.
 
