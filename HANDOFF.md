@@ -1299,3 +1299,16 @@ for quiet kept connections of its own (and its limit against open files) when th
 - ที่ยังไม่นับ: thread ที่หน้าเว็บเริ่มเอง (โค้ดของเจ้าของเว็บ) เขียนไว้ใน docs/cert/phs.md
 - fuzz อย่างละ 2 ชั่วโมง เริ่มแล้วต่อจากนี้ ทีละตัว: `sh out/fuzz-2h/run.sh` ผลที่ `out/fuzz-2h/<ตัวอ่าน>.txt`, input ที่เจอที่ `out/fuzz-2h/found`
 - ไม่แตะ: crates/phs-convert/src/out.rs (มีคนแก้ค้างไว้ ไม่ใช่งานนี้) และ crates/phs-convert/tests/dump_ast.rs
+
+## phai-studio.monrak.net converted (2026-12-16, Studio's session, sub-agent)
+
+phai-studio's `site/` (PHP: index.php, board.php) converted into `phai-studio/site-phs` (its README: build, run, the
+comparison, a deploy proposal; nothing deployed). Found and fixed here: b289d29 `fopen` on files, `flock`, `ftruncate`,
+`fseek`, `ftell`, `rewind`, `fflush`, `getenv`, `strtr` (tests/php/files.php against php 8.2); 9454623 phs convert: a site
+without PDO built `phs_db::pdo::ready()` (did not build), and the front controller's top level is the global scope
+(`global $x` in a function reads it: code::write_entry; run_site covers it). 23 of 36 requests byte-identical with php -S.
+**Left for phai-phs:** (1) the board: PDO through phs-db to phai-sql's in-process MySQL server never answers its first
+`CREATE TABLE IF NOT EXISTS topics (... INTEGER PRIMARY KEY ...)` (fresh file too; PHS_DB_LOG=1 shows it sent; with or
+without `PRAGMA journal_mode = WAL`): the page times out, 503; (2) `public/help/` is not served as `help/index.html`
+(phs answers 308 to `/help`, then the front controller); (3) phs sets `phs_csrf` on pages whose `CSRF = false`. Not
+changed: crates/phs's server files (the memory-budget work was under way).
