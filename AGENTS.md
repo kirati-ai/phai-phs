@@ -30,6 +30,10 @@ Rules of this repository:
   LICENSE and NOTICE, Cargo.toml's `authors`, each program's About page and its file properties (LegalCopyright);
   in Thai text the name in brackets may be กีรติ กิจติคุณ. A new repository or program starts with it; older lines
   (`Monrak Net`, `Monrak Net Co., Ltd.`) are changed when met. Websites' short footers may stay `© Monrak Net`.
+- **Every app is built for both Linux and Windows** (decided 2026-12-16). A program people run (Phai Studio, Phai DB Studio,
+  Phai Desk, every program made with Studio) is built and released for Windows (x86-64) and Linux (x86-64, and ARM64 where it
+  runs) from the same source, every release; what is bound to Win32 lives only in phai-ui's backends. A release that builds for
+  one alone is not finished: say which part stops the other and fix it there (Studio's crates first).
 - **Ask before downloading** anything from outside (crates, toolchains, packages, models, data).
 - **Claims need evidence.** "Works" means run where it will run, with the numbers written down.
 - **Think ahead: "what if..."** (the owner, 2026-12-06: "เราจะรอให้เกิดขึ้นก่อนไม่ได้ เราจะต้องสมมติฐานก่อนว่า ถ้า...").
