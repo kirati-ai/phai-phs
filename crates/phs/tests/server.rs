@@ -1272,7 +1272,9 @@ fn a_forged_upload_keeps_no_file() {
     ] {
         let r = send(&parts, extra);
         assert_eq!(r.status, 403, "{extra}");
-        assert_eq!(files_waiting(), before, "a forged form left a file");
+        // the temporary file goes once the answer is out: waited for, as the test above does (it
+        // failed once in the whole suite with a build running beside it, 2026-12-17)
+        assert!(soon(|| files_waiting() == before), "a forged form left a file");
     }
     let r = send(&[(&file, &data)], &format!("X-CSRF-Token: {t}\r\n"));
     assert_eq!(String::from_utf8_lossy(&r.body), "|1|f:f.bin:300000", "the token in the header");

@@ -1312,3 +1312,25 @@ without PDO built `phs_db::pdo::ready()` (did not build), and the front controll
 without `PRAGMA journal_mode = WAL`): the page times out, 503; (2) `public/help/` is not served as `help/index.html`
 (phs answers 308 to `/help`, then the front controller); (3) phs sets `phs_csrf` on pages whose `CSRF = false`. Not
 changed: crates/phs's server files (the memory-budget work was under way).
+
+## 2026-12-17: phs-form อ่าน request ได้ และ set_chart / set_tooltip (phai-phs's session, ตามคำขอของ phai-os)
+
+คำขอของ session phai-os (เจ้านาย: "ส่งคำขอให้ phai-phs"): แดชบอร์ดของ Phai Server เป็น PHS site (`phs new --form`) ที่ phaid ส่งต่อ
+`/phai/dash...` มาพร้อม `Phai-Session: <token>` และเว็บต้องอ่าน token นั้นใน `load` เพื่อถาม phaid ต่อ; และกราฟกับ ToolTip ชื่อเดียวกับฟอร์มบน Windows/Phai OS
+- `crates/phs-form`: `Ui::for_request(form, req)` (show/post ใช้ตัวนี้) คัดลอก header และ query ลง `Ui`: **`Ui::header(name)`** (ชื่อตัวเล็กใหญ่ก็ได้)
+  และ **`Ui::query(name)`** อ่านได้ทั้งใน `load` และ method ของปุ่ม; ทางนี้ไม่ต้องแก้ตัวเขียน `_ui.rs` ของ Studio (`load(&mut self, ui, db)` เดิม)
+  ฟอร์ม phs ที่มีอยู่จึงไม่ต้อง `--gen` ใหม่ ถ้าคิดไว้: ไม่เกิน `MAX_HEADERS` (100) ตัว ชื่อไม่เกิน 64 ไบต์ ค่าไม่เกิน `MAX_HEADER` (8 KB) ตัวที่เกินไม่ถูก
+  คัดลอก (อ่านได้ None ไม่ตัดครึ่ง); `Cookie` ไม่ให้อ่าน (session เป็นของ phs); ไม่ถูกเก็บใน state ใน session และไม่เขียนลงหน้า; `Ui::new` ที่ทำเองอ่านไม่ได้อะไร
+- **`Ui::set_chart(id, Chart)`**, `Ui::chart_mut(id)`, **`Ui::set_tooltip(id, words)`** (คำว่าง: เอาออก; เป็น `title=` ในหน้า), `Ui::tooltip(id)`;
+  `phs_form::Chart` คือ `phai_chart::Chart` ที่ `load` ใส่ใส่ใหม่ทุก request; ที่ method ของปุ่มใส่ตามไปถึงหน้าหลัง 303: ToolTip อยู่ใน state
+  (บรรทัด `p`, คำไม่เกิน 1 KB, ทั้งชุดแทนของ `load` แบบ hidden/off) กราฟอยู่ในหน่วยความจำของ process ภายใต้ชื่อสุ่ม 32 ตัวที่ state ถือไว้ (บรรทัด `g`)
+  หน้าเอาไปได้ครั้งเดียว ไม่เกิน `CARRY_CELLS` (2,000,000 ช่อง: ป้ายและค่า) ทั้งหมด เก่าสุดถูกปล่อยก่อน อยู่ได้ `CARRY_FOR` (10 นาที);
+  เซิร์ฟเวอร์เริ่มใหม่ กราฟนั้นหาย หน้าแสดงที่ `load` วาด
+- `crates/phs`: `Request::headers()`; สำหรับเทสต์นอก phs: `Request::with_sessions(store)` และ `Request::fields_set()` (doc(hidden))
+- Studio 698bffb (children change the mother): `phai-form/src/phs.rs` รับ `chart` บนฟอร์มเว็บแล้ว (เดิมอ่านฟอร์มไม่ผ่าน ทั้งที่ `phai_surface::html` วาดเป็น SVG ได้แล้ว)
+  และ `PLAIN_CSS` มี `.phai-chart { display: block; max-width: 100%; height: auto; }` (หดตามจอโทรศัพท์ได้ เพราะ SVG มี viewBox); docs/phaiform.md บอก method ใหม่
+- เทสต์ (`crates/phs-form/src/tests.rs`): `load_reads_the_request` (header/query, ขีดจำกัด, ไม่มี Cookie, ไม่อยู่ใน state ไม่อยู่ในหน้า),
+  `charts_and_tooltips_survive_the_button` (GET → POST กดปุ่ม → 303 → GET ด้วย session จริง: กราฟของ load และของปุ่มอยู่ทั้งคู่, ToolTip ของปุ่มทับของ load,
+  แสดงครั้งเดียว), `charts_kept_for_the_page_are_bounded` (ที่เก็บของตัวเอง ไม่ชนเทสต์อื่น); phs-form ทั้งชุด 11 ผ่าน
+- ชุดเต็มของ phs (มีเมธอดเพิ่ม 3 ตัว): lib 103, server 44, more 5, sapi 4, preg 2, cli 1, no_unsafe 1 ผ่าน; ระหว่างนั้นเจอ `a_forged_upload_keeps_no_file`
+  ตกหนึ่งครั้ง (รันเดี่ยวผ่าน): มันนับไฟล์ชั่วคราวทันทีหลัง 403 แต่ไฟล์หายหลังคำตอบออกไปแล้ว แก้ให้รอด้วย `soon(...)` เหมือนเทสต์ข้างบน; server 44 ผ่านอีกรอบ

@@ -383,6 +383,12 @@ impl Request {
         self.http.header(name)
     }
 
+    /// Every header field as it came, names in lower case, in the order sent (phs-form copies the
+    /// ones a form's `load` may read: `Ui::header`).
+    pub fn headers(&self) -> &[(String, String)] {
+        &self.http.headers
+    }
+
     pub fn cookie(&self, name: &str) -> Option<String> {
         self.http.cookie(name)
     }
@@ -394,6 +400,21 @@ impl Request {
 
     pub fn form_errors(&self) -> &[FieldError] {
         &self.errors
+    }
+
+    /// For tests outside phs (phs-form's): this request with a store of sessions, as the server
+    /// gives each request its site's.
+    #[doc(hidden)]
+    pub fn with_sessions(mut self, store: std::sync::Arc<crate::secure::Sessions>) -> Request {
+        self.sessions = Some(store);
+        self
+    }
+
+    /// For tests outside phs: the header fields this request's answer will carry so far (its
+    /// `Set-Cookie`s: a test sends the session's cookie back on the next request).
+    #[doc(hidden)]
+    pub fn fields_set(&self) -> Vec<(String, String)> {
+        self.set.borrow().clone()
     }
 
     /// Set by the site's routes when a form came back wrong; the page is shown again with them.

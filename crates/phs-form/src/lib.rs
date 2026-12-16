@@ -27,12 +27,26 @@
 //! name short; no cookies (so no session): the page still works, it only forgets what was typed;
 //! a page with a query (`/edit?id=5`) posts back to it and comes back to it, the query whole;
 //! Thai in the address is percent-encoded in the Location header.
+//!
+//! What `load` and the methods read of the request: [`Ui::header`] and [`Ui::query`], copied from
+//! it when the page is made (at most [`MAX_HEADERS`] fields, a name up to 64 bytes and a value up
+//! to [`MAX_HEADER`] bytes; a longer one is not copied, so it reads as missing, never cut short;
+//! `Cookie` never: the session is phs's). They are never kept in the state between a button and its
+//! page, nor written into it: each request reads its own (a proxy's `Phai-Session` on every one).
+//!
+//! Charts and ToolTips ([`Ui::set_chart`], [`Ui::set_tooltip`]): those `load` sets are set again on
+//! every request; those a button's method sets come back with its page after the 303: a ToolTip in
+//! the state kept in the session, the charts in this process's memory under a random name the
+//! state holds, taken once by the page ([`CARRY_CELLS`] cells in all, the oldest let go first,
+//! [`CARRY_FOR`] at most; the server started again, they are gone and the page shows what `load`
+//! draws).
 
 #![forbid(unsafe_code)]
 
 use std::borrow::Borrow;
 use std::fmt::Write as _;
 
+pub use phai_surface::chart::phai_chart::Chart;
 pub use phai_surface::{Control, Form, Kind, Live};
 use phs::{Html, Reply, Request, Result};
 
@@ -51,6 +65,16 @@ pub const PRESSES: usize = 16;
 const PRESSES_KEY: &str = "phs-form:presses";
 /// The action a form posts to: `post_form` in its `_ui.rs`.
 pub const ACTION: &str = "form";
+/// The most header fields (and, apart, query fields) a page's [`Ui`] copies from its request.
+pub const MAX_HEADERS: usize = 100;
+/// The longest header value copied ([`Ui::header`]); a longer one is not copied at all.
+pub const MAX_HEADER: usize = 8 * 1024;
+/// The most chart cells (labels and values) kept in memory for pages after their button.
+pub const CARRY_CELLS: usize = 2_000_000;
+/// How long charts wait for their page after the button.
+pub const CARRY_FOR: std::time::Duration = std::time::Duration::from_secs(600);
+/// The most ToolTip words kept for a page after its button, each.
+const MAX_TIP: usize = 1024;
 
 /// A bound table's page and how many pages it has.
 struct Pager {
@@ -76,12 +100,63 @@ pub struct Ui {
     typed: Vec<(String, String)>,
     /// The grids shown with their buttons.
     shown: Vec<grid::Shown>,
+    /// The request's header fields `load` may read (never kept, never written: [`Ui::header`]).
+    headers: Vec<(String, String)>,
+    /// The request's query ([`Ui::query`]).
+    queries: Vec<(String, String)>,
 }
 
 impl Ui {
     /// The form as designed.
     pub fn new(form: &'static Form<'static>) -> Ui {
-        Ui { form, live: form.live(), kept: Vec::new(), go: None, back: false, pagers: Vec::new(), edits: Vec::new(), press: None, typed: Vec::new(), shown: Vec::new() }
+        Ui { form, live: form.live(), kept: Vec::new(), go: None, back: false, pagers: Vec::new(), edits: Vec::new(), press: None, typed: Vec::new(), shown: Vec::new(), headers: Vec::new(), queries: Vec::new() }
+    }
+
+    /// The form as designed, for request `req`: what `load` may read of it copied in.
+    pub fn for_request(form: &'static Form<'static>, req: &Request) -> Ui {
+        let mut ui = Ui::new(form);
+        ui.headers = req
+            .headers()
+            .iter()
+            .filter(|(n, v)| !n.eq_ignore_ascii_case("cookie") && !n.is_empty() && n.len() <= 64 && v.len() <= MAX_HEADER)
+            .take(MAX_HEADERS)
+            .map(|(n, v)| (n.to_ascii_lowercase(), v.clone()))
+            .collect();
+        ui.queries = req.queries().iter().filter(|(n, v)| !(n == ACTION && v.is_empty()) && n.len() <= 64 && v.len() <= MAX_HEADER).take(MAX_HEADERS).cloned().collect();
+        ui
+    }
+
+    /// A header field of the request (`ui.header("Phai-Session")`), the name in any case; the first
+    /// when sent twice. None: not sent, `Cookie`, or past the limits ([`MAX_HEADER`]).
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
+    }
+
+    /// A value of the request's query (`/edit?id=5`: `ui.query("id")`), decoded; the first when
+    /// sent twice.
+    pub fn query(&self, name: &str) -> Option<&str> {
+        self.queries.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
+    }
+
+    /// Shows `chart` in chart control `id` (a picture in the page itself), in place of what it
+    /// showed.
+    pub fn set_chart(&mut self, id: &str, chart: Chart) {
+        self.live.charts.insert(id.to_string(), chart);
+    }
+
+    /// Chart control `id`'s chart, to change a part of it.
+    pub fn chart_mut(&mut self, id: &str) -> Option<&mut Chart> {
+        self.live.charts.get_mut(id)
+    }
+
+    /// Control `id`'s ToolTip (its `title` on the page): words it need not say itself; empty words
+    /// take it away.
+    pub fn set_tooltip(&mut self, id: &str, words: impl Into<String>) {
+        self.live.set_tooltip(id, words);
+    }
+
+    pub fn tooltip(&self, id: &str) -> Option<&str> {
+        self.live.tooltips.get(id).map(String::as_str)
     }
 
     /// The form's design.
@@ -726,6 +801,12 @@ fn save(ui: &Ui) -> String {
     off.sort();
     lines.extend(off.into_iter().map(|h| ('f', h, String::new())));
     lines.extend(ui.kept.iter().map(|(n, v)| ('k', n.clone(), v.clone())));
+    let mut tips: Vec<_> = ui.live.tooltips.iter().filter(|(_, v)| v.len() <= MAX_TIP).collect();
+    tips.sort();
+    lines.extend(tips.into_iter().map(|(k, v)| ('p', k.clone(), v.clone())));
+    if let Some(name) = carry::put(&ui.live.charts) {
+        lines.push(('g', name, String::new()));
+    }
     let write = |lines: &[(char, String, String)]| {
         let mut o = String::from("phs-form 1\n");
         for (t, id, v) in lines {
@@ -772,9 +853,10 @@ impl Saved {
     }
 
     fn over(&self, ui: &mut Ui) {
-        // what the button left hidden and turned off is the page's now, whole
+        // what the button left hidden, turned off and its ToolTips are the page's now, whole
         ui.live.hidden.clear();
         ui.live.off.clear();
+        ui.live.tooltips.clear();
         for (t, id, v) in &self.0 {
             let known = ui.control(id).is_some();
             match t {
@@ -796,6 +878,12 @@ impl Saved {
                 'f' => {
                     ui.live.off.insert(id.clone());
                 }
+                'p' => ui.live.set_tooltip(id, v.clone()),
+                'g' => {
+                    for (c, chart) in carry::take(id) {
+                        ui.live.charts.insert(c, chart);
+                    }
+                }
                 _ => {}
             }
         }
@@ -804,7 +892,7 @@ impl Saved {
 
 /// The page on GET: the form, `load` (the program's), then what a button left for it.
 pub fn show<S>(req: &Request, form: &'static Form<'static>, me: &mut S, load: impl FnOnce(&mut S, &mut Ui) -> Result<()>) -> Result<Html> {
-    let mut ui = Ui::new(form);
+    let mut ui = Ui::for_request(form, req);
     let key = state_key(form);
     let saved = req.session(&key).and_then(|s| read_saved(&s));
     if saved.is_some() {
@@ -858,7 +946,7 @@ pub fn post<S>(
     load: impl FnOnce(&mut S, &mut Ui) -> Result<()>,
     click: impl FnOnce(&mut S, &mut Ui, &'static Control<'static>) -> Result<()>,
 ) -> Result<Reply> {
-    let mut ui = Ui::new(form);
+    let mut ui = Ui::for_request(form, req);
     ui.back = true;
     let body = String::from_utf8_lossy(req.body()).into_owned();
     let fields = phai_surface::html::fields(&body);
@@ -908,6 +996,94 @@ pub fn post<S>(
         req.set_session(&state_key(form), state);
     }
     Ok(Reply::redirect(&here(req)))
+}
+
+/// Charts a button's method left for its page, in this process's memory: too large and too rich for
+/// the session (a chart is its data and dozens of settings), and the page after the 303 is made by
+/// this process. Each set is taken once, by a random name only the visitor's session holds.
+mod carry {
+    use super::{Chart, CARRY_CELLS, CARRY_FOR};
+    use std::collections::{HashMap, VecDeque};
+    use std::sync::Mutex;
+    use std::time::Instant;
+
+    struct Left {
+        name: String,
+        at: Instant,
+        cells: usize,
+        charts: Vec<(String, Chart)>,
+    }
+
+    /// Sets of charts waiting for their pages, within `budget` cells.
+    pub struct Carry {
+        left: Mutex<VecDeque<Left>>,
+        budget: usize,
+    }
+
+    /// This process's: every page's.
+    static ALL: Carry = Carry::new(CARRY_CELLS);
+
+    fn cells(c: &Chart) -> usize {
+        c.data.labels.len() + c.data.headers.len() + c.data.values.iter().map(Vec::len).sum::<usize>()
+    }
+
+    /// Keeps `charts` for the page; its name, or None with none to keep or too large to.
+    pub fn put(charts: &HashMap<String, Chart>) -> Option<String> {
+        ALL.put(charts)
+    }
+
+    /// The charts kept under `name`, taken: none when gone (too old, let go, the server started again).
+    pub fn take(name: &str) -> Vec<(String, Chart)> {
+        ALL.take(name)
+    }
+
+    impl Carry {
+        pub const fn new(budget: usize) -> Carry {
+            Carry { left: Mutex::new(VecDeque::new()), budget }
+        }
+
+        fn lock(&self) -> std::sync::MutexGuard<'_, VecDeque<Left>> {
+            let mut left = self.left.lock().unwrap_or_else(|e| e.into_inner());
+            let now = Instant::now();
+            left.retain(|l| now.duration_since(l.at) < CARRY_FOR);
+            left
+        }
+
+        pub fn put(&self, charts: &HashMap<String, Chart>) -> Option<String> {
+            if charts.is_empty() {
+                return None;
+            }
+            let n: usize = charts.values().map(|c| cells(c) + 1).sum();
+            if n > self.budget {
+                return None;
+            }
+            let name = phs::secure::token()[..32].to_string();
+            let charts = charts.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+            let mut left = self.lock();
+            let mut held: usize = left.iter().map(|l| l.cells).sum();
+            while held + n > self.budget {
+                match left.pop_front() {
+                    Some(l) => held -= l.cells,
+                    None => break,
+                }
+            }
+            left.push_back(Left { name: name.clone(), at: Instant::now(), cells: n, charts });
+            Some(name)
+        }
+
+        pub fn take(&self, name: &str) -> Vec<(String, Chart)> {
+            let mut left = self.lock();
+            match left.iter().position(|l| l.name == name) {
+                Some(i) => left.remove(i).map(|l| l.charts).unwrap_or_default(),
+                None => Vec::new(),
+            }
+        }
+
+        #[cfg(test)]
+        pub fn held(&self) -> usize {
+            self.lock().iter().map(|l| l.cells).sum()
+        }
+    }
 }
 
 #[cfg(test)]

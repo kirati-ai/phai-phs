@@ -306,3 +306,185 @@ fn a_bound_grid_s_rows_changed() {
     drop(db);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// A dashboard's form: a chart, a button with a ToolTip, a label.
+fn dash() -> &'static Form<'static> {
+    static CONTROLS: std::sync::OnceLock<Vec<Control<'static>>> = std::sync::OnceLock::new();
+    static FORM: std::sync::OnceLock<Form<'static>> = std::sync::OnceLock::new();
+    FORM.get_or_init(|| {
+        let controls = CONTROLS.get_or_init(|| {
+            vec![
+                c(Kind::Label, "who", "", "", 0, ""),
+                c(Kind::Chart, "cpu", "หน่วยประมวลผล", "", 40, ""),
+                c(Kind::Chart, "mem", "หน่วยความจำ", "", 80, ""),
+                c(Kind::Button, "restart", "เริ่มใหม่", "", 120, "restart_click"),
+            ]
+        });
+        Form { name: "Dash", title: "แดชบอร์ด", size: [400, 400], controls }
+    })
+}
+
+fn chart(series: &str, n: usize) -> Chart {
+    let mut ch = Chart::new();
+    ch.data.headers = vec!["นาที".into(), series.into()];
+    for i in 0..n {
+        ch.data.labels.push(i.to_string());
+        ch.data.values.push(vec![(i % 7) as f64]);
+    }
+    ch
+}
+
+/// A request as phaid sends it: its own headers, and the session's cookie when there is one.
+fn dash_req(method: &str, target: &str, cookie: Option<&str>, body: &str, store: &std::sync::Arc<phs::secure::Sessions>) -> Request {
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    let mut headers = vec![("host".to_string(), "localhost".to_string()), ("phai-session".to_string(), "0123456789abcdef0123456789abcdef".to_string())];
+    if let Some(c) = cookie {
+        headers.push(("cookie".into(), c.into()));
+    }
+    if method == "POST" {
+        headers.push(("content-type".into(), "application/x-www-form-urlencoded".into()));
+    }
+    let http = phai_http::Request { method: method.into(), target: target.into(), path: path.into(), query: query.into(), minor: 1, headers, body: body.as_bytes().to_vec() };
+    Request::new(http, path.to_string(), false).with_sessions(store.clone())
+}
+
+/// The session's cookie a request set, as the browser sends it back (`name=value`).
+fn cookie_of(req: &Request) -> Option<String> {
+    req.fields_set().iter().filter(|(n, _)| n == "Set-Cookie").map(|(_, v)| v.split(';').next().unwrap_or("").to_string()).find(|c| !c.starts_with(phs::secure::CSRF_COOKIE) && !c.contains("csrf"))
+}
+
+/// `load` reads the request's headers and query; they are copied with limits, Cookie never, and
+/// never kept in the state nor written into the page.
+#[test]
+fn load_reads_the_request() {
+    let store = std::sync::Arc::new(phs::secure::Sessions::new(std::time::Duration::from_secs(60), 10));
+    let req = dash_req("GET", "/phai/dash?range=1h&form", Some("phs_session=zz"), "", &store);
+    let mut seen = Vec::new();
+    let html = show(&req, dash(), &mut seen, |seen, ui| {
+        seen.push(ui.header("Phai-Session").map(String::from));
+        seen.push(ui.header("PHAI-SESSION").map(String::from));
+        seen.push(ui.header("cookie").map(String::from));
+        seen.push(ui.header("x-none").map(String::from));
+        seen.push(ui.query("range").map(String::from));
+        seen.push(ui.query("form").map(String::from));
+        Ok(())
+    })
+    .unwrap();
+    let token = Some("0123456789abcdef0123456789abcdef".to_string());
+    assert_eq!(seen, [token.clone(), token, None, None, Some("1h".into()), None]);
+    assert!(!html.as_str().contains("0123456789abcdef0123456789abcdef"), "never written into the page");
+    // limits: a value too long is not copied (missing, never cut short); at most MAX_HEADERS fields
+    let mut http = phai_http::Request { method: "GET".into(), target: "/".into(), path: "/".into(), query: "".into(), minor: 1, headers: Vec::new(), body: Vec::new() };
+    http.headers.push(("x-long".into(), "a".repeat(MAX_HEADER + 1)));
+    http.headers.push(("x-edge".into(), "b".repeat(MAX_HEADER)));
+    http.headers.push((format!("x-{}", "n".repeat(70)), "c".into()));
+    for i in 0..1000 {
+        http.headers.push((format!("x-{i}"), i.to_string()));
+    }
+    let ui = Ui::for_request(dash(), &Request::new(http, "/".into(), false));
+    assert_eq!(ui.header("x-long"), None);
+    assert_eq!(ui.header("x-edge").map(str::len), Some(MAX_HEADER));
+    assert_eq!(ui.headers.len(), MAX_HEADERS);
+    assert_eq!(ui.header("x-0"), Some("0"));
+    assert_eq!(ui.header("x-999"), None, "past the limit");
+    // a button's method reads them too, and none of them is kept in the state between
+    let mut ui = Ui::for_request(dash(), &req);
+    ui.set_text("who", "ผู้ดูแล");
+    let s = save(&ui);
+    assert!(!s.contains("0123456789abcdef") && !s.contains("1h"), "{s}");
+    assert!(Ui::new(dash()).header("phai-session").is_none(), "a Ui made by hand reads nothing");
+}
+
+/// set_chart and set_tooltip: on the page (an SVG, a title), and still there after a button and
+/// its 303, whether `load` set them (set again) or the button's method did (kept for its page).
+#[test]
+fn charts_and_tooltips_survive_the_button() {
+    let store = std::sync::Arc::new(phs::secure::Sessions::new(std::time::Duration::from_secs(60), 10));
+    let load = |_: &mut (), ui: &mut Ui| -> Result<()> {
+        // as the dashboard does: the data asked for with the visitor's token, each request
+        assert!(ui.header("phai-session").is_some());
+        ui.set_chart("cpu", chart("<cpu>", 60));
+        ui.set_tooltip("restart", "เริ่ม \"เครื่อง\" ใหม่ <ทันที>");
+        Ok(())
+    };
+    // GET: both on the page
+    let first = dash_req("GET", "/phai/dash", None, "", &store);
+    let h = show(&first, dash(), &mut (), load).unwrap();
+    let h = h.as_str().to_string();
+    assert!(h.contains("<svg id=\"cpu\""), "{h}");
+    assert!(h.contains("title=\"เริ่ม &quot;เครื่อง&quot; ใหม่ &lt;ทันที&gt;\""), "{h}");
+    assert!(!h.contains("<svg id=\"mem\""), "no chart given: its words");
+    assert_eq!(Ui::new(dash()).tooltip("restart"), None);
+    let cookie = cookie_of(&first).expect("a session started");
+    let press = h.split("name=\"_press\" value=\"").nth(1).unwrap().split('"').next().unwrap().to_string();
+    // the button: its method draws the second chart, changes one ToolTip
+    let post_r = dash_req("POST", "/phai/dash?form", Some(&cookie), &format!("_press={press}&button=restart"), &store);
+    let mut clicked = 0;
+    let r = post(&post_r, dash(), &mut (), load, |_, ui, c| {
+        clicked += 1;
+        assert_eq!(c.id, "restart");
+        assert_eq!(ui.header("Phai-Session"), Some("0123456789abcdef0123456789abcdef"), "the method reads it too");
+        ui.set_chart("mem", chart("ใช้ไป", 30));
+        ui.chart_mut("cpu").unwrap().title = "ซีพียูหลังกด".into();
+        ui.set_tooltip("restart", "สั่งแล้ว");
+        ui.set_text("who", "สั่งเริ่มใหม่แล้ว");
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!((clicked, r.status), (1, 303));
+    // the page after the 303: load's and the method's both there, the method's over load's
+    let again = dash_req("GET", "/phai/dash", Some(&cookie), "", &store);
+    let mut seen_back = false;
+    let h = show(&again, dash(), &mut (), |me, ui| {
+        seen_back = ui.is_post_back();
+        load(me, ui)
+    })
+    .unwrap();
+    let h = h.as_str();
+    assert!(seen_back);
+    assert!(h.contains("<svg id=\"cpu\"") && h.contains("<svg id=\"mem\""), "{h}");
+    assert!(h.contains("ซีพียูหลังกด"), "the method's change to load's chart kept: {h}");
+    assert!(h.contains("title=\"สั่งแล้ว\"") && !h.contains("ทันที"), "the method's ToolTip: {h}");
+    assert!(h.contains("สั่งเริ่มใหม่แล้ว"));
+    // shown once: the next GET is load's alone
+    let third = dash_req("GET", "/phai/dash", Some(&cookie), "", &store);
+    let h = show(&third, dash(), &mut (), load).unwrap();
+    assert!(h.as_str().contains("<svg id=\"cpu\"") && !h.as_str().contains("<svg id=\"mem\"") && h.as_str().contains("ทันที"));
+    // a ToolTip taken away by the method stays away; one too long is not kept
+    let mut ui = Ui::new(dash());
+    ui.set_tooltip("restart", "x");
+    ui.set_tooltip("restart", "");
+    ui.set_tooltip("who", "ก".repeat(2000));
+    let saved = read_saved(&save(&ui)).unwrap();
+    let mut back = Ui::new(dash());
+    back.set_tooltip("restart", "จาก load");
+    saved.over(&mut back);
+    assert_eq!((back.tooltip("restart"), back.tooltip("who")), (None, None));
+}
+
+/// Charts kept for their page are bounded: each set taken once, the oldest let go past
+/// CARRY_CELLS, one too large never kept, a name not known gives nothing.
+#[test]
+fn charts_kept_for_the_page_are_bounded() {
+    // a store of its own (the process's is the other tests' too), its budget as the process's
+    let store = carry::Carry::new(CARRY_CELLS);
+    let mut one = std::collections::HashMap::new();
+    one.insert("cpu".to_string(), chart("a", 100));
+    let name = store.put(&one).unwrap();
+    assert_eq!(store.take(&name).len(), 1);
+    assert!(store.take(&name).is_empty(), "taken once");
+    assert!(store.take("not a name").is_empty());
+    assert!(store.put(&std::collections::HashMap::new()).is_none(), "nothing to keep");
+    let mut huge = std::collections::HashMap::new();
+    huge.insert("cpu".to_string(), chart("a", CARRY_CELLS));
+    assert!(store.put(&huge).is_none(), "too large: load draws it");
+    // many presses whose pages never came: held stays within the budget
+    let mut big = std::collections::HashMap::new();
+    big.insert("cpu".to_string(), chart("a", CARRY_CELLS / 5));
+    let first = store.put(&big).unwrap();
+    for _ in 0..12 {
+        store.put(&big).unwrap();
+        assert!(store.held() <= CARRY_CELLS);
+    }
+    assert!(store.take(&first).is_empty(), "the oldest let go");
+}

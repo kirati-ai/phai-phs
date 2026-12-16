@@ -897,24 +897,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "phai-alloc"
+version = "0.2.0"
+
+[[package]]
 name = "phai-beneath"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "phai-box"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "phai-chart"
-version = "0.2.26"
+version = "0.2.27"
 
 [[package]]
 name = "phai-crypto"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "phai-data"
-version = "0.2.26"
+version = "0.2.27"
 dependencies = [
  "base64",
  "hmac 0.12.1",
@@ -930,16 +934,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "phai-gzip"
+version = "0.2.0"
+
+[[package]]
+name = "phai-gzip"
+version = "0.2.27"
+
+[[package]]
 name = "phai-http"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "phai-icon"
-version = "0.2.26"
+version = "0.2.27"
+dependencies = [
+ "phai-image",
+]
+
+[[package]]
+name = "phai-image"
+version = "0.2.27"
+dependencies = [
+ "phai-gzip 0.2.27",
+]
 
 [[package]]
 name = "phai-sql"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aes 0.8.4",
  "aes-gcm 0.10.3",
@@ -960,14 +982,14 @@ dependencies = [
 
 [[package]]
 name = "phai-ssh"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "phai-crypto",
 ]
 
 [[package]]
 name = "phai-surface"
-version = "0.2.26"
+version = "0.2.27"
 dependencies = [
  "phai-chart",
  "phai-icon",
@@ -976,28 +998,39 @@ dependencies = [
 
 [[package]]
 name = "phai-sys"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "phai-theme"
-version = "0.2.26"
+version = "0.2.27"
+
+[[package]]
+name = "phai-tls"
+version = "0.2.0"
+dependencies = [
+ "phai-crypto",
+]
 
 [[package]]
 name = "phs"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "phai-alloc",
  "phai-beneath",
  "phai-box",
  "phai-crypto",
+ "phai-gzip 0.2.0",
  "phai-http",
  "phai-sys",
+ "phai-tls",
 ]
 
 [[package]]
 name = "phs-db"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "phai-data",
+ "phai-sql",
  "phai-ssh",
  "phs",
 ]
