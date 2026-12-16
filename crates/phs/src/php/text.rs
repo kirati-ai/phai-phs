@@ -107,6 +107,59 @@ pub fn stripslashes(a: &[Value]) -> Value {
     Value::from_bytes(out)
 }
 
+/// `strtr($string, $from, $to)`: each byte of `$from` made the byte at its place in `$to` (the
+/// shorter of the two counts); `strtr($string, $replace_pairs)`: at each place the longest key that
+/// is there is replaced, and what was put in is not looked at again (empty keys are skipped).
+/// Keys are kept by their first byte, so a long list costs no more per place than its keys there.
+pub fn strtr(a: &[Value]) -> Value {
+    let s = b(a, 0);
+    if a.len() >= 3 {
+        let (from, to) = (b(a, 1), b(a, 2));
+        let n = from.len().min(to.len());
+        if n == 0 {
+            return Value::from_bytes(s);
+        }
+        let mut map: [u8; 256] = std::array::from_fn(|i| i as u8);
+        for i in 0..n {
+            map[from[i] as usize] = to[i];
+        }
+        return Value::from_bytes(s.iter().map(|&c| map[c as usize]).collect());
+    }
+    let Value::Array(pairs) = arg(a, 1) else {
+        return Value::from_bytes(s);
+    };
+    let mut by_first: std::collections::HashMap<u8, Vec<(Vec<u8>, Vec<u8>)>> = std::collections::HashMap::new();
+    for (k, v) in pairs.iter() {
+        let key = Value::from(k.clone()).bytes().into_owned();
+        if key.is_empty() {
+            continue;
+        }
+        by_first.entry(key[0]).or_default().push((key, v.bytes().into_owned()));
+    }
+    if by_first.is_empty() {
+        return Value::from_bytes(s);
+    }
+    for list in by_first.values_mut() {
+        // the longest first; one key given twice ("1" and 1 are one key in PHP's array already)
+        list.sort_by(|x, y| y.0.len().cmp(&x.0.len()));
+    }
+    let mut out = Vec::with_capacity(s.len());
+    let mut i = 0;
+    while i < s.len() {
+        match by_first.get(&s[i]).and_then(|l| l.iter().find(|(k, _)| s[i..].starts_with(k))) {
+            Some((k, v)) => {
+                out.extend_from_slice(v);
+                i += k.len();
+            }
+            None => {
+                out.push(s[i]);
+                i += 1;
+            }
+        }
+    }
+    Value::from_bytes(out)
+}
+
 /// `strcmp`: -1, 0 or 1 (PHP 8.2), by bytes.
 pub fn strcmp(a: &[Value]) -> Value {
     sign(b(a, 0).cmp(&b(a, 1)))

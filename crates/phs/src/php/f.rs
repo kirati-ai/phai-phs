@@ -1399,6 +1399,8 @@ pub type More<T> = (&'static str, &'static str, fn(&[Value]) -> T);
 /// it is in Rust (what the converter writes), and the function. These may throw.
 pub const MORE_R: &[More<rt::R>] = &[
     ("array_reduce", "text::array_reduce", super::text::array_reduce),
+    ("flock", "proc::flock", super::proc::flock),
+    ("ftruncate", "proc::ftruncate", super::proc::ftruncate),
     ("hash", "hash::hash", super::hash::hash),
     ("hash_hmac", "hash::hash_hmac", super::hash::hash_hmac),
     ("hash_file", "hash::hash_file", super::hash::hash_file),
@@ -1433,6 +1435,13 @@ pub const MORE_R: &[More<rt::R>] = &[
 
 /// The same, for those that cannot throw.
 pub const MORE_V: &[More<Value>] = &[
+    ("fopen", "proc::fopen", super::proc::fopen),
+    ("fseek", "proc::fseek", super::proc::fseek),
+    ("ftell", "proc::ftell", super::proc::ftell),
+    ("rewind", "proc::rewind", super::proc::rewind),
+    ("fflush", "proc::fflush", super::proc::fflush),
+    ("getenv", "proc::getenv", super::proc::getenv),
+    ("strtr", "text::strtr", super::text::strtr),
     ("hash_algos", "hash::hash_algos", super::hash::hash_algos),
     ("md5", "hash::md5", super::hash::md5),
     ("sha1", "hash::sha1_fn", super::hash::sha1_fn),

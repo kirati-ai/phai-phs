@@ -1,0 +1,52 @@
+open c+: true
+lock ex: true
+read empty: ''
+write: 15
+flush: true
+tell: 15
+truncate: true
+tell after truncate: 15
+rewind: true
+write again: 15
+unlock: true
+close: true
+is still: false
+file: '{"downloads":2}'
+lock sh: true
+read: '{"downloads":2}'
+eof: true
+fread: '{"d'
+write mid: 2
+seek: 0
+fgets: '{"dXYnloads":2}'
+seek end: 0
+tail: ':2}'
+seek before start: -1
+read from a: false
+after a: 'one
+two
+'
+read from a+: 'one
+'
+after a+: 'one
+two
+three
+'
+x on a file: false
+r missing: false
+w+ then read: 'abc'
+write to r: false
+read from w: false
+lock nb: true
+getenv missing: false
+getenv path: true
+getenv all: true
+thai digits: ' 12 '
+longest: 'Hello all, I said hi'
+not twice: 'ba'
+empty key: 'aBc'
+empty pairs: 'abc'
+int keys: 'aonebtwo'
+bytes: 'hippo'
+bytes uneven: 'hippo'
+bytes empty: 'hello'

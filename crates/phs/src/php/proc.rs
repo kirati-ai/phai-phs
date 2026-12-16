@@ -12,7 +12,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Read, Seek, Write};
 use std::process::{Child, Command, Stdio};
 
 use super::rt::{self, ClassInfo, Ctx, MethodInfo, R};
@@ -32,6 +32,9 @@ enum Res {
     Write(Box<dyn Write>),
     /// A network socket (net.rs): read through its buffer, written straight, TLS begun later.
     Sock { r: BufReader<Box<dyn Read>>, eof: bool, conn: super::net::Shared, host: String },
+    /// A file `fopen` opened: read through its buffer, written where the reading stands (the
+    /// buffer let go of first); closed (and its lock let go of) when the request ends.
+    File { r: BufReader<std::fs::File>, eof: bool, read: bool, write: bool },
 }
 
 thread_local! {
@@ -285,7 +288,7 @@ pub fn fclose(a: &[Value]) -> Value {
     Value::Bool(RES.with(|r| {
         let mut r = r.borrow_mut();
         match r.get(&id) {
-            Some(Res::Read { .. } | Res::Write(_)) => r.remove(&id).is_some(),
+            Some(Res::Read { .. } | Res::Write(_) | Res::File { .. }) => r.remove(&id).is_some(),
             Some(Res::Sock { .. }) => {
                 if let Some(Res::Sock { conn, .. }) = r.remove(&id) {
                     let mut c = conn.0.borrow_mut();
@@ -301,10 +304,11 @@ pub fn fclose(a: &[Value]) -> Value {
     }))
 }
 
-fn with_reader<T>(v: &Value, f: impl FnOnce(&mut BufReader<Box<dyn Read>>, &mut bool) -> T) -> Option<T> {
+fn with_reader<T>(v: &Value, f: impl FnOnce(&mut dyn BufRead, &mut bool) -> T) -> Option<T> {
     let id = id_of(v)?;
     RES.with(|r| match r.borrow_mut().get_mut(&id) {
         Some(Res::Read { r, eof } | Res::Sock { r, eof, .. }) => Some(f(r, eof)),
+        Some(Res::File { r, eof, read: true, .. }) => Some(f(r, eof)),
         _ => None,
     })
 }
@@ -391,8 +395,200 @@ pub fn fwrite(a: &[Value]) -> Value {
             Ok(()) => Value::Int(n as i64),
             Err(_) => Value::Bool(false),
         },
+        // where the reading stands: what the buffer read ahead is given back first (a seek lets go of it)
+        Some(Res::File { r, write: true, .. }) => match r.seek(std::io::SeekFrom::Current(0)).and_then(|_| r.get_mut().write_all(&data[..n])) {
+            Ok(()) => Value::Int(n as i64),
+            Err(_) => Value::Bool(false),
+        },
         _ => Value::Bool(false),
     })
+}
+
+// ---- files: fopen and what works on what it opens (PHP 8.2's manual, "Filesystem") ----------------
+
+/// The files the request opened and did not close: closed when it ends, as PHP frees a request's
+/// resources, so a lock (`flock`) never outlives the request that took it (a page that throws
+/// between `flock` and `fclose` would otherwise hold every other request's `flock` waiting).
+fn close_files() {
+    RES.with(|r| r.borrow_mut().retain(|_, res| !matches!(res, Res::File { .. })));
+}
+
+/// `fopen($filename, $mode)`: a file of the machine (a path, or `file://`), opened as `$mode` says
+/// (`r`, `r+`, `w`, `w+`, `a`, `a+`, `x`, `x+`, `c`, `c+`; `b` and `t` change nothing, as on
+/// Linux); a relative path is the site's (`file::path`). Other wrappers (`php://`, `http://`...):
+/// false with a warning, as a mode PHP does not know. Not found or not allowed: false, a warning.
+pub fn fopen(a: &[Value]) -> Value {
+    let name = arg(a, 0).string();
+    let mode: String = arg(a, 1).string().chars().filter(|c| !matches!(c, 'b' | 't' | 'e')).collect();
+    if name.is_empty() {
+        warn("fopen(): Filename cannot be empty");
+        return Value::Bool(false);
+    }
+    let lower = name.to_ascii_lowercase();
+    let file = match lower.find("://") {
+        None => name.clone(),
+        Some(_) if lower.starts_with("file://") => name["file://".len()..].to_string(),
+        Some(_) => {
+            warn(&format!("fopen({name}): Failed to open stream: phs opens files only (no wrapper {})", &name[..lower.find("://").unwrap_or(0)]));
+            return Value::Bool(false);
+        }
+    };
+    let mut o = std::fs::OpenOptions::new();
+    let (read, write) = match mode.as_str() {
+        "r" => (true, false),
+        "r+" => (true, true),
+        "w" => {
+            o.create(true).truncate(true);
+            (false, true)
+        }
+        "w+" => {
+            o.create(true).truncate(true);
+            (true, true)
+        }
+        "a" | "a+" => {
+            o.create(true).append(true);
+            (mode == "a+", true)
+        }
+        "x" | "x+" => {
+            o.create_new(true);
+            (mode == "x+", true)
+        }
+        "c" | "c+" => {
+            o.create(true);
+            (mode == "c+", true)
+        }
+        _ => {
+            warn(&format!("fopen({name}): Failed to open stream: `{}' is not a valid mode for fopen", arg(a, 1).string()));
+            return Value::Bool(false);
+        }
+    };
+    if !mode.starts_with('a') {
+        o.write(write);
+    }
+    o.read(read);
+    match o.open(super::file::path(&Value::from(file))) {
+        Ok(f) if f.metadata().is_ok_and(|m| m.is_dir()) && write => {
+            warn(&format!("fopen({name}): Failed to open stream: Is a directory"));
+            Value::Bool(false)
+        }
+        Ok(f) => {
+            rt::on_request_end(close_files);
+            make("Phs\\Stream", Res::File { r: BufReader::new(f), eof: false, read, write })
+        }
+        Err(e) => {
+            let why = match e.kind() {
+                std::io::ErrorKind::NotFound => "No such file or directory".to_string(),
+                std::io::ErrorKind::PermissionDenied => "Permission denied".to_string(),
+                std::io::ErrorKind::AlreadyExists => "File exists".to_string(),
+                _ => e.to_string(),
+            };
+            warn(&format!("fopen({name}): Failed to open stream: {why}"));
+            Value::Bool(false)
+        }
+    }
+}
+
+fn with_file<T>(v: &Value, f: impl FnOnce(&mut BufReader<std::fs::File>, &mut bool) -> T) -> Option<T> {
+    let id = id_of(v)?;
+    RES.with(|r| match r.borrow_mut().get_mut(&id) {
+        Some(Res::File { r, eof, .. }) => Some(f(r, eof)),
+        _ => None,
+    })
+}
+
+/// `flock($stream, $operation)`: LOCK_SH (1), LOCK_EX (2), LOCK_UN (3), with LOCK_NB (4) not to
+/// wait (false when another holds it). A lock is advisory, as PHP's on Linux is, and is let go of
+/// when the file is closed (fclose, or the request's end).
+pub fn flock(a: &[Value]) -> R {
+    let op = arg(a, 1).int();
+    let nb = op & 4 != 0;
+    let r = with_file(&arg(a, 0), |r, _| {
+        let f = r.get_ref();
+        match op & 3 {
+            1 if nb => f.try_lock_shared().is_ok(),
+            1 => f.lock_shared().is_ok(),
+            2 if nb => f.try_lock().is_ok(),
+            2 => f.lock().is_ok(),
+            _ => f.unlock().is_ok(),
+        }
+    });
+    if !(1..=3).contains(&(op & 3)) {
+        return Err(rt::error("ValueError", "flock(): Argument #2 ($operation) must be one of LOCK_SH, LOCK_EX, or LOCK_UN"));
+    }
+    Ok(Value::Bool(r.unwrap_or(false)))
+}
+
+/// `ftruncate($stream, $size)`: the file made that long (zeros added when longer); where the
+/// stream stands does not move (PHP's too). A file not opened for writing: false.
+pub fn ftruncate(a: &[Value]) -> R {
+    let size = arg(a, 1).int();
+    if size < 0 {
+        return Err(rt::error("ValueError", "ftruncate(): Argument #2 ($size) must be greater than or equal to 0"));
+    }
+    let id = id_of(&arg(a, 0));
+    Ok(Value::Bool(id.is_some_and(|id| {
+        RES.with(|r| match r.borrow_mut().get_mut(&id) {
+            Some(Res::File { r, write: true, .. }) => r.seek(std::io::SeekFrom::Current(0)).is_ok() && r.get_ref().set_len(size as u64).is_ok(),
+            _ => false,
+        })
+    })))
+}
+
+/// `fseek($stream, $offset, $whence = SEEK_SET)`: 0, or -1 when it cannot. SEEK_SET (0), SEEK_CUR
+/// (1), SEEK_END (2); before the start cannot.
+pub fn fseek(a: &[Value]) -> Value {
+    let off = arg(a, 1).int();
+    let to = match arg(a, 2).int() {
+        0 if off >= 0 => std::io::SeekFrom::Start(off as u64),
+        0 => return Value::Int(-1),
+        1 => std::io::SeekFrom::Current(off),
+        2 => std::io::SeekFrom::End(off),
+        _ => return Value::Int(-1),
+    };
+    with_file(&arg(a, 0), |r, eof| match r.seek(to) {
+        Ok(_) => {
+            *eof = false;
+            Value::Int(0)
+        }
+        Err(_) => Value::Int(-1),
+    })
+    .unwrap_or(Value::Int(-1))
+}
+
+/// `rewind($stream)`: back to the start.
+pub fn rewind(a: &[Value]) -> Value {
+    Value::Bool(fseek(&[arg(a, 0), Value::Int(0)]).int() == 0)
+}
+
+/// `ftell($stream)`: where it stands, or false.
+pub fn ftell(a: &[Value]) -> Value {
+    with_file(&arg(a, 0), |r, _| r.stream_position().map(|p| Value::Int(p as i64)).unwrap_or(Value::Bool(false))).unwrap_or(Value::Bool(false))
+}
+
+/// `fflush($stream)`: what was written goes to the file (written straight already: true).
+pub fn fflush(a: &[Value]) -> Value {
+    let Some(id) = id_of(&arg(a, 0)) else { return Value::Bool(false) };
+    Value::Bool(RES.with(|r| match r.borrow_mut().get_mut(&id) {
+        Some(Res::File { r, .. }) => r.get_mut().flush().is_ok(),
+        Some(Res::Write(w)) => w.flush().is_ok(),
+        Some(Res::Sock { conn, .. }) => conn.clone().flush().is_ok(),
+        Some(_) => true,
+        None => false,
+    }))
+}
+
+/// `getenv($name = null)`: the program's environment variable, or false; no name: all of them.
+pub fn getenv(a: &[Value]) -> Value {
+    match a.first().filter(|v| !v.is_null()) {
+        Some(n) => std::env::var_os(n.string()).map(|v| Value::from(v.to_string_lossy().into_owned())).unwrap_or(Value::Bool(false)),
+        None => {
+            let mut all = Array::new();
+            for (k, v) in std::env::vars_os() {
+                all.set(Key::of_str(&k.to_string_lossy()), Value::from(v.to_string_lossy().into_owned()));
+            }
+            Value::from(all)
+        }
+    }
 }
 
 // ---- zlib: gzdeflate, gzcompress, gzencode and back (RFC 1950, 1951, 1952; phai-gzip) -------------
