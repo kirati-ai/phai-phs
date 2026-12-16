@@ -48,7 +48,8 @@ fn a_php_site_prints_what_php_printed() {
         parsed.push((rel.clone(), st));
         texts.insert(rel.clone(), text);
     }
-    let code = phs_convert::code::write(&parsed, &texts);
+    // public/index.php is what the web server runs first: its top level is the global scope
+    let code = phs_convert::code::write_entry(&parsed, &texts, Some("public/index.php"));
     assert!(code.spots.is_empty(), "{:#?}", code.spots);
     for (f, t) in &code.files {
         let p = src.join("site").join(f.trim_start_matches("code/"));

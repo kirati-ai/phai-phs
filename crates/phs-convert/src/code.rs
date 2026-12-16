@@ -62,6 +62,9 @@ struct Index {
     consts: HashSet<String>,
     /// A method name (lowercase) → the parameters by reference any class gives it.
     by_ref_methods: HashMap<String, BTreeSet<usize>>,
+    /// Every name a function or method of the site says `global $x` of: in the file the web server
+    /// runs first (its entry, [`write_entry`]) these are the global variables they read.
+    globals: BTreeSet<String>,
 }
 
 #[derive(Clone)]
@@ -229,6 +232,14 @@ impl Names {
 /// statements); each is written, its classes and functions, and what runs when it is included
 /// (`__file`, in `FILES` by its path).
 pub fn write(files: &[(String, Vec<Stmt>)], src: &HashMap<String, String>) -> CodeOut {
+    write_entry(files, src, None)
+}
+
+/// [`write`], with the file the web server runs first (`public/index.php`): what its top level
+/// sets is PHP's global scope, so its variables that a function takes with `global $x` are the
+/// global ones there (`rt::cell`), read by those functions while the file runs. Other files' top
+/// levels stay the includer's scope (a file may be included inside a function).
+pub fn write_entry(files: &[(String, Vec<Stmt>)], src: &HashMap<String, String>, entry: Option<&str>) -> CodeOut {
     let mut out = CodeOut::default();
     let mut index = Index::default();
     let mut modules: HashSet<String> = HashSet::new();
@@ -237,6 +248,7 @@ pub fn write(files: &[(String, Vec<Stmt>)], src: &HashMap<String, String>) -> Co
         let m = module_name(rel, &mut modules);
         let mut names = Names::default();
         learn_index(st, &mut names, &m, &mut index);
+        global_names(st, false, &mut index.globals);
         plan.push((rel.clone(), m, st));
     }
     for c in index.classes.values() {
@@ -256,7 +268,7 @@ pub fn write(files: &[(String, Vec<Stmt>)], src: &HashMap<String, String>) -> Co
     let counter = Cell::new(0usize);
     let mut registry = Registry::default();
     for (rel, m, st) in &plan {
-        let mut fw = FileWriter { rel: rel.clone(), module: m.clone(), index: &index, names: Names::default(), counter: &counter, out: String::new(), spots: Vec::new(), missing: BTreeMap::new(), src: src.get(rel).map(|s| s.lines().map(String::from).collect()).unwrap_or_default(), reg: Registry::default(), top: Vec::new() };
+        let mut fw = FileWriter { rel: rel.clone(), module: m.clone(), index: &index, names: Names::default(), counter: &counter, out: String::new(), spots: Vec::new(), missing: BTreeMap::new(), src: src.get(rel).map(|s| s.lines().map(String::from).collect()).unwrap_or_default(), reg: Registry::default(), top: Vec::new(), entry: entry == Some(rel.as_str()) };
         fw.file(st);
         out.spots.append(&mut fw.spots);
         for (k, n) in std::mem::take(&mut fw.missing) {
@@ -298,6 +310,50 @@ pub fn write(files: &[(String, Vec<Stmt>)], src: &HashMap<String, String>) -> Co
     modrs.push_str("];\n\n/// Gives the site's classes, functions, constants and files to phs::php (the first call; each later one is nothing).\npub fn ready() {\n    rt::register(CLASSES, FUNCTIONS, CONSTS);\n    phs::php::include::register_files(FILES);\n}\n");
     out.files.push(("code/mod.rs".into(), modrs));
     out
+}
+
+/// The names `global $x` gives in the functions and methods of `st` (`inside`: `st` is a
+/// function's body), at any depth of blocks.
+fn global_names(st: &[Stmt], inside: bool, out: &mut BTreeSet<String>) {
+    for s in st {
+        match &s.s {
+            S::Global(names) if inside => out.extend(names.iter().cloned()),
+            S::Function(f) => global_names(f.body.as_deref().unwrap_or_default(), true, out),
+            S::Class(c) => {
+                for m in &c.members {
+                    if let Member::Method { func, .. } = m {
+                        global_names(func.body.as_deref().unwrap_or_default(), true, out);
+                    }
+                }
+            }
+            S::Namespace { body: Some(b), .. } | S::Block(b) => global_names(b, inside, out),
+            S::If { then, elifs, els, .. } => {
+                global_names(then, inside, out);
+                for (_, b) in elifs {
+                    global_names(b, inside, out);
+                }
+                if let Some(b) = els {
+                    global_names(b, inside, out);
+                }
+            }
+            S::While { body, .. } | S::DoWhile { body, .. } | S::For { body, .. } | S::Foreach { body, .. } => global_names(body, inside, out),
+            S::Switch { cases, .. } => {
+                for c in cases {
+                    global_names(&c.body, inside, out);
+                }
+            }
+            S::Try { body, catches, finally } => {
+                global_names(body, inside, out);
+                for c in catches {
+                    global_names(&c.body, inside, out);
+                }
+                if let Some(f) = finally {
+                    global_names(f, inside, out);
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Whether a file declares a function or a class (one that only runs, as a front controller or
@@ -410,6 +466,8 @@ struct FileWriter<'a> {
     /// Statements outside functions and classes, with the names where they are: they run when
     /// the file is included (`__file`, ก4.3).
     top: Vec<(Stmt, Names)>,
+    /// The file the web server runs first: its top level is PHP's global scope.
+    entry: bool,
 }
 
 /// The class a method is written in.
@@ -440,6 +498,11 @@ impl<'a> FileWriter<'a> {
         let f = Func { name: String::new(), params: Vec::new(), ret: None, by_ref: false, body: Some(top.into_iter().map(|(s, _)| s).collect()), attrs: Vec::new(), line };
         let mut fx = Fx::new(self, None, format!("{}::(file)", self.rel));
         fx.file_scope = true;
+        if fx.fw.entry {
+            for n in &fx.fw.index.globals {
+                fx.cells.insert(n.clone(), lit(n));
+            }
+        }
         let body = fx.function_body(&f);
         self.out.push_str(&format!("/// {} itself: what runs when it is included (`require`, `include`).\npub fn __file(ctx: &Ctx, a_: &mut [Value]) -> R {{\n{body}}}\n\n", self.rel));
         self.names = names;

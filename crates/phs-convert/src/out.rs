@@ -242,7 +242,8 @@ pub fn write_site(root: &Path, out: &Path, phs_crate: &str, zone: i32) -> Result
     so.settings = parsed.iter().map(|(p, _, _)| rel(&root, p)).filter(|r| is_settings(r)).collect();
     let code_in: Vec<(String, Vec<crate::ast::Stmt>)> = parsed.iter().filter(|(p, _, _)| is_code(p)).map(|(p, _, st)| (rel(&root, p), st.clone())).collect();
     let code_src: HashMap<String, String> = parsed.iter().filter(|(p, _, _)| is_code(p)).map(|(p, t, _)| (rel(&root, p), t.clone())).collect();
-    let code = crate::code::write(&code_in, &code_src);
+    // the front controller's top level is the global scope (`global $x` in a function reads it)
+    let code = crate::code::write_entry(&code_in, &code_src, Some(FRONT));
     so.code_spots = code.spots.clone();
     so.code_missing = code.missing.clone();
     so.code_files = code.files.len().saturating_sub(1);
@@ -278,7 +279,8 @@ pub fn write_site(root: &Path, out: &Path, phs_crate: &str, zone: i32) -> Result
             ),
         ),
         (format!("{pkg}.phj"), format!("# Phai Studio project: a website of ภาษาไผ่ · PHS converted from PHP (phs convert).\nlanguage = \"phs\"\nname = \"{}\"\nabout = \"แปลงจาก PHP ด้วย phs convert\"\ncargo = \"Cargo.toml\"\nopen = \"CONVERT.md\"\n", title.replace('"', ""))),
-        ("src/main.rs".into(), "// A site of ภาษาไผ่ · PHS converted from PHP by phs convert: phs writes src/phs_site.rs from its pages.\n#![forbid(unsafe_code)]\nmod phs_site;\n\nfn main() {\n    // `<site> cli bin/phai demo`: one of the site's PHP command-line scripts, as `php bin/phai demo` ran it\n    if let Some(status) = phs::php::sapi::cli_from_args(|| {\n        phs_db::pdo::ready();\n        phs_site::site::code::ready();\n    }) {\n        std::process::exit(status);\n    }\n    phs::run_php(phs_site::SITE);\n}\n".into()),
+        // phs-db only when the site has it (its PDO): a site without PDO has no phs_db to call
+        ("src/main.rs".into(), format!("// A site of ภาษาไผ่ · PHS converted from PHP by phs convert: phs writes src/phs_site.rs from its pages.\n#![forbid(unsafe_code)]\nmod phs_site;\n\nfn main() {{\n    // `<site> cli bin/phai demo`: one of the site's PHP command-line scripts, as `php bin/phai demo` ran it\n    if let Some(status) = phs::php::sapi::cli_from_args(|| {{\n    {}    phs_site::site::code::ready();\n    }}) {{\n        std::process::exit(status);\n    }}\n    phs::run_php(phs_site::SITE);\n}}\n", if so.pdo { "    phs_db::pdo::ready();\n    " } else { "" })),
         (
             "src/site.rs".into(),
             "//! What every page of this site sees: PHP's values and functions (phs::php), and the site's own\n//! code its PHP had (app, written by phs convert).\n\npub use phs::php::prelude::*;\n\n#[path = \"app.rs\"]\npub mod app;\n\n#[path = \"code/mod.rs\"]\npub mod code;\n".into(),
@@ -557,6 +559,9 @@ mod tests {
         assert!(front.contains("sapi::serve(") && front.contains("\"public/index.php\"") && front.contains("pub const CSRF: bool = false;") && !front.contains("phs_db"), "{front}");
         assert!(!out.join("pages/index.phs").exists() && !std::fs::read_to_string(out.join("Cargo.toml")).unwrap().contains("phs-db"));
         assert!(report.contains("public/index.php"), "{report}");
+        // its program has no phs-db to call either (it did not build: phs_db unresolved)
+        let main = std::fs::read_to_string(out.join("src/main.rs")).unwrap();
+        assert!(!main.contains("phs_db") && main.contains("        phs_site::site::code::ready();\n    }) {"), "{main}");
         // written again: a view gone takes its part away; a file of the owner's stays
         std::fs::remove_file(src.join("views/a/old.php")).unwrap();
         put(&out, "parts/mine.phs", "<p>mine</p>");
@@ -588,6 +593,8 @@ mod tests {
         let front = std::fs::read_to_string(out.join("pages/[...path].rs")).unwrap();
         // the library's classes given before the site's table is made
         assert!(front.find("phs_db::pdo::ready()") < front.find("code::ready()"), "{front}");
+        let main = std::fs::read_to_string(out.join("src/main.rs")).unwrap();
+        assert!(main.contains("        phs_db::pdo::ready();\n        phs_site::site::code::ready();\n"), "{main}");
         // no phs-db beside the phs it is given: said, nothing written
         let out2 = tmp("pdo-out2");
         assert!(write_site(&src, &out2, "../phs", 7 * 3600).unwrap_err().contains("phs-db") && !out2.exists());
