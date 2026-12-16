@@ -970,6 +970,13 @@ name = "phai-sys"
 version = "0.1.0"
 
 [[package]]
+name = "phai-tls"
+version = "0.1.0"
+dependencies = [
+ "phai-crypto",
+]
+
+[[package]]
 name = "phs"
 version = "0.1.0"
 dependencies = [
@@ -980,6 +987,7 @@ dependencies = [
  "phai-gzip",
  "phai-http",
  "phai-sys",
+ "phai-tls",
 ]
 
 [[package]]
