@@ -223,6 +223,7 @@ phs: refused and 4812 more not written (over 20 a second)\n";
             max_per_ip: None,
             rate_per_ip: None,
             max_upload: None,
+            max_memory: None,
             db: None,
             db_key: None,
         };

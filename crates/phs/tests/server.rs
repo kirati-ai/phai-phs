@@ -23,6 +23,8 @@ static ROUTES: &[Route] = &[
     Route { segs: &[Seg::Lit("guess")], file: "pages/guess.phs", open: false },
     Route { segs: &[Seg::Lit("stuck")], file: "pages/stuck.phs", open: false },
     Route { segs: &[Seg::Lit("gate")], file: "pages/gate.phs", open: false },
+    Route { segs: &[Seg::Lit("grow")], file: "pages/grow.phs", open: false },
+    Route { segs: &[Seg::Lit("hog")], file: "pages/hog.phs", open: false },
 ];
 
 /// `/gate` waits while this is set (its own: the turned-away test's).
@@ -137,6 +139,25 @@ fn call(i: usize, req: &mut Request, _db: &(), ans: &mut Answer) -> Result<()> {
                 std::thread::sleep(Duration::from_millis(2));
             }
             ans.page(200, |out| out.text("open"))
+        }
+        17 => {
+            // keeps what it makes (1 MiB at a time) and writes as it goes: stopped at a write
+            let mut kept: Vec<Vec<u8>> = Vec::new();
+            ans.page(200, |out| {
+                for n in 0..200 {
+                    kept.push(vec![n as u8; 1 << 20]);
+                    out.text(".")?;
+                }
+                out.text("not stopped")
+            })
+        }
+        18 => {
+            // grows one string and never writes: frozen by the allocator, answered by the watch
+            let mut s = String::new();
+            while s.len() < 200 << 20 {
+                s.push_str(&"x".repeat(4096));
+            }
+            ans.page(200, |out| out.value(&s.len()))
         }
         _ => Err(phs::not_found()),
     }
@@ -1508,4 +1529,41 @@ fn files_not_sent_again_when_unchanged() {
 /// `phs;dur=` then milliseconds with exactly three decimals (W3C Server Timing).
 fn timing_ok(v: &str) -> bool {
     v.strip_prefix("phs;dur=").and_then(|d| d.split_once('.')).is_some_and(|(ms, frac)| !ms.is_empty() && ms.bytes().all(|b| b.is_ascii_digit()) && frac.len() == 3 && frac.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// `--max-memory`: a page that keeps what it makes is stopped at its next write and answered 500,
+/// the same thread answers the next request, and pages within the budget are as before.
+#[test]
+fn a_page_past_its_memory_budget_is_stopped_at_a_write() {
+    let (s, a) = start(Config { threads: 1, max_memory: 8 << 20, ..Config::default() });
+    let t = Instant::now();
+    let r = phai_http::get(&a, "/grow").unwrap();
+    assert_eq!(r.status, 500, "{}", String::from_utf8_lossy(&r.body));
+    assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
+    // the one thread goes on: nothing replaced, the pages within the budget answer as before
+    assert_eq!(phai_http::get(&a, "/").unwrap().status, 200);
+    let big = phai_http::get(&a, "/big").unwrap();
+    assert_eq!(big.status, 200);
+    assert!(big.body.ends_with(b"<tr><td>9999</td></tr>\n"));
+    assert_eq!(phai_http::get(&a, "/grow").unwrap().status, 500, "again, the same");
+    assert_eq!(s.replaced.load(std::sync::atomic::Ordering::SeqCst), 0);
+    s.stop();
+}
+
+/// A page that grows without a write: the allocation past half as much again is never made, the
+/// thread is frozen holding at most that, the watch answers 500 and a new thread takes its place.
+#[test]
+fn a_page_that_grows_without_writing_is_frozen_and_replaced() {
+    let (s, a) = start(Config { threads: 2, max_memory: 8 << 20, ..Config::default() });
+    let t = Instant::now();
+    let r = phai_http::get(&a, "/hog").unwrap();
+    assert_eq!(r.status, 500, "{}", String::from_utf8_lossy(&r.body));
+    assert!(String::from_utf8_lossy(&r.body).contains("memory"));
+    assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
+    // the watch counts it just after its answer went out
+    assert!(soon(|| s.replaced.load(std::sync::atomic::Ordering::SeqCst) == 1));
+    for _ in 0..4 {
+        assert_eq!(phai_http::get(&a, "/").unwrap().status, 200);
+    }
+    s.stop();
 }

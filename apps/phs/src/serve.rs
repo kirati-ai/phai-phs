@@ -98,6 +98,8 @@ pub struct SiteConf {
     pub rate_per_ip: Option<i64>,
     /// The most a multipart upload may hold, in megabytes (64; 0: no uploads): `--max-upload`.
     pub max_upload: Option<i64>,
+    /// The most memory one request's page may take, in megabytes (256; 0: no budget): `--max-memory`.
+    pub max_memory: Option<i64>,
     /// The site's database, as phs-db reads `PHS_DB`: `mysql://user:password@127.0.0.1/shop`,
     /// `postgres://...`, `phai-sql:/var/lib/phs/data/shop/site.phdb`; none: phs-db's own file
     /// in the data folder. `db_key`: an encrypted file's key (`PHS_DB_KEY`).
@@ -105,7 +107,7 @@ pub struct SiteConf {
     pub db_key: Option<String>,
 }
 
-const SITE_KEYS: [&str; 18] = ["name", "package", "allow_rollback", "phsa", "listen", "fastcgi", "user", "threads", "page_limit", "session_idle", "data", "trust_proxy", "wall", "max_per_ip", "rate_per_ip", "max_upload", "db", "db_key"];
+const SITE_KEYS: [&str; 19] = ["name", "package", "allow_rollback", "phsa", "listen", "fastcgi", "user", "threads", "page_limit", "session_idle", "data", "trust_proxy", "wall", "max_per_ip", "rate_per_ip", "max_upload", "max_memory", "db", "db_key"];
 
 /// Whether a database address carries a secret: a password before the `@`, an SSH password or
 /// a file's key after the `?`.
@@ -206,6 +208,7 @@ pub fn site_conf(file: &Path, state: &Path) -> Result<SiteConf, String> {
         max_per_ip: c.int("max_per_ip")?,
         rate_per_ip: c.int("rate_per_ip")?,
         max_upload: c.int("max_upload")?,
+        max_memory: c.int("max_memory")?,
     })
 }
 
@@ -642,6 +645,9 @@ impl Site {
         }
         if let Some(n) = c.max_upload {
             cmd.arg("--max-upload").arg(n.max(0).to_string());
+        }
+        if let Some(n) = c.max_memory {
+            cmd.arg("--max-memory").arg(n.max(0).to_string());
         }
         cmd.current_dir(&c.data).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         site_env(&mut cmd, &c.data, c.wall.as_deref().unwrap_or("1"), std::env::var("PHS_TEST_SITE").ok(), (c.db.as_deref(), c.db_key.as_deref()));

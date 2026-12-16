@@ -107,6 +107,12 @@ pub struct Config {
     /// It is read as it comes, the files straight to disk: only its text fields are held in
     /// memory, within `limits.body` (`--max-body`), which every other body is read whole within.
     pub max_upload: u64,
+    /// The most memory one request's page may take, in bytes (256 MiB, `--max-memory` in
+    /// megabytes; 0: no budget). Past it the page is stopped at its next write (`Out`) and
+    /// answered 500; an allocation past half as much again is never made: the thread is frozen,
+    /// the request answered 500 by the watch and a thread started in its place (phai-alloc's
+    /// `Watch` says why this is the sound way). Counted on the worker's own thread only.
+    pub max_memory: usize,
 }
 
 /// `127.0.0.1,::1` or `none`, as `--trust-proxy` and `PHS_TRUST_PROXY` take it.
@@ -148,6 +154,7 @@ impl Default for Config {
             keep_alive: Duration::from_secs(5),
             keep_alive_requests: 1000,
             max_upload: 64 << 20,
+            max_memory: 256 << 20,
         }
     }
 }
@@ -200,6 +207,7 @@ impl Config {
                 "--bind-wait" => c.bind_wait = Duration::from_secs(value("--bind-wait")?.parse().map_err(|_| "--bind-wait takes seconds")?),
                 "--max-body" => c.limits.body = value("--max-body")?.parse::<usize>().map_err(|_| "--max-body takes megabytes")?.max(1) << 20,
                 "--max-upload" => c.max_upload = value("--max-upload")?.parse::<u64>().map_err(|_| "--max-upload takes megabytes (0: no uploads)")?.saturating_mul(1 << 20),
+                "--max-memory" => c.max_memory = value("--max-memory")?.parse::<usize>().map_err(|_| "--max-memory takes megabytes (0: no budget)")?.saturating_mul(1 << 20),
                 "--trust-proxy" => c.trust_proxy = parse_trust(&value("--trust-proxy")?)?,
                 "--max-per-ip" => c.max_per_ip = value("--max-per-ip")?.parse().map_err(|_| "--max-per-ip takes a number (0: no limit)")?,
                 "--rate-per-ip" => {
@@ -208,7 +216,7 @@ impl Config {
                 }
                 "--keep-alive" => c.keep_alive = Duration::from_secs(value("--keep-alive")?.parse().map_err(|_| "--keep-alive takes seconds (0: never)")?),
                 "--session-idle" => c.session_idle = Duration::from_secs(value("--session-idle")?.parse().map_err(|_| "--session-idle takes seconds")?),
-                other => return Err(format!("unknown argument {other} (--listen ADDR --root DIR --threads N --backlog N --page-limit SECONDS --dev --fastcgi --stop-file FILE --until-stdin-closes --bind-wait SECONDS --session-idle SECONDS --keep-alive SECONDS --max-body MB --max-upload MB --trust-proxy IPS|none --max-per-ip N --rate-per-ip N)")),
+                other => return Err(format!("unknown argument {other} (--listen ADDR --root DIR --threads N --backlog N --page-limit SECONDS --dev --fastcgi --stop-file FILE --until-stdin-closes --bind-wait SECONDS --session-idle SECONDS --keep-alive SECONDS --max-body MB --max-upload MB --max-memory MB --trust-proxy IPS|none --max-per-ip N --rate-per-ip N)")),
             }
         }
         c.threads = c.threads.max(1);
@@ -245,6 +253,10 @@ impl<'a> Answer<'a> {
 
     /// A page made by `render`, sent as it is made.
     pub fn page(&mut self, status: u16, render: impl FnOnce(&mut Out<'_>) -> io::Result<()>) -> Result<()> {
+        // a safe point of the memory budget, as every write is
+        if phai_alloc::over() {
+            return Err(crate::out::past_budget().into());
+        }
         let extra = self.extra();
         let mut fields: Vec<(String, String)> = page_fields(self.dev, self.nonce.as_deref(), self.https)
             .into_iter()
@@ -258,6 +270,9 @@ impl<'a> Answer<'a> {
     }
 
     pub fn reply(&mut self, mut r: Reply) -> Result<()> {
+        if phai_alloc::over() {
+            return Err(crate::out::past_budget().into());
+        }
         r.fields.extend(self.extra());
         send_reply(self.wire, r, self.root)?;
         Ok(())
@@ -610,6 +625,8 @@ struct Slot {
     page: Mutex<&'static str>,
     /// The page's own time limit in ms (PHP's `set_time_limit`), 0 = the server's `--page-limit`.
     limit_ms: AtomicU64,
+    /// The page's memory budget as the watch sees it (`--max-memory`).
+    mem: Arc<phai_alloc::Watch>,
 }
 
 thread_local! {
@@ -648,7 +665,7 @@ const GIVEN_UP: u64 = 3;
 
 impl Slot {
     fn new() -> Slot {
-        Slot { work: AtomicU64::new(IDLE), panicked: AtomicBool::new(false), conn: Mutex::new(None), page: Mutex::new(""), limit_ms: AtomicU64::new(0) }
+        Slot { work: AtomicU64::new(IDLE), panicked: AtomicBool::new(false), conn: Mutex::new(None), page: Mutex::new(""), limit_ms: AtomicU64::new(0), mem: Arc::new(phai_alloc::Watch::new()) }
     }
 
     /// A request begins (`since` as above).
@@ -733,6 +750,8 @@ struct Shared<D: 'static> {
     door: Arc<crate::guard::Door>,
     /// Threads given up on and still running their page.
     stuck: AtomicUsize,
+    /// Threads frozen for good past their memory budget (counted in `stuck` too; never fewer).
+    frozen: AtomicUsize,
     /// Threads not started in place of stuck ones (past the most stuck at once): one is started
     /// when a stuck one ends.
     owed: AtomicUsize,
@@ -816,6 +835,7 @@ pub fn serve<D: 'static>(site: Site<D>, mut cfg: Config) -> io::Result<Server> {
         stop: stop.clone(),
         door: door.clone(),
         stuck: AtomicUsize::new(0),
+        frozen: AtomicUsize::new(0),
         owed: AtomicUsize::new(0),
         closer: closer(),
     });
@@ -1321,7 +1341,7 @@ fn watch<D: 'static>(shared: Arc<Shared<D>>, stop: Arc<AtomicBool>) {
             .unwrap()
             .iter()
             .map(|s| (s.clone(), s.work.load(Ordering::SeqCst)))
-            .filter(|(s, w)| past(*w, s.limit_ms.load(Ordering::SeqCst), now, limit))
+            .filter(|(s, w)| past(*w, s.limit_ms.load(Ordering::SeqCst), now, limit) || frozen(*w, &s.mem))
             .collect();
         for (s, w) in stuck {
             // the very request seen: if it ended (or another began) meanwhile, it is not stuck
@@ -1329,9 +1349,14 @@ fn watch<D: 'static>(shared: Arc<Shared<D>>, stop: Arc<AtomicBool>) {
                 continue;
             }
             let page = *s.page.lock().unwrap();
+            let memory = s.mem.state() == phai_alloc::FROZEN;
             if let Some(c) = s.conn.lock().unwrap().take() {
                 if w & 3 == WORKING && !shared.cfg.fastcgi {
-                    let r = phai_http::Response::text(503, "503 หน้านี้ใช้เวลานานเกินไป (the page took too long)\n");
+                    let r = if memory {
+                        phai_http::Response::text(500, "500 หน้านี้ใช้หน่วยความจำเกินงบ (the page took too much memory)\n")
+                    } else {
+                        phai_http::Response::text(503, "503 หน้านี้ใช้เวลานานเกินไป (the page took too long)\n")
+                    };
                     let _ = (&c).write_all(&r.to_bytes(now_unix(), false));
                 }
                 let _ = c.shutdown(std::net::Shutdown::Both);
@@ -1342,14 +1367,56 @@ fn watch<D: 'static>(shared: Arc<Shared<D>>, stop: Arc<AtomicBool>) {
             drop(slots);
             shared.stuck.fetch_add(1, Ordering::SeqCst);
             shared.owed.fetch_add(1, Ordering::SeqCst);
-            if pay_owed(&shared, most_stuck) {
+            if memory {
+                shared.frozen.fetch_add(1, Ordering::SeqCst);
+                eprintln!("phs: {page} ใช้หน่วยความจำเกินงบ {} MB: ตอบ 500, thread นั้นหยุดไว้ถาวร และเริ่ม thread ใหม่แทน (a page passed its memory budget; its thread is frozen, replaced)", shared.cfg.max_memory.saturating_add(shared.cfg.max_memory / 2) >> 20);
+                pay_owed(&shared, most_stuck);
+            } else if pay_owed(&shared, most_stuck) {
                 eprintln!("phs: {page} ทำงานเกิน {} วินาที: ตอบ 503 และเริ่ม thread ใหม่แทน (a page ran past its limit; replaced)", limit / 1000);
             } else {
                 eprintln!("phs: {page} ทำงานเกิน {} วินาที: ตอบ 503; thread ค้างครบ {most_stuck} แล้ว รอตัวที่ค้างจบก่อนจึงเริ่มใหม่ (a page ran past its limit; {most_stuck} stuck already, replaced when one ends)", limit / 1000);
             }
         }
         // stuck ones that ended make room for those owed
-        pay_owed(&shared, most_stuck);
+        let room = pay_owed(&shared, most_stuck);
+        let frozen = shared.frozen.load(Ordering::SeqCst);
+        if must_end(frozen, room, shared.cfg.threads) {
+            // the memory of a frozen thread comes back only when the process ends: before frozen
+            // ones add up (or one holds what the others wait for), the process ends and `phs serve`
+            // starts it again (lesson 4: down for a moment, never taken)
+            eprintln!("phs: thread ที่ใช้หน่วยความจำเกินงบหยุดค้างไว้ {frozen} ตัว: ปิด process ให้ phs serve เปิดใหม่ (frozen threads hold memory only an end gives back: exiting to be started again)");
+            std::process::exit(MEMORY_EXIT);
+        }
+    }
+}
+
+/// The exit status of a server that ended itself for its frozen threads (`EX_SOFTWARE`).
+pub const MEMORY_EXIT: i32 = 70;
+
+/// Whether a request's thread, seen as `w`, is frozen past its memory budget.
+fn frozen(w: u64, mem: &phai_alloc::Watch) -> bool {
+    matches!(w & 3, WORKING | SENT) && mem.state() == phai_alloc::FROZEN
+}
+
+/// The watch's question after each round: must the process end for its `frozen` threads? Yes once
+/// they are as many as the threads (they hold at most `threads` x the hard line, as many as the
+/// working threads may), or when any is frozen and no thread can be started in place of the stuck
+/// (`room` false: a frozen one may hold a lock the others wait on, and the site would stand still).
+fn must_end(frozen: usize, room: bool, threads: usize) -> bool {
+    frozen > 0 && (frozen >= threads.max(1) || !room)
+}
+
+#[cfg(test)]
+mod memory_tests {
+    #[test]
+    fn frozen_threads_end_the_process_before_they_add_up() {
+        use super::must_end;
+        assert!(!must_end(0, false, 4), "none frozen: the site works on as before");
+        assert!(!must_end(1, true, 4));
+        assert!(!must_end(3, true, 4));
+        assert!(must_end(4, true, 4), "as many as the threads");
+        assert!(must_end(1, false, 4), "one frozen and no room for the stuck: it may hold a lock");
+        assert!(must_end(1, true, 0));
     }
 }
 
@@ -2251,10 +2318,15 @@ fn answer<D: 'static>(shared: &Shared<D>, http: phai_http::Request, form: Option
         }
     }
     crate::lang::remember(&req);
+    // the page's own memory is counted from here (`--max-memory`): what came before it (the
+    // request, its body) is bounded by the other limits
+    phai_alloc::arm(cfg.max_memory, cfg.max_memory.saturating_add(cfg.max_memory / 2), &slot.mem);
     let result = catch_unwind(AssertUnwindSafe(|| {
         let mut ans = Answer::for_request(&mut *wire, cfg.dev, &cfg.root, &req);
         (shared.site.call)(i, &mut req, db, &mut ans)
     }));
+    phai_alloc::disarm();
+    let past_budget = slot.mem.state() != phai_alloc::WITHIN;
     let failure = match result {
         Ok(Ok(())) => return true,
         Ok(Err(e)) => {
@@ -2275,6 +2347,7 @@ fn answer<D: 'static>(shared: &Shared<D>, http: phai_http::Request, form: Option
             format!("panic: {msg}")
         }
     };
+    let failure = if past_budget { format!("ใช้หน่วยความจำเกินงบ {} MB (past its memory budget): {failure}", cfg.max_memory >> 20) } else { failure };
     eprintln!("phs: {file} {}: {failure}", req.path());
     if wire.started() {
         // the head went out: the connection ends with the page cut short, which the browser

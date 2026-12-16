@@ -8,11 +8,16 @@
 
 #![forbid(unsafe_code)]
 
-/// musl's own allocator holds one lock for every thread; a site built for musl takes Phai's,
-/// which keeps small blocks in shards (crates/phai-alloc). Elsewhere the system's is kept.
+/// Every request's memory is counted against its budget (`--max-memory`, crates/phai-alloc's
+/// `Counted`: why it is sound is written there). musl's own allocator holds one lock for every
+/// thread; a site built for musl counts in front of Phai's, which keeps small blocks in shards.
+/// Elsewhere it counts in front of the system's.
 #[cfg(all(target_os = "linux", target_env = "musl"))]
 #[global_allocator]
-static ALLOC: phai_alloc::Shards = phai_alloc::Shards;
+static ALLOC: phai_alloc::Counted<phai_alloc::Shards> = phai_alloc::Counted(phai_alloc::Shards);
+#[cfg(not(all(target_os = "linux", target_env = "musl")))]
+#[global_allocator]
+static ALLOC: phai_alloc::Counted<std::alloc::System> = phai_alloc::Counted(std::alloc::System);
 
 pub mod build;
 pub mod esc;

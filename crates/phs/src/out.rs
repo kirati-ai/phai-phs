@@ -270,6 +270,11 @@ impl<T: IsHtml + ?Sized> IsHtml for &T {
     }
 }
 
+#[cold]
+pub(crate) fn past_budget() -> io::Error {
+    io::Error::new(io::ErrorKind::OutOfMemory, "the page passed its memory budget (--max-memory)")
+}
+
 /// What a page writes into.
 /// The most an `Out` without a wire keeps.
 const KEPT_MOST: usize = 64 << 20;
@@ -462,8 +467,13 @@ impl<'a> Out<'a> {
 
     /// Sends what has gathered once it is a piece's worth. Kept in memory (a part made into
     /// `Html`), at most 64 MiB: a page that writes without end is stopped, not the machine (p5).
+    /// Every write is also the page's safe point for its memory budget (`--max-memory`): a page
+    /// past it is stopped here with an error, which it returns as any other (500).
     #[inline]
     fn check(&mut self) -> io::Result<()> {
+        if phai_alloc::over() {
+            return Err(past_budget());
+        }
         // PIECE is far below KEPT_MOST: under it there is nothing to do
         if self.buf.len() < PIECE {
             return Ok(());

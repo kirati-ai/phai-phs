@@ -1279,3 +1279,23 @@ for quiet kept connections of its own (and its limit against open files) when th
   The website by `phs deploy` (build 752712b469d4, 27 pages checked before the swap, 48 s); the page says 0.2.0,
   `phs status` clean. website/src/phs_site.rs and website/Cargo.lock are what that build wrote.
 - Left alone: crates/phs-convert/tests/dump_ast.rs (another session's, untracked).
+
+## 2026-12-16: งบหน่วยความจำต่อคำขอ (Studio's session, sub-agent)
+
+ปิดช่องที่ 2 ของใบรับรองตัวรัน (docs/cert/phs.md, บทเรียน 4 ใน docs/status.md): หน้าเดียวกินหน่วยความจำทั้งเครื่องไม่ได้แล้ว
+- `crates/phai-alloc`: `Counted<A>` ห่อ allocator ใดก็ได้ นับไบต์ของ thread ที่ `arm` ไว้ (thread-local ไม่มี destructor) และ `Watch`
+  ให้ watch ของ server อ่านจาก thread อื่น ทำไมแบบนี้: allocator โยน panic ไม่ได้ (UB) และตอบว่าจองไม่ได้ก็ปิดทั้ง process บน stable
+  จึงมีสองเส้น: เกินเส้นอ่อน (`--max-memory`, 256 MB) ยังจองให้แต่ทำเครื่องหมาย จุดปลอดภัย (`Out` ทุกการเขียน, `Answer::page`, `Answer::reply`)
+  คืน error ธรรมดา หน้าจบ ตอบ 500 thread เดิมทำงานต่อ; การจองที่จะเกินเส้นแข็ง (1.5 เท่า) ไม่ถูกจอง thread หลับถาวรใน allocator
+  (`thread::sleep` ไม่จองหน่วยความจำ) watch ตอบ 500 และเริ่ม thread ใหม่แทนภายในครึ่งวินาที; thread ที่หลับครบเท่าจำนวน thread หรือหลับแล้ว
+  เริ่ม thread แทนไม่ได้ (อาจถือ lock อยู่): process ปิดตัวเอง status 70 ให้ `phs serve` เปิดใหม่
+- `crates/phs`: global allocator เป็น `Counted<Shards>` บน musl และ `Counted<System>` ที่อื่น (phai-alloc จึงเป็น dependency ทุกระบบ);
+  `Config::max_memory`, `--max-memory MB` (0: ไม่มีงบ); นับเฉพาะตอนหน้าเว็บรัน; `phs serve` ส่ง `max_memory` จาก phs.toml
+- tests: `a_page_past_its_memory_budget_is_stopped_at_a_write` (8 MB, 500 ใน 0.04 s, thread เดิมตอบ `/` และ `/big` 10,000 แถวได้),
+  `a_page_that_grows_without_writing_is_frozen_and_replaced` (500 ภายใน 0.6 s, แทน 1 ตัว, คำขอถัดไป 200),
+  `frozen_threads_end_the_process_before_they_add_up` (lib), `the_budget_counts_an_armed_thread` (phai-alloc)
+- ชุดเต็ม (debug, ผลเก็บใน out/test-*-2026-12-16-memory.txt): phs 160 ผ่าน (lib 103, server 44, more 5, sapi 4, preg 2, cli 1, no_unsafe 1),
+  phai-alloc 5, phs-cli 39 + from_studio 2 + gate 1 + serve 1 ผ่าน; `from_phai_os` ตกเหมือนก่อนงานนี้ (สำเนาของ phai-os ตามหลัง: ดูหัวข้อ phs 0.2.0)
+- ที่ยังไม่นับ: thread ที่หน้าเว็บเริ่มเอง (โค้ดของเจ้าของเว็บ) เขียนไว้ใน docs/cert/phs.md
+- fuzz อย่างละ 2 ชั่วโมง เริ่มแล้วต่อจากนี้ ทีละตัว: `sh out/fuzz-2h/run.sh` ผลที่ `out/fuzz-2h/<ตัวอ่าน>.txt`, input ที่เจอที่ `out/fuzz-2h/found`
+- ไม่แตะ: crates/phs-convert/src/out.rs (มีคนแก้ค้างไว้ ไม่ใช่งานนี้) และ crates/phs-convert/tests/dump_ast.rs

@@ -18,10 +18,9 @@ phai-sys = { path = "../../crates/phai-sys" }
 phai-gzip = { path = "../../crates/phai-gzip" }
 # TLS 1.3 for curl's https:// and STARTTLS: Phai's own, from RFC 8446
 phai-tls = { path = "../../crates/phai-tls" }
-
-# musl (a site built for every Linux) has one heap behind one lock: most of a page's time on 4
-# cores (perf, 2026-12-13). Phai's own allocator in front of it, there only (crates/phai-alloc)
-[target.'cfg(all(target_os = "linux", target_env = "musl"))'.dependencies]
+# every request's memory budget (--max-memory) is counted by phai-alloc's Counted on every system;
+# on musl (one heap behind one lock: most of a page's time on 4 cores, perf 2026-12-13) it counts
+# in front of Phai's own Shards, elsewhere in front of the system's allocator
 phai-alloc = { path = "../../crates/phai-alloc" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
