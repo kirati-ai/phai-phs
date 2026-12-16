@@ -1263,3 +1263,19 @@ for quiet kept connections of its own (and its limit against open files) when th
 - ใบยังไม่ครบ ยังขาด: fuzz อย่างละ 2 ชั่วโมงบนโค้ดล่าสุด, งบหน่วยความจำต่อคำขอ และการย้ายไปใช้ชุดเดียวของ phai-os (phai-http,
   phai-tls, phai-crypto, phai-ssh ของ PHS แยกทางไปแล้ว ดู docs/cert/phs.md "ที่ยังขาด" ข้อ 3) ซึ่งรอเจ้าของสั่ง
 
+
+## 2026-12-16: phs 0.2.0 on the VPS (phai-sql's session, at the owner's word "ไปดู phs ซิว่ามี update อะไรไหม ถ้ามี ก็ compile ใหม่ ใส่ version ใหม่")
+
+- The VPS ran /usr/bin/phs of 2026-12-13 17:52 (0.1.0); 52 commits to the runtime came after it. Version 0.2.0
+  (workspace and phs-db), CHANGELOG `## 0.2.0 | รุ่นทดสอบ` with 14-16 Dec (the site reads its version from there).
+- Built: phs.exe (Windows, 5.5 MB), x86_64-unknown-linux-musl (6.1 MB, sha256 2792d869...0edd1446c) and, new,
+  aarch64-unknown-linux-musl (5.8 MB). Note: `-p phs` is the library, the program is `-p phs-cli`.
+- Tests: phs 157 pass (release); phs-cli 39 + 2 pass; gate and serve pass in debug (their test site runs only
+  under debug_assertions: they fail in --release, which is not a bug). **from_phai_os fails**: phai-os changed
+  phai-http (tests), phai-crypto (af, argon2), phai-sys (acl, home, listen), phai-tar, phai-ssh (auth, server)
+  after they were copied. Not taken here: `sh crates/from-phai-os.sh`, the tests, FROM-PHAI-OS.md is the next job of
+  this repository's session (and the certificate's "one copy in phai-os" waits on the owner).
+- VPS: old program kept as /usr/bin/phs.0.1.0, the new one installed, `systemctl restart phs`: active, 0.2.0.
+  The website by `phs deploy` (build 752712b469d4, 27 pages checked before the swap, 48 s); the page says 0.2.0,
+  `phs status` clean. website/src/phs_site.rs and website/Cargo.lock are what that build wrote.
+- Left alone: crates/phs-convert/tests/dump_ast.rs (another session's, untracked).
