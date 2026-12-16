@@ -1253,3 +1253,13 @@ Committed what the section above left, and its point 4:
 Left: the lobby holds `queue` connections, so 10,000 kept visitors cannot all stay kept (about 3,200 do here); a room
 for quiet kept connections of its own (and its limit against open files) when the owner wants it.
 
+## 2026-12-16: ใบรับรองของตัวรัน PHS (Studio's session, at the owner's word "ทำใบรับรองให้ phai-sql, phai-phs ด้วยสิ")
+
+ตัวรันของ PHS เป็นประตู (blueprint-conflicts.md 4ข) จึงต้องมีใบรับรองแบบเดียวกับ phai-os (`phai-os/docs/cert/README.md`):
+- `docs/cert/phs.md` ใหม่: สเปก (RFC 9112, FastCGI 1.0, RFC 7578, RFC 3986, RFC 6265, Fetch Metadata, CSP) โยงกับ test ที่มีอยู่แล้ว,
+  เวลาคงที่, เพดาน 17 ข้อพร้อม test, และ fuzz
+- `crates/phs/tests/no_unsafe.rs`: ล้มเมื่อ crate ใดที่ข้อมูลของผู้เข้าชมไปถึงเอา `#![forbid(unsafe_code)]` ออก (บทเรียน 2 ใน status.md) และพบว่า
+  phs-db ยังไม่มี จึงเพิ่มให้แล้ว (ไม่มี `unsafe` ในนั้น) status.md เขียนว่า phai-crypto เป็น forbid แต่จริงเป็น `deny` แบบมีที่ยกเว้นที่เดียว แก้แล้ว
+- ใบยังไม่ครบ ยังขาด: fuzz อย่างละ 2 ชั่วโมงบนโค้ดล่าสุด, งบหน่วยความจำต่อคำขอ และการย้ายไปใช้ชุดเดียวของ phai-os (phai-http,
+  phai-tls, phai-crypto, phai-ssh ของ PHS แยกทางไปแล้ว ดู docs/cert/phs.md "ที่ยังขาด" ข้อ 3) ซึ่งรอเจ้าของสั่ง
+

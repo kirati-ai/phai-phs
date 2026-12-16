@@ -1,0 +1,84 @@
+# ใบรับรองของตัวรัน PHS (ประตู)
+
+ตัวรันของภาษาไผ่ (`crates/phs`: เซิร์ฟเวอร์ HTTP ของมันเอง, FastCGI, ฟอร์ม, การอัปโหลด, cookie, session และ CSRF) รับคำขอจากผู้เข้าชม
+ทุกคนก่อนที่โค้ดของเว็บจะทำงาน จึงเป็นประตู บั๊กที่จุดนี้โดนทุกเว็บพร้อมกัน ใบนี้ใช้รูปแบบเดียวกับใบรับรองของประตูทุกใบ
+(`D:\Project.Rust\phai-os\docs\cert\README.md`) มีสี่ส่วน แต่ละส่วนเขียนว่า **ผ่าน** ได้ก็ต่อเมื่อมีหลักฐานที่รันได้
+
+ตัวรันนี้เป็นทางหลักของเครื่องได้เมื่อใบครบ ระหว่างที่ยังไม่ครบ ค่าเริ่มต้นของมันคือฟังที่ 127.0.0.1:8080 และควรมีเว็บเซิร์ฟเวอร์อยู่ข้างหน้า
+
+## 1. มาตรฐาน
+
+| สเปก | ไผ่ทำอย่างไร | test | ผล |
+|---|---|---|---|
+| RFC 9112 (HTTP/1.1: ข้อความ, การแบ่งขอบเขต, keep-alive) | `phai-http` (สำเนาจาก phai-os) แล้ว `server.rs` | ใบของ phai-http ใน phai-os ผ่าน (RFC 9112 34 test, 9110 11 test) โดยวัดบนสำเนาของ phai-os; ใน PHS: `known_attacks` (smuggling CL+TE, CL สองค่า, TE ที่ไม่รู้จัก, header พับบรรทัด, CR ใน header), `bare_lf_refused_and_continue_answered`, `heads_in_pieces_and_requests_in_a_row`, `keep_alive_*` | ผ่าน (ดูข้อที่ยังขาด 3) |
+| FastCGI 1.0 (Open Market): record, BEGIN/PARAMS/STDIN/STDOUT/END_REQUEST, name-value pair ทั้งความยาว 1 และ 4 ไบต์, GET_VALUES, UNKNOWN_TYPE, role ที่ไม่ใช่ RESPONDER | `fastcgi.rs` | `pairs_both_lengths`, `a_request_as_nginx_sends_it`, `limits_roles_and_management`, `answers_go_out_as_cgi_on_stdout`, `fastcgi_behind_a_web_server`, `fastcgi_streams_uploads` | ผ่าน |
+| RFC 7578 (multipart/form-data) และ RFC 2046 5.1 (boundary) | `upload.rs` อ่านตามที่ข้อมูลมาถึง แล้วเขียนไฟล์ลงดิสก์ทันที | `fields_and_files`, `a_boundary_split_anywhere_and_its_look_alikes_in_the_data`, `what_a_sender_may_try`, `a_boundary_look_alike_inside_a_file_is_data` | ผ่าน |
+| application/x-www-form-urlencoded และ RFC 3986 (percent-decoding ของ path และ query) | `request.rs` | `forms_read_every_field`, `urls`, fuzz `path` (path ที่ถอดแล้วต้องไม่มี `..` และไฟล์ที่ส่งต้องอยู่ใน `public/`) | ผ่าน |
+| RFC 6265 (cookie) และ prefix `__Host-` ของ RFC 6265bis | `request.rs`, `secure.rs` | `host_cookies_over_https`, fuzz `http` (ค่า cookie ต้องไม่มี `;` หรือขึ้นบรรทัด) | ผ่าน |
+| Fetch Metadata (`Sec-Fetch-Site`), `Origin` และ CSRF แบบ double submit | `secure.rs` ตรวจก่อนอ่าน body; ฟอร์ม multipart ไม่เขียนไฟล์จนกว่า `_csrf` ที่ถูกต้องจะมาก่อน | `csrf_every_way_it_can_go`, `csrf_and_sessions`, `a_forged_upload_keeps_no_file`, `a_gate_keeps_no_file_without_the_token` | ผ่าน |
+| CSP ระดับ 3 (nonce), `frame-ancestors` | `out.rs` | `pages_carry_a_strict_policy` | ผ่าน |
+
+## 2. เวลาคงที่
+
+| ที่แตะความลับ | ทำอย่างไร | ผล |
+|---|---|---|
+| เทียบ token ของ CSRF และ session | `secure::same` เทียบทุกไบต์โดยไม่หยุดเมื่อเจอไบต์ที่ต่างกัน และรับเฉพาะ token ที่เป็น hex 64 ตัว (`is_token`) | ผ่าน (อ่านโค้ด) |
+| สร้าง token | 32 ไบต์สุ่มจากเคอร์เนล (`phai-sys`) | `tokens_are_random_and_whole` ผ่าน |
+| รหัสผ่าน (`password_hash`, SHA-512-crypt) | `phai-crypto` สำเนาของ PHS; รหัสยาวไม่เกิน 256 ไบต์ จำนวนรอบไม่เกิน 1,000,000 | `passwords` ผ่าน; ใบเวลาคงที่ของ phai-crypto อยู่ที่ phai-os แต่วัดบนสำเนาของ phai-os ไม่ใช่สำเนานี้ (ข้อที่ยังขาด 3) |
+| login ผิด | ชื่อเดียวกันและที่อยู่เดียวกันถูกหน่วง ครั้งแรก ๆ ไม่หน่วง หลังจากนั้นรอนานขึ้นเรื่อย ๆ สูงสุด 15 นาที | `wrong_passwords_slow_the_name_and_the_address`, `a_login_waits_counts_and_renews` | ผ่าน |
+
+## 3. ขีดจำกัด
+
+ค่าเริ่มต้น ปรับได้ด้วยตัวเลือกของ `phs` และ `phs.toml`
+
+| สิ่งที่คนนอกส่งมาได้ | เพดาน | เกินแล้ว | test | ผล |
+|---|---|---|---|---|
+| บรรทัดคำขอ | 8 KB | 414 | `known_attacks` (path 100 KB) | ผ่าน |
+| header ทั้งหมด / จำนวน header | 16 KB / 64 ตัว | 431 | phai-http, fuzz `http` | ผ่าน |
+| body ที่ไม่ใช่ multipart (`--max-body`) | 1 MB | 413 | `pages_small_and_large` | ผ่าน |
+| multipart ทั้งก้อน (`--max-upload`) | 64 MB (ส่วนไฟล์เขียนลงดิสก์ ส่วนข้อความเก็บในหน่วยความจำได้ไม่เกิน `--max-body`) | 413 และไม่ทิ้งไฟล์ค้างไว้ | `uploads_past_their_limits`, `a_large_upload_is_streamed_and_the_connection_goes_on`, `a_large_file_costs_no_more_memory_than_a_small_one` | ผ่าน |
+| param ของ FastCGI | 4 เท่าของเพดาน header (64 KB) | ปฏิเสธ | `limits_roles_and_management` | ผ่าน |
+| เวลาส่ง head (กัน slowloris) / ความเร็วต่ำสุดของ body | 10 วินาที / 16 KB ต่อวินาที หลังผ่อนผัน 10 วินาที | ปิดการเชื่อมต่อ | `slow_heads_do_not_hold_the_threads`, `an_upload_is_held_to_its_pace_not_to_the_page_limit` | ผ่าน |
+| การเชื่อมต่อพร้อมกันจากที่อยู่เดียว (IPv6 นับเป็น /64) | 32 | 503 | `one_address_cannot_take_the_site`, `one_address_cannot_hold_the_threads` | ผ่าน |
+| คำขอต่อวินาทีจากที่อยู่เดียว | 100 ต่อวินาที (เกินได้ชั่วคราวถึง 200) | 429 | `a_kept_connection_does_not_go_around_the_rate`, `behind_a_proxy_each_visitor_is_its_own`, `fastcgi_holds_each_visitor_to_its_rate` | ผ่าน |
+| ที่อยู่ที่จำไว้ | 100,000 (`guard.rs`) | เก่าสุดถูกลืม | unit test ของ `guard.rs` | ผ่าน |
+| คิวรอ thread / backlog | thread × 64 / 4,096 | 503 พร้อม Retry-After | `a_full_queue_answers_503_at_once`, `a_flood_turned_away_reads_its_503` | ผ่าน |
+| keep-alive | 5 วินาที, 1,000 คำขอต่อการเชื่อมต่อ | ปิด | `keep_alive_has_ends`, `a_kept_connection_never_keeps_others_out` | ผ่าน |
+| เวลาของหน้า | 30 วินาที | 500 และ thread ใหม่มาแทน | `a_page_that_never_ends_is_cut_and_replaced`, `stuck_pages_do_not_start_threads_without_end` | ผ่าน |
+| คำตอบที่ถือไว้ในหน่วยความจำ | 64 MB (`out.rs`) | ส่งเป็นชิ้น | `pages_small_and_large` | ผ่าน |
+| session | 64 KB ต่อ session; หมดอายุเมื่อว่าง 2 ชั่วโมง | ไม่เก็บ แล้วเขียนลง log | `sessions_end_and_never_pile_up`, `a_session_cut_short_or_too_big_is_never_taken` | ผ่าน |
+| log | 20 บรรทัดต่อวินาที | ส่วนเกินถูกนับ ไม่ถูกเขียน | `log.rs` | ผ่าน |
+| หน่วยความจำต่อคำขอ | ไม่มีงบ หน่วยความจำหมดเมื่อไหร่ process ปิดแล้ว `phs serve` เปิดใหม่ | — | — | **ยังไม่มี** (docs/status.md บทเรียน 4) |
+
+## 4. fuzz
+
+`apps/phs-fuzz` ป้อนข้อมูลเข้าตัวอ่านทั้ง 8 ตัวที่อยู่หน้าประตู ได้แก่ http, fastcgi, multipart, path, escape, compile, toml, phsa
+แต่ละตัวตรวจคำสัญญาของตัวอ่านด้วย ไม่ได้ดูแค่ว่าล้มหรือค้าง
+
+| รอบ | ผล |
+|---|---|
+| 2026-12-12 อย่างละ 1 นาที บนโค้ดวันนั้น: http 11.8 ล้าน, fastcgi 9.8 ล้าน, toml 9.7 ล้าน, escape 7.6 ล้าน, path 5 ล้าน, compile 3 ล้าน, multipart 280,000, phsa 20,000 | ไม่เจอ |
+| 2026-12-16 อย่างละ 1 นาที บนโค้ดล่าสุด (release, ขณะที่ session อื่นก็ใช้เครื่องอยู่): http 3.8 ล้าน, fastcgi 1.38 ล้าน, multipart 100,000, path 3.84 ล้าน, escape 5.8 ล้าน, compile 2.32 ล้าน, toml 10.56 ล้าน, phsa 20,000 (ชุดเดียวกินเวลา 8.6 นาที เพราะต้องเขียนดิสก์ทุกครั้ง) | ไม่เจอ |
+| เกณฑ์ "เสร็จเมื่อ" ของ PHS: อย่างละ 2 ชั่วโมงบนโค้ดล่าสุด | **ยังไม่ได้รัน** |
+
+## 5. สิ่งที่ห้ามหลุด
+
+`tests/no_unsafe.rs`: crate ทุกตัวที่ข้อมูลของผู้เข้าชมไปถึงต้องมี `#![forbid(unsafe_code)]` ได้แก่ phs, phs-compile, phs-convert, phs-db, phs-form,
+phai-http, phai-tar, phai-gzip และโปรแกรม `phs` ถ้าตัวไหนหลุดไป test นี้จะล้ม ส่วน phai-crypto ใช้ `deny` และอนุญาต `unsafe` แค่ที่เดียว
+คือการลบค่าแบบ volatile ซึ่งมี test ของตัวเองคุมไว้ ตอนเพิ่ม test นี้พบว่า phs-db ยังไม่มี `forbid` จึงเพิ่มให้แล้ว (ไม่มี `unsafe` อยู่ในนั้น)
+
+## ที่ยังขาดก่อนใบนี้จะครบ
+
+1. **fuzz อย่างละ 2 ชั่วโมง** บนโค้ดล่าสุด ต้องรันตอนเครื่องว่าง (`phs-fuzz all --minutes 120`)
+2. **งบหน่วยความจำต่อคำขอ** (บทเรียน 4 ใน docs/status.md)
+3. **ชุดเดียว:** phai-http, phai-tls, phai-crypto, phai-ssh ของ PHS เป็นสำเนาที่แยกทางจาก phai-os แล้ว (phai-crypto ของ PHS มี RSA ฝั่งกุญแจลับ
+   และ `deny(unsafe)`; ของ phai-os มี AES แบบ bitsliced, P-384 แบบเวลาคงที่ และ `forbid`) ตามข้อตัดสินใน blueprint-conflicts.md 4ก/4ข
+   ประตูทุกตัวต้องเหลือชุดเดียวที่ phai-os ผลของใบ phai-crypto และ phai-http จึงยังนับให้ PHS ไม่ได้ จนกว่า PHS จะใช้ชุดของ phai-os
+   (ของที่ PHS เพิ่มเองต้องยกกลับไปที่ phai-os ก่อน) งานนี้ทำข้ามสอง repository จึงรอเจ้าของสั่ง
+
+## ผล
+
+รันครั้งสุดท้าย (2026-12-16, debug): crate `phs` ผ่าน 157 ตัว (lib 102, server 42, more 5, sapi 4, preg 2, cli 1, no_unsafe 1) ตก 0
+
+
+ส่วนที่ 1 ผ่าน, ส่วนที่ 2 ผ่านในโค้ดของ PHS เอง, ส่วนที่ 3 ผ่าน 16 จาก 17 ข้อ และส่วนที่ 4 ผ่านแค่รอบสั้น ใบนี้จึงยังไม่ครบ เพราะยังขาด 3 ข้อข้างบน

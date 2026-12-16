@@ -28,6 +28,8 @@
 //! become the marks the database takes (`$1` for PostgreSQL, `@P1` for SQL Server) here, so a
 //! site's SQL is the same on every database.
 
+#![forbid(unsafe_code)]
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
