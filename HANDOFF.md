@@ -1336,3 +1336,38 @@ changed: crates/phs's server files (the memory-budget work was under way).
   แสดงครั้งเดียว), `charts_kept_for_the_page_are_bounded` (ที่เก็บของตัวเอง ไม่ชนเทสต์อื่น); phs-form ทั้งชุด 11 ผ่าน
 - ชุดเต็มของ phs (มีเมธอดเพิ่ม 3 ตัว): lib 103, server 44, more 5, sapi 4, preg 2, cli 1, no_unsafe 1 ผ่าน; ระหว่างนั้นเจอ `a_forged_upload_keeps_no_file`
   ตกหนึ่งครั้ง (รันเดี่ยวผ่าน): มันนับไฟล์ชั่วคราวทันทีหลัง 403 แต่ไฟล์หายหลังคำตอบออกไปแล้ว แก้ให้รอด้วย `soon(...)` เหมือนเทสต์ข้างบน; server 44 ผ่านอีกรอบ
+
+## 2026-12-17: ประตูชุดเดียว: PHS ใช้ crate ของ phai-os (Studio's session, sub-agent)
+
+ตามคำสั่งของเจ้านาย (blueprint-conflicts.md 4ก/4ข: ประตูแต่ละตัวมีชุดเดียว อยู่ที่ phai-os) และ "ถ้าคนที่โหลด phs ไปติดตั้งเองล่ะ
+ซึ่งไม่ใช่ phai-os", "อาจจะบน windows หรือ linux":
+
+- **ที่อยู่ของ crate:** phai-http, phai-tls, phai-crypto, phai-ssh, phai-sys, phai-beneath, phai-box, phai-tar และ phai-fw อ่านจาก
+  `../phai-os/crates` ด้วย path (Cargo.toml ของ apps/phs, crates/phs, phs-db, phs-form, apps/phs-fuzz) สำเนาใน `crates/` ลบแล้ว พร้อม
+  `crates/FROM-PHAI-OS.md`, `TO-PHAI-OS.patch`, `from-phai-os.sh` และ `apps/phs/tests/from_phai_os.rs` ที่ใช้คุมสำเนา phai-gzip และ
+  phai-alloc ยังเป็นของ PHS เอง (phai-gzip ตัวหลักตอนนี้อยู่ที่ phai-studio และแยกทางกันแล้ว: ยังไม่ได้รวม)
+- **ยกไป phai-os ก่อน (phai-os 9025334):** ของที่ PHS ทำเพิ่มในสำเนาทั้งหมด รวมแบบ 3 ทาง พร้อม test: การล้างความลับของ phai-crypto
+  ที่ไม่ใช้ `unsafe` (`forbid` ทั้ง crate), RSA `from_pkcs8` และลายเซ็นที่ตรงกับ OpenSSL, `aes::cbc_decrypt`, `pbkdf2` SHA-384,
+  `des`/`rc2` ถอดอย่างเดียวสำหรับ PKCS #12 รุ่นเก่า (ข้อยกเว้นเขียนใน phai-os docs/security.md 5), TLS client เป็น `phai_tls::client`,
+  `phai_sys::listen` และ `signal`, การแก้ความปลอดภัยของ phai-beneath และ phai-box, keep-alive ของ phai-http
+  ที่ไม่ยกไป: `mac::sha1`/`mac::pbkdf2` ของ PHS (phai-os มี `md::sha1` และ `pbkdf2` อยู่แล้ว: `openssl.rs` เปลี่ยนไปใช้),
+  การลบแบบ volatile ที่ต้องใช้ `unsafe`, ECDH ผ่าน twin ที่เวลาไม่คงที่ (ใช้ p256/p384 ของ phai-os), การปฏิเสธ INTEGER 0 ใน DER
+- **HTTPS ที่ PHS ถือเอง:** ใบรับรอง ECDSA P-256 จาก Let's Encrypt (blueprint ข้อ 5 "ต่อจากนั้น", decisions.md 2026-12-17)
+  RSA ยังอยู่สำหรับลงลายเซ็น e-Tax และตรวจลายเซ็น
+- **ติดตั้งโดยไม่มี phai-os:** `phs` ที่ติดตั้งเป็นไฟล์เดียว (crate อยู่ข้างในแล้ว); ชุดซอร์สทำด้วย `tools/package.sh` ที่พา crate ของ phai-os
+  มาใน `vendor/phai-os/crates` (เขียน `[workspace.package]` ของ phai-os ลงไป, LICENSE ของ phai-os ไปด้วย, Cargo.toml ของชุดชี้ไป vendor/)
+  `PHS_PACKAGE_BUILD=1` แกะในโฟลเดอร์ว่างแล้ว build เองด้วย `.cargo/config.toml` ตั้ง `+crt-static` ให้ Windows: `phs.exe` ไม่ต้องมี VCRUNTIME
+  ผลแต่ละ OS อยู่ใน docs/cert/phs.md ข้อที่ยังขาด 3 (ปิดแล้ว): Linux x86_64 รันจริงบน Alpine (ผู้ใช้ธรรมดา, ตอบหน้าใน 2 วินาที), Linux ARM64
+  ใต้ qemu-aarch64 (`phs --version` และโปรแกรมของเว็บตอบหน้า; `phs serve` เต็มรูปต้องเครื่อง ARM จริง), Windows x86_64 จากโฟลเดอร์ว่าง,
+  ชุดซอร์ส build ได้บน Windows และจากชุดนั้นได้ `phs` ทั้งสาม target
+- **พบและแก้:** `phs serve --state` แบบ path สัมพัทธ์ไม่เคยเริ่มเว็บบน Linux (ENOENT): Engine ทำ path เต็มก่อน + test;
+  `proc.rs` เตือน unused_mut ใน build ของ Linux; phai-fw ของ phai-os ไม่เปิด IPP 631 ที่ firewall.conf บน CD เปิด (แก้ใน phai-os)
+- **Test** (Windows, debug): workspace 319 ผ่าน 0 ตก 2 ข้าม (26 ชุด, หลังแก้สองข้อข้างบน); phs-db 9, phs-form 11, phs-convert-db 2 จาก 3
+  (`a_server_made_a_file` ต้องมี MySQL ที่ 127.0.0.1:3306 ซึ่งไม่ได้เปิด), phs-fuzz build ได้; phai-os ทั้ง workspace 1,840 ผ่าน
+  (constant_time control ล้มเพราะเครื่องไม่นิ่ง เหมือนที่ HEAD เดิม)
+- **ยังเหลือ:**
+  1. รุ่นบน GitHub: เมื่อ `kirati-ai/phai-os` เปิดให้ทุกคน Cargo.toml เปลี่ยนเป็น git dependency ตรึงที่ tag ของ phai-os
+     (`phai-crypto = { git = "https://github.com/kirati-ai/phai-os", tag = "..." }`) ระหว่างนี้ชุดซอร์สของ `tools/package.sh` คือทางของคนที่ไม่มี phai-os
+  2. build ชุดซอร์สบน Linux เอง (ต้องลง Rust ในเครื่องทดสอบ = โหลด: รอเจ้านาย) และ `phs serve` บนเครื่อง ARM64 จริง
+  3. phai-tls มี client สองทาง (`Tls` เดิมของ phai-os และ `client::connect` ที่ยกจาก PHS): ควรรวมเป็นทางเดียวใน phai-os
+  4. phs-db ใช้ phai-ssh ของ phai-os ตรง ๆ: phai-data ของ Studio มี feature `ssh` ของมันเองแล้ว อาจใช้ทางนั้นแทน

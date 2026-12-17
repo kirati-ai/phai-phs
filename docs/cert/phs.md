@@ -10,7 +10,7 @@
 
 | สเปก | ไผ่ทำอย่างไร | test | ผล |
 |---|---|---|---|
-| RFC 9112 (HTTP/1.1: ข้อความ, การแบ่งขอบเขต, keep-alive) | `phai-http` (สำเนาจาก phai-os) แล้ว `server.rs` | ใบของ phai-http ใน phai-os ผ่าน (RFC 9112 34 test, 9110 11 test) โดยวัดบนสำเนาของ phai-os; ใน PHS: `known_attacks` (smuggling CL+TE, CL สองค่า, TE ที่ไม่รู้จัก, header พับบรรทัด, CR ใน header), `bare_lf_refused_and_continue_answered`, `heads_in_pieces_and_requests_in_a_row`, `keep_alive_*` | ผ่าน (ดูข้อที่ยังขาด 3) |
+| RFC 9112 (HTTP/1.1: ข้อความ, การแบ่งขอบเขต, keep-alive) | `phai-http` ของ phai-os (ชุดเดียว อ่านด้วย path) แล้ว `server.rs` | ใบของ phai-http ใน phai-os ผ่าน (RFC 9112 34 test, 9110 11 test) บนชุดเดียวกับที่ PHS ใช้; ใน PHS: `known_attacks` (smuggling CL+TE, CL สองค่า, TE ที่ไม่รู้จัก, header พับบรรทัด, CR ใน header), `bare_lf_refused_and_continue_answered`, `heads_in_pieces_and_requests_in_a_row`, `keep_alive_*` | ผ่าน |
 | FastCGI 1.0 (Open Market): record, BEGIN/PARAMS/STDIN/STDOUT/END_REQUEST, name-value pair ทั้งความยาว 1 และ 4 ไบต์, GET_VALUES, UNKNOWN_TYPE, role ที่ไม่ใช่ RESPONDER | `fastcgi.rs` | `pairs_both_lengths`, `a_request_as_nginx_sends_it`, `limits_roles_and_management`, `answers_go_out_as_cgi_on_stdout`, `fastcgi_behind_a_web_server`, `fastcgi_streams_uploads` | ผ่าน |
 | RFC 7578 (multipart/form-data) และ RFC 2046 5.1 (boundary) | `upload.rs` อ่านตามที่ข้อมูลมาถึง แล้วเขียนไฟล์ลงดิสก์ทันที | `fields_and_files`, `a_boundary_split_anywhere_and_its_look_alikes_in_the_data`, `what_a_sender_may_try`, `a_boundary_look_alike_inside_a_file_is_data` | ผ่าน |
 | application/x-www-form-urlencoded และ RFC 3986 (percent-decoding ของ path และ query) | `request.rs` | `forms_read_every_field`, `urls`, fuzz `path` (path ที่ถอดแล้วต้องไม่มี `..` และไฟล์ที่ส่งต้องอยู่ใน `public/`) | ผ่าน |
@@ -24,7 +24,7 @@
 |---|---|---|
 | เทียบ token ของ CSRF และ session | `secure::same` เทียบทุกไบต์โดยไม่หยุดเมื่อเจอไบต์ที่ต่างกัน และรับเฉพาะ token ที่เป็น hex 64 ตัว (`is_token`) | ผ่าน (อ่านโค้ด) |
 | สร้าง token | 32 ไบต์สุ่มจากเคอร์เนล (`phai-sys`) | `tokens_are_random_and_whole` ผ่าน |
-| รหัสผ่าน (`password_hash`, SHA-512-crypt) | `phai-crypto` สำเนาของ PHS; รหัสยาวไม่เกิน 256 ไบต์ จำนวนรอบไม่เกิน 1,000,000 | `passwords` ผ่าน; ใบเวลาคงที่ของ phai-crypto อยู่ที่ phai-os แต่วัดบนสำเนาของ phai-os ไม่ใช่สำเนานี้ (ข้อที่ยังขาด 3) |
+| รหัสผ่าน (`password_hash`, SHA-512-crypt) | `phai-crypto` ของ phai-os (ชุดเดียว); รหัสยาวไม่เกิน 256 ไบต์ จำนวนรอบไม่เกิน 1,000,000 | `passwords` ผ่าน; ใบเวลาคงที่ของ phai-crypto (phai-os `docs/cert/phai-crypto.md`) วัดบนชุดเดียวกับที่ PHS ใช้ |
 | login ผิด | ชื่อเดียวกันและที่อยู่เดียวกันถูกหน่วง ครั้งแรก ๆ ไม่หน่วง หลังจากนั้นรอนานขึ้นเรื่อย ๆ สูงสุด 15 นาที | `wrong_passwords_slow_the_name_and_the_address`, `a_login_waits_counts_and_renews` | ผ่าน |
 
 ## 3. ขีดจำกัด
@@ -80,22 +80,52 @@ thread ที่หน้าเว็บเริ่มเองไม่ถู�
 ## 5. สิ่งที่ห้ามหลุด
 
 `tests/no_unsafe.rs`: crate ทุกตัวที่ข้อมูลของผู้เข้าชมไปถึงต้องมี `#![forbid(unsafe_code)]` ได้แก่ phs, phs-compile, phs-convert, phs-db, phs-form,
-phai-http, phai-tar, phai-gzip และโปรแกรม `phs` ถ้าตัวไหนหลุดไป test นี้จะล้ม ส่วน phai-crypto ใช้ `deny` และอนุญาต `unsafe` แค่ที่เดียว
-คือการลบค่าแบบ volatile ซึ่งมี test ของตัวเองคุมไว้ ตอนเพิ่ม test นี้พบว่า phs-db ยังไม่มี `forbid` จึงเพิ่มให้แล้ว (ไม่มี `unsafe` อยู่ในนั้น)
+phai-gzip และโปรแกรม `phs` รวมทั้ง phai-http, phai-tar และ phai-crypto ของ phai-os (test หาที่ `../phai-os/crates` หรือ `vendor/phai-os/crates`
+ของชุดซอร์ส) ถ้าตัวไหนหลุดไป test นี้จะล้ม phai-crypto ล้างความลับโดยไม่มี `unsafe` เลย (ศูนย์ แล้ว `black_box` กับ compiler fence)
+ตอนเพิ่ม test นี้พบว่า phs-db ยังไม่มี `forbid` จึงเพิ่มให้แล้ว (ไม่มี `unsafe` อยู่ในนั้น)
 
 ## ที่ยังขาดก่อนใบนี้จะครบ
 
 1. **fuzz อย่างละ 2 ชั่วโมง** บนโค้ดล่าสุด ต้องรันตอนเครื่องว่าง (`phs-fuzz all --minutes 120`): เริ่มรันแล้ว 2026-12-16 ทีละตัว
    ผลเขียนลง `out/fuzz-2h/<ตัวอ่าน>.txt` (ไม่ commit): ครบทั้ง 8 ตัวแล้ว 2026-12-17 ไม่เจอในตัวอ่าน (ตารางข้อ 4): ข้อนี้ผ่าน
 2. ~~งบหน่วยความจำต่อคำขอ~~ ทำแล้ว 2026-12-16 (แถว "หน่วยความจำต่อคำขอ" ในข้อ 3 และหัวข้อ "งบหน่วยความจำ" ข้างล่าง)
-3. **ชุดเดียว:** phai-http, phai-tls, phai-crypto, phai-ssh ของ PHS เป็นสำเนาที่แยกทางจาก phai-os แล้ว (phai-crypto ของ PHS มี RSA ฝั่งกุญแจลับ
-   และ `deny(unsafe)`; ของ phai-os มี AES แบบ bitsliced, P-384 แบบเวลาคงที่ และ `forbid`) ตามข้อตัดสินใน blueprint-conflicts.md 4ก/4ข
-   ประตูทุกตัวต้องเหลือชุดเดียวที่ phai-os ผลของใบ phai-crypto และ phai-http จึงยังนับให้ PHS ไม่ได้ จนกว่า PHS จะใช้ชุดของ phai-os
-   (ของที่ PHS เพิ่มเองต้องยกกลับไปที่ phai-os ก่อน) งานนี้ทำข้ามสอง repository จึงรอเจ้าของสั่ง
+3. ~~**ชุดเดียว**~~ ทำแล้ว 2026-12-17: PHS อ่าน phai-http, phai-tls, phai-crypto, phai-ssh, phai-sys, phai-beneath, phai-box, phai-tar
+   และ phai-fw ของ phai-os ด้วย path (`../phai-os/crates`) สำเนาใน `crates/` ของ PHS ลบแล้ว ของที่ PHS เพิ่มเองยกไป phai-os ก่อน
+   (phai-os 9025334: การล้างความลับของ phai-crypto ที่ไม่ใช้ `unsafe`, RSA ฝั่งกุญแจลับที่ทั้งสองฝั่งมีอยู่แล้วรวมเป็นของ phai-os พร้อม
+   `from_pkcs8`, `aes::cbc_decrypt`, `des`/`rc2` แบบถอดอย่างเดียวสำหรับ PKCS #12 รุ่นเก่า, TLS client เป็น `phai_tls::client`,
+   `phai_sys::listen`/`signal`, การแก้ความปลอดภัยของ phai-beneath และ phai-box) ผลของใบ phai-crypto และ phai-http ของ phai-os
+   จึงนับให้ PHS ได้แล้ว คนที่ได้ PHS ไปอย่างเดียวโดยไม่มี phai-os ข้าง ๆ (ตรวจ 2026-12-17 ตาม "ผล" ข้างล่าง):
+   - **Linux x86_64:** `phs` ไฟล์เดียว musl static-pie (6.4 MB) คัดลอกไปโฟลเดอร์ว่างบน Alpine 3.24 (เครื่องที่ไม่มี phai-os, Rust หรือ
+     library ใด ๆ) `phs --version` ตอบ, `phs serve` ในนามผู้ใช้ธรรมดา รันเว็บเล็ก (`.phsa` ที่ pack สำหรับ musl) ตอบหน้าใน 2 วินาที
+     (`<p>ภาษาไผ่ alone: 42</p>`, 200) และ `phs serve stop` หยุดใน 1 วินาที ไม่เหลือ process
+   - **Linux ARM64:** `phs` musl static (6.1 MB) และโปรแกรมของเว็บ aarch64 รันใต้ qemu-aarch64 (user mode) บนเครื่องเดียวกัน:
+     `phs --version` ตอบ, โปรแกรมของเว็บตอบหน้าเดียวกัน `phs verify` อ่าน `.phsa` ได้ (`phs serve` ที่เปิดโปรแกรมของเว็บเป็น process
+     ลูกต้องมีเครื่อง ARM จริงหรือ binfmt ของ qemu ซึ่งเครื่องทดสอบไม่มี: ยังไม่ได้ลองบน ARM จริง)
+   - **Windows x86_64:** `phs.exe` ไฟล์เดียว (5.8 MB, C runtime อยู่ข้างใน: `.cargo/config.toml` ตั้ง `+crt-static`) import แค่ DLL
+     ของ Windows เอง (KERNEL32, ADVAPI32, WS2_32, CRYPT32, ntdll, bcryptprimitives, api-ms-win-core-synch: ตรวจด้วย llvm-objdump)
+     ไม่มี VCRUNTIME คัดลอกไปโฟลเดอร์ว่าง `phs --version` ตอบ, `phs serve` รันเว็บเล็กตอบหน้าเดียวกันใน 2 วินาที (200)
+   - **ชุดซอร์ส:** `tools/package.sh` ทำ `phai-phs-0.2.0-src.tar.gz` (3.8 MB) ที่พา crate ของ phai-os 8 ตัวที่ workspace ใช้มาใน
+     `vendor/phai-os/crates` พร้อม LICENSE ของ phai-os และ `[workspace.package]` ของมันเขียนลงใน Cargo.toml ของแต่ละตัว แกะในโฟลเดอร์ว่าง
+     ที่ไม่มี `../phai-os` แล้ว `cargo build --offline --release` ผ่านบน Windows (2 นาที 49 วินาที) และจากชุดเดียวกัน build `phs` สำหรับ
+     x86_64-unknown-linux-musl, aarch64-unknown-linux-musl และ x86_64-pc-windows-msvc ได้ครบ (ไม่โหลดอะไร: workspace ไม่มี crate นอก)
+     การ build ชุดซอร์สบน Linux เองยังไม่ได้ลอง: เครื่องทดสอบไม่มี Rust และการลง Rust คือการโหลด (รอเจ้านาย)
+   - **ต่างกันตาม OS:** บน Windows ไม่มีกำแพง (phai-box; `wall.rs` บอกใน log และ `strict` ปิดตัว), ไม่มีผู้ใช้แยกต่อเว็บ, ไม่ตรวจสิทธิ์
+     ของโฟลเดอร์และพอร์ตต่ำ, FastCGI และ HTTP ผ่าน TCP เท่านั้น (ไม่มี unix socket, ไม่มีการส่ง socket จาก systemd); งานเหล่านี้ทำงานบน Linux
+     เหมือนเดิม
+   - **พบและแก้ระหว่างตรวจ:** `phs serve --state lib` (path สัมพัทธ์) บน Linux เปิดโปรแกรมของเว็บไม่ได้ (ENOENT วนไป) เพราะเว็บเริ่มใน
+     โฟลเดอร์ข้อมูลของมัน Windows หาจากโฟลเดอร์ของ phs จึงไม่เห็น: ตอนนี้ `phs serve` ทำ config, state และ log เป็น path เต็มก่อน
+     (test `relative_folders_are_made_whole`; ลองซ้ำบน Linux ด้วย path สัมพัทธ์ ตอบใน 2 วินาที) และ `proc.rs` เตือน `unused_mut` ทุกครั้งที่
+     build สำหรับ Linux: แยกตาม OS แล้ว
+   - **ยังเหลือ:** รุ่นที่ขึ้น GitHub ต้องอ่าน phai-os จาก `kirati-ai/phai-os` เมื่อ repository นั้นเปิดให้ทุกคน (git dependency ตรึงที่ tag
+     ของ phai-os) ระหว่างนี้ชุดซอร์สของ `tools/package.sh` คือทางเดียวสำหรับคนที่ไม่มี phai-os
 
 ## ผล
 
-รันครั้งสุดท้าย (2026-12-16 หลังงบหน่วยความจำ, debug): crate `phs` ผ่าน 160 ตัว (lib 103, server 44, more 5, sapi 4, preg 2, cli 1, no_unsafe 1) ตก 0; phai-alloc ผ่าน 5
+รันครั้งสุดท้าย (2026-12-17 หลังย้ายมาใช้ crate ของ phai-os, Windows, debug): workspace ผ่าน 319 ตก 0 ข้าม 2 (phs lib 103, server 44,
+more 5, sapi 4, preg 2, cli 1, no_unsafe 1; phs-cli 40 + serve, gate, from_studio; phs-compile 58; phs-convert 31; phai-gzip 21; phai-alloc 5);
+phs-db 9, phs-form 11; phai-os 9025334 ทั้ง workspace 1,840 ผ่าน
+
+รันก่อนหน้า (2026-12-16 หลังงบหน่วยความจำ, debug): crate `phs` ผ่าน 160 ตัว (lib 103, server 44, more 5, sapi 4, preg 2, cli 1, no_unsafe 1) ตก 0; phai-alloc ผ่าน 5
 
 
-ส่วนที่ 1 ผ่าน, ส่วนที่ 2 ผ่านในโค้ดของ PHS เอง, ส่วนที่ 3 ผ่านครบ 17 ข้อ และส่วนที่ 4 ผ่านรอบ 2 ชั่วโมงครบทั้ง 8 ตัว ใบนี้จึงยังไม่ครบ เหลือขาดแค่ข้อ 3 ข้างบน (ชุดเดียวกับ phai-os)
+ส่วนที่ 1 ผ่าน, ส่วนที่ 2 ผ่านในโค้ดของ PHS เอง และส่วนของ phai-crypto นับตามใบของ phai-os (ชุดเดียวกัน; test เวลาคงที่ 10 ตัวผ่าน ตัวควบคุมของมันต้องรันบนเครื่องที่นิ่งจึงตัดสินได้), ส่วนที่ 3 ผ่านครบ 17 ข้อ และส่วนที่ 4 ผ่านรอบ 2 ชั่วโมงครบทั้ง 8 ตัว และข้อที่ยังขาด 3 (ชุดเดียวกับ phai-os) ปิดแล้ว 2026-12-17 ใบนี้จึงครบทั้งสี่ส่วนบน Windows และ Linux x86_64 (ARM64 รันใต้ qemu-user; `phs serve` บนเครื่อง ARM จริงยังไม่ได้ลอง)

@@ -66,6 +66,12 @@ impl Engine {
         if let Some(s) = flag("--log") {
             e.log = s.into();
         }
+        // Whole paths: each site is started with its data folder as its working folder, so a
+        // relative --state (`phs serve --state lib`) would name its program from the wrong place
+        // (Linux: ENOENT, the site never starts; Windows looked from phs's own folder and worked)
+        for p in [&mut e.config, &mut e.state, &mut e.log] {
+            *p = std::path::absolute(&*p).map_err(|err| format!("{}: {err}", p.display()))?;
+        }
         Ok(e)
     }
 }
@@ -1132,6 +1138,17 @@ pub fn ask_to_stop(eng: &Engine, wait: Duration) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn relative_folders_are_made_whole() {
+        let args: Vec<String> = ["serve", "--config", "etc", "--state", "lib", "--log", "log"].map(String::from).to_vec();
+        let e = super::Engine::from_args(&args).unwrap();
+        let here = std::env::current_dir().unwrap();
+        assert_eq!((e.config, e.state, e.log), (here.join("etc"), here.join("lib"), here.join("log")));
+        let whole = std::env::temp_dir().join("phs-state");
+        let args: Vec<String> = vec!["serve".into(), "--config".into(), "etc-none".into(), "--state".into(), whole.display().to_string()];
+        assert_eq!(super::Engine::from_args(&args).unwrap().state, whole, "a whole path stays as it is");
+    }
+
     /// The try of a new version listens on port 0 ("any free one"): never refused as a low port
     /// (2026-12-13, the real server kept every new version out).
     #[cfg(unix)]

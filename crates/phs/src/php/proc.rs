@@ -154,19 +154,20 @@ pub fn proc_open(a: &mut [Value]) -> R {
         }
         v => {
             let s = v.string().to_string();
-            if cfg!(windows) {
+            #[cfg(windows)]
+            let c = {
+                use std::os::windows::process::CommandExt;
                 let mut c = Command::new("cmd.exe");
-                #[cfg(windows)]
-                {
-                    use std::os::windows::process::CommandExt;
-                    c.raw_arg(format!("/s /c \"{s}\""));
-                }
+                c.raw_arg(format!("/s /c \"{s}\""));
                 c
-            } else {
+            };
+            #[cfg(not(windows))]
+            let c = {
                 let mut c = Command::new("/bin/sh");
                 c.arg("-c").arg(s);
                 c
-            }
+            };
+            c
         }
     };
     #[cfg(windows)]
