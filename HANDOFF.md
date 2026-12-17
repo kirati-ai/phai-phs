@@ -1418,3 +1418,10 @@ changed: crates/phs's server files (the memory-budget work was under way).
 - **ยังเหลือ:** setup.exe ของ Windows (PATH, Start menu "ภาษาไผ่ · PHS" เปิดคู่มือ) รอ Studio: phai-studio docs/requests.md "จาก phai-phs: ตัวติดตั้งของโปรแกรม
   บรรทัดคำสั่ง" (apps/setup และ phai-pack มีงานของ session อื่นค้าง); ทดสอบ install.sh บนเครื่องจริงตาม docs/release.md ข้อ 8 (VM ว่างเมื่อไร); ลงนามตัว phs (ข้อ 6);
   ไม่ tag ไม่ push
+
+## 2026-12-17: PHS 0.3.0 on the VPS (the owner: "deploy PHS 0.3.0 ขึ้น VPS เอาเลย")
+
+- `/usr/bin/phs` 0.2.0 -> 0.3.0 by `packaging/install.sh` from phs-0.3.0-linux-x86_64.tar.gz (SHA-256 checked); phs.service unchanged;
+  the old binary kept as `/usr/bin/phs.0.2.0`, the old unit as `phs.service.before-0.3.0`.
+- The website: build dfb3b1d56af6 by `phs deploy` with phs 0.3.0, 27 pages checked before the swap, 148 s.
+- Checked over HTTPS: 28 pages 200, each with exactly one centred signature (12 px, opacity 0.65), `/__phs/sign.css` 200 text/css, Thai and English.
