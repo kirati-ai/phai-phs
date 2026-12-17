@@ -1398,3 +1398,23 @@ changed: crates/phs's server files (the memory-budget work was under way).
 - **ภาพ:** เว็บ phai-phs (ธีมมืด ไทย/อังกฤษ) และร้านไผ่ (ธีมสว่าง) จาก build ใน out/sig-sites ในเบราว์เซอร์ของแอป: บรรทัดเล็ก กลาง จาง ลิงก์สีของเว็บ
 - **ยังเหลือ:** ลงนามตัว `phs` ที่ออก (docs/release.md ข้อ 6): ใช้ phai-update ของ phai-os ได้เมื่อ ป4 ส่วนสุดท้ายเสร็จ, Authenticode บน Windows ยังไม่มี;
   CSS ของเว็บที่ตั้งใจซ่อน `.phs-sign` ซ่อนได้ทางเทคนิค ใบอนุญาตห้าม (บอกใน LICENSE); เว็บจริงบน VPS ยังเป็นรุ่นเดิมจนเจ้านายสั่ง deploy
+
+## 2026-12-17: ชุดติดตั้ง PHS 0.3.0 (Studio's session, sub-agent)
+
+เจ้านาย: "commit แล้วทำติดตั้งเลย"
+
+- `sh tools/installers.sh` → `out/package/` (ไม่ commit, ไบต์เดิมทุกครั้ง: เวลาและเจ้าของในไฟล์ตายตัว), build release `--offline` ที่ `out/release-target`:
+  - `phs-0.3.0-linux-x86_64.tar.gz` 2,537,956 ไบต์ sha256 `1a0b19a1d3fae014a8c9886e6f3daf15cdc4f5398e98723b28e61c66deb1aef7`
+  - `phs-0.3.0-linux-aarch64.tar.gz` 2,426,926 ไบต์ sha256 `24aa658686eabe18f7c1ab1508bf832f080d8cdb93c8ff05d8c3d541a54b5ed1`
+  - `phs-0.3.0-windows-x86_64.zip` 2,384,132 ไบต์ sha256 `81074fc519e90af87c0b4717a56478f54547e37298031baae8afced001fc97f4`
+  - `SHA256SUMS`; ชุด Linux: `phs` static (musl), `install.sh`, `phs.service`, `phs.openrc`, `phs.toml`, `sites/example.toml`, nginx/Apache, LICENSE, NOTICE, README
+- `packaging/install.sh` เขียนใหม่จากสคริปต์ยุค VPS: root → `/usr/local/bin/phs` (เครื่องที่มี `/usr/bin/phs` เดิมอัปเกรดที่เดิม), ผู้ใช้ `phs` (useradd หรือ adduser
+  ของ busybox), `/etc/phs` 0755 + `sites` 0750, `/var/lib/phs` (`run` 0711), `/var/log/phs` 0750, บริการ systemd หรือ OpenRC (ไม่มีทั้งสอง: บอกวิธีเริ่มเอง),
+  ตัวอย่างใน `/etc/phs/examples`, ค่าตั้งที่มีอยู่ไม่ถูกเขียนทับ (ของใหม่เป็น `.new`), บันทึกสิ่งที่ใส่ใน `/var/lib/phs/.installed`;
+  `--uninstall` เอาออกเฉพาะที่มันใส่ `--purge` เอาเว็บ ข้อมูล และผู้ใช้ออกด้วย; ไม่ใช่ root → `~/.local/bin/phs`; `DESTDIR` วางไฟล์อย่างเดียว
+- **Test:** `sh tools/test-install.sh` ผ่าน (ติดตั้ง, อัปเกรดค่าตั้งคงอยู่, `/usr/bin` คงที่เดิม, uninstall, purge, ผู้ใช้คนเดียว; ใน DESTDIR ชั่วคราว ไม่ใช่ root);
+  ไฟล์ในชุดเป็น LF ทั้งหมด, `sha256sum -c` ผ่าน, ไฟล์ x86_64 static-pie และ aarch64 static; Windows: แตก zip ในโฟลเดอร์ว่าง `phs.exe --version` = `phs 0.3.0`
+  และ `phs.exe build` ของ website/examples/shop จากตัวนั้น แล้วหน้าแรกมีลายเซ็น (0.71 ms) `/__phs/sign.css` 200
+- **ยังเหลือ:** setup.exe ของ Windows (PATH, Start menu "ภาษาไผ่ · PHS" เปิดคู่มือ) รอ Studio: phai-studio docs/requests.md "จาก phai-phs: ตัวติดตั้งของโปรแกรม
+  บรรทัดคำสั่ง" (apps/setup และ phai-pack มีงานของ session อื่นค้าง); ทดสอบ install.sh บนเครื่องจริงตาม docs/release.md ข้อ 8 (VM ว่างเมื่อไร); ลงนามตัว phs (ข้อ 6);
+  ไม่ tag ไม่ push
