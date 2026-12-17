@@ -18,8 +18,9 @@ pub fn all() -> Vec<Target> {
     ]
 }
 
-/// This process's own folder: a public/ with files in it and a secret beside it.
-fn place() -> &'static Path {
+/// This process's own folder: a public/ with files in it and a secret beside it. main() makes it
+/// before the first input, so clearing old blocks' folders is never timed as that input's hang.
+pub fn place() -> &'static Path {
     static P: OnceLock<PathBuf> = OnceLock::new();
     P.get_or_init(|| {
         // each block is a process of its own that ends with exit(): the folders of blocks

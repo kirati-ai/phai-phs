@@ -25,5 +25,11 @@ mod readers;
 
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
+    // a block (run) or one input (replay): make this process's folder now, before the watchdog
+    // times the first input; clearing %TEMP% of old blocks' folders took over 5 s on a busy
+    // machine and was saved as an HTTP hang (2026-12-16, http-hang-31760009: 8 ms once made)
+    if matches!(a.first().map(String::as_str), Some("run" | "replay")) {
+        readers::place();
+    }
     std::process::exit(phai_fuzz::main_with(&a, readers::all, &[]));
 }
