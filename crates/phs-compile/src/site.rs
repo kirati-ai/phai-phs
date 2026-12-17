@@ -228,6 +228,10 @@ pub struct Site {
     pub build: Option<(String, i64)>,
 }
 
+/// The scheme of PHS's signature this compiler writes: the same as `phs::sign::SCHEME`, or the
+/// runtime refuses the site (apps/phs/tests checks the two agree).
+pub const SIGN_SCHEME: u32 = 1;
+
 fn rel(root: &Path, p: &Path) -> String {
     p.strip_prefix(root).unwrap_or(p).to_string_lossy().replace('\\', "/")
 }
@@ -432,6 +436,9 @@ pub fn build(site: &Site, name: &str, release: bool) -> std::result::Result<Buil
     let mut routes = String::new();
     let mut calls = String::new();
     let mut handlers = String::new();
+    // PHS's signature (LICENSE): the pages that are whole documents, and those that carry it
+    // (`SITE.sign`, checked by phs when the site starts: crates/phs/src/sign.rs)
+    let (mut documents, mut signed) = (0u32, 0u32);
 
     // layouts, checked once
     let mut layouts: BTreeMap<String, Page> = BTreeMap::new();
@@ -568,6 +575,13 @@ pub fn build(site: &Site, name: &str, release: bool) -> std::result::Result<Buil
                         },
                         None => None,
                     };
+                    let has_sign = |p: &Page| p.nodes.iter().any(|n| matches!(n, page::Node::Sign));
+                    if pg.document || layout.is_some_and(|(_, l)| l.document) {
+                        documents += 1;
+                        if has_sign(&pg) || layout.is_some_and(|(_, l)| has_sign(l)) {
+                            signed += 1;
+                        }
+                    }
                     let fields = info.structs.get("Page").cloned();
                     let data_mod = has_data.then(|| format!("crate::phs_site::{m}"));
                     gen::page(&Job { file: phs, page: &pg, layout, data_mod: data_mod.as_deref(), data_type: "Page", fields: fields.as_deref(), part: &find_part, release })
@@ -653,7 +667,7 @@ fn open_db() -> phs::Result<Db> {{\n    {open_db}\n}}\n\n\
 fn call(i: usize, req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {{\n    match i {{\n{calls}        _ => Err(phs::not_found()),\n    }}\n}}\n\n\
 {handlers}\n\
 /// The site, for `phs::run(phs_site::SITE)`.\n\
-pub const SITE: phs::Site<Db> = phs::Site {{ name: {}, routes: ROUTES, call, open_db }};\n",
+pub const SITE: phs::Site<Db> = phs::Site {{ name: {}, routes: ROUTES, call, open_db, sign: phs::sign::Seal {{ scheme: {SIGN_SCHEME}, documents: {documents}, signed: {signed} }} }};\n",
         gen::literal(build_id),
         build_at,
         gen::literal(name)
@@ -804,6 +818,11 @@ impl X { pub fn inner(&self) {} }
         assert!(site_rs.contains("Some(\"buy\") => match phs::FromForm::from_form(req)"));
         assert!(site_rs.contains("\"GET\" | \"HEAD\" => { let r = page_"));
         assert!(site_rs.contains("phs::Seg::Lit(\"สินค้า\")"));
+        // PHS's signature: one page of the four is a whole document (through its layout), and it is signed
+        assert!(site_rs.contains("sign: phs::sign::Seal { scheme: 1, documents: 1, signed: 1 }"), "{site_rs}");
+        let view = &b.files.iter().find(|(f, _)| f == "pages/product/[id]_page.rs").unwrap().1;
+        assert_eq!(view.matches("out.sign()?;").count(), 1, "{view}");
+        assert!(view.find("out.sign()?;") < view.find("</body>"), "{view}");
         assert!(write(&dir, &b).unwrap().len() >= 4);
         // nothing changed: nothing written
         assert!(write(&dir, &build(&scan(&dir).unwrap(), "test", false).unwrap()).unwrap().is_empty());

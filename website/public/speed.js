@@ -1,6 +1,6 @@
 // ภาษาไผ่ · PHS: how long phs took for a page, from its Server-Timing header (every answer of phs
-// carries "phs;dur=MS"). Shown at the bottom of every page, and measured from the visitor's machine
-// on /speed. Nothing is sent anywhere: it only reads what the browser already has.
+// carries "phs;dur=MS"), measured from the visitor's machine on /speed. The line at the end of every
+// page is PHS's own signature, written by phs itself (crates/phs/src/sign.rs), no script needed. Nothing is sent anywhere: it only reads what the browser already has.
 (function () {
   "use strict";
   function ms(v) { return v < 10 ? v.toFixed(2) : v < 100 ? v.toFixed(1) : Math.round(v).toString(); }
@@ -24,8 +24,6 @@
     if (d === null) return;
     var nodes = document.querySelectorAll(".took-n");
     for (var i = 0; i < nodes.length; i++) nodes[i].textContent = ms(d);
-    var foot = document.getElementById("took");
-    if (foot) foot.hidden = false;
   }
   function measure() {
     var live = document.getElementById("live"), btn = document.getElementById("measure"), out = document.getElementById("live-out");

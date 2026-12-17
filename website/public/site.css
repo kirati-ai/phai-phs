@@ -222,10 +222,6 @@ main, .foot, .top { position: relative; z-index: 2; }
 .nav a.lang { border-color: var(--line); color: var(--text); }
 
 /* ความเร็ว: ท้ายทุกหน้า และหน้า /speed */
-.foot .copy.took { margin-top: 18px; color: #b9c8bf; }
-.foot .copy.took + .copy.build { border-top: 0; padding-top: 0; }
-.foot .copy.took b { color: #fff; font-family: var(--mono); }
-.foot .copy.took a { color: inherit; }
 .live { margin: 28px 0 36px; padding: 22px 24px; background: var(--green-soft); border: 1px solid rgb(45 138 73 / .25); border-radius: var(--radius); }
 .live-now { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; color: var(--green-dark); }
 .live-now b { font: 700 clamp(2rem, 6vw, 2.8rem)/1.1 var(--mono); color: var(--red); }

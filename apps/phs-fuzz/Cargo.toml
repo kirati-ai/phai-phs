@@ -3,7 +3,7 @@ name = "phs-fuzz"
 version = "0.1.0"
 edition = "2021"
 publish = false
-license = "MIT"
+license-file = "../../LICENSE"
 authors = ["Phai Family by Monrak Net (Kirati Kittikhun)"]
 description = "ภาษาไผ่ · PHS: every reader at the door given changed inputs until one panics, hangs or breaks its promise (phai-fuzz as a library; a development tool, never in what is installed)"
 

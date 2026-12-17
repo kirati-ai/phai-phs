@@ -4,27 +4,27 @@ version = 4
 
 [[package]]
 name = "phai-alloc"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "phai-beneath"
-version = "0.2.0"
+version = "1.0.0"
 
 [[package]]
 name = "phai-box"
-version = "0.2.0"
+version = "1.0.0"
 
 [[package]]
 name = "phai-crypto"
-version = "0.2.0"
+version = "1.0.0"
 
 [[package]]
 name = "phai-gzip"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "phai-http"
-version = "0.2.0"
+version = "1.0.0"
 
 [[package]]
 name = "phai-phs-website"
@@ -35,18 +35,18 @@ dependencies = [
 
 [[package]]
 name = "phai-sys"
-version = "0.2.0"
+version = "1.0.0"
 
 [[package]]
 name = "phai-tls"
-version = "0.2.0"
+version = "1.0.0"
 dependencies = [
  "phai-crypto",
 ]
 
 [[package]]
 name = "phs"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "phai-alloc",
  "phai-beneath",

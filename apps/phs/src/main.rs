@@ -77,7 +77,7 @@ fn main() -> ExitCode {
             Err(phs::not_found())
         }
         static ROUTES: &[phs::Route] = &[phs::Route { segs: &[phs::Seg::Lit("boom")], file: "pages/boom.phs", open: false }];
-        phs::run(phs::Site { name: "test-site", routes: ROUTES, call: boom, open_db: || Ok(()) });
+        phs::run(phs::Site { name: "test-site", routes: ROUTES, call: boom, open_db: || Ok(()), sign: phs::sign::Seal::CODE });
         return ExitCode::SUCCESS;
     }
     let Some(cmd) = args.first() else {

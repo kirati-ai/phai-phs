@@ -30,6 +30,8 @@ pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
     out.text("</b>")?;
      } 
     out.text("\n  <button>สั่งซื้อ</button>\n</form>\n<p><a href=\"/\">กลับหน้าสินค้า</a></p>\n")?;
-    out.text("</main>\n</body>\n</html>\n")?;
+    out.text("</main>\n")?;
+    out.sign()?;
+    out.text("</body>\n</html>\n")?;
     Ok(())
 }

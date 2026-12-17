@@ -3,7 +3,7 @@ name = "phs"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
-license.workspace = true
+license-file.workspace = true
 authors.workspace = true
 description = "ภาษาไผ่ · PHS: what a site's pages run on - escaping by place, pages sent a piece at a time, requests and replies, the server on Phai's own HTTP"
 

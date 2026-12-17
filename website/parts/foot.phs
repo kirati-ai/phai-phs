@@ -4,11 +4,11 @@
       <img src="<?= BUILD.asset("/logo-3d.svg") ?>" alt="<?t "ภาษาไผ่ · PHS" | "PHS" ?>" width="180" height="97">
       <div>
         <?th ?>
-        <p class="foot-lead">ภาษาไผ่ · PHS เป็นวิทยาทาน: ใช้ฟรีทุกงาน เรียนได้ ต่อยอดได้ (MIT) พัฒนาโดยครอบครัวไผ่ของ <a href="https://www.monrak.net/">Monrak Net</a>
+        <p class="foot-lead">ภาษาไผ่ · PHS เป็นวิทยาทาน: ใช้ฟรีทุกงาน เรียนได้ ต่อยอดได้ (ใบอนุญาตไผ่ 1.0: ของที่สร้างด้วย PHS ขายได้ฟรี ทุกหน้าที่เว็บส่งออกไปมีลายเซ็นของ PHS) พัฒนาโดยครอบครัวไผ่ของ <a href="https://www.monrak.net/">Monrak Net</a>
         เราได้เรียนรู้มากมายจากซอฟต์แวร์ของคนอื่น จึงให้ซอฟต์แวร์ตระกูลไผ่คืนกลับไป</p>
         <p class="foot-note">ตอนนี้เป็น<b>รุ่นทดสอบ <?= version().0 ?></b> ยังไม่ออกรุ่นจริง ทุกการเปลี่ยนแปลงและการแก้บั๊กบันทึกพร้อมวันที่ใน <a href="/changes">ความเปลี่ยนแปลง</a></p>
         <?en ?>
-        <p class="foot-lead">PHS is given as a gift: free for any work, to learn from and to build on (MIT), made by the Phai family of <a href="https://www.monrak.net/">Monrak Net</a>.
+        <p class="foot-lead">PHS is given as a gift: free for any work, to learn from and to build on (the Phai License 1.0: what you make with PHS you may sell, and every page a site sends carries PHS's signature), made by the Phai family of <a href="https://www.monrak.net/">Monrak Net</a>.
         We have learned so much from other people's software; the Phai family of software is our way of giving back.</p>
         <p class="foot-note">This is <b>test version <?= version().0 ?></b>, not released yet. Every change and every fix is written down with its date in <a href="/changes">Changes</a>.</p>
         <?/lang ?>
@@ -39,12 +39,11 @@
       </div>
       <div>
         <h4><?t "สิทธิ์" | "Rights" ?></h4>
-        <span>MIT License</span>
+        <span><?t "ใบอนุญาตไผ่ 1.0 (ใช้ฟรี ลายเซ็นท้ายหน้า)" | "Phai License 1.0 (free to use, the signature at the end of each page)" ?></span>
         <span><?t "ชื่อและโลโก้ภาษาไผ่ เป็นของ Monrak Net" | "The PHS name and logo belong to Monrak Net" ?></span>
       </div>
     </div>
     <p class="copy">Copyright © 2026 Phai Family by Monrak Net (<?t "กีรติ กิจติคุณ" | "Kirati Kittikhun" ?>) · <?t "ภาษาไผ่ พัฒนาด้วยภาษา Rust · เว็บนี้เขียนด้วยภาษาไผ่" | "PHS is made in Rust · this site is written in PHS" ?></p>
-    <p class="copy took" id="took" hidden><?t "หน้านี้ phs สร้างใน" | "phs made this page in" ?> <b class="took-n"></b> <?t "มิลลิวินาที" | "ms" ?> · <a href="/speed"><?t "วัดอย่างไร" | "how it is measured" ?></a></p>
     <p class="copy build" title="<?t "รหัสรุ่นคำนวณจากทุกไฟล์ของเว็บ เปลี่ยนเมื่อเว็บเปลี่ยน" | "The build id comes from every file of the site and changes whenever the site does" ?>"><?t "รุ่นเว็บ" | "Site build" ?> <code><?= BUILD.id ?></code> · <?t "build เมื่อ" | "built" ?> <?phs if req.lang() == "en" { ?><?= BUILD.utc() ?><?phs } else { ?><?= BUILD.thai() ?><?phs } ?></p>
   </div>
 </footer>

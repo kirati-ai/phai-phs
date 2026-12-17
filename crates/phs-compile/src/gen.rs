@@ -237,6 +237,8 @@ fn node(w: &mut W, job: &Job, file: &str, n: &Node) -> Result<()> {
         Node::Csrf(false) => w.push("    out.text(&req.csrf_field())?;\n"),
         Node::Csrf(true) => w.push("    out.csrf_for_action(req)?;\n"),
         Node::Nonce => w.push("    out.text(&req.nonce_attr())?;\n"),
+        // PHS's signature (crates/phs/src/sign.rs, LICENSE)
+        Node::Sign => w.push("    out.sign()?;\n"),
     }
     Ok(())
 }

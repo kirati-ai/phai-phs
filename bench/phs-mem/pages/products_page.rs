@@ -42,6 +42,8 @@ pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
     out.text(">const products = ")?;
     out.script(&( products.len() ))?;
     out.text(";</script>\n")?;
-    out.text("</main>\n<footer>ภาษาไผ่ พัฒนาด้วยภาษา Rust · หน้านี้สร้างจาก <code>.phs</code></footer>\n</body>\n</html>\n")?;
+    out.text("</main>\n<footer>ภาษาไผ่ พัฒนาด้วยภาษา Rust · หน้านี้สร้างจาก <code>.phs</code></footer>\n")?;
+    out.sign()?;
+    out.text("</body>\n</html>\n")?;
     Ok(())
 }

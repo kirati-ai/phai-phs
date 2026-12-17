@@ -5,7 +5,7 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 authors.workspace = true
-license.workspace = true
+license-file.workspace = true
 
 [dependencies]
 # where a value lands in HTML, read as phs build reads it (one tokenizer for both)

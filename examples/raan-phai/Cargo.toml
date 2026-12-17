@@ -5,7 +5,7 @@ name = "raan-phai"
 version = "0.1.0"
 edition = "2021"
 publish = false
-license = "MIT"
+license-file = "../../LICENSE"
 
 [package.metadata.phs]
 title = "ร้านไผ่"

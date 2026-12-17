@@ -3,7 +3,7 @@ name = "phs-form"
 version = "0.1.0"
 edition = "2021"
 publish = false
-license = "MIT"
+license-file = "../../LICENSE"
 authors = ["Phai Family by Monrak Net (Kirati Kittikhun)"]
 description = "ภาษาไผ่ · PHS: เว็บฟอร์มไผ่ - a form Phai Studio designs (.phf, platform = \"phs\") as a page of a site: plain HTML, a button posts back and calls the form's method, a table bound to the site's database shown a page at a time"
 

@@ -394,6 +394,10 @@ impl<W: Write> crate::out::Wire for FcgiWire<'_, W> {
     fn started(&self) -> bool {
         self.started
     }
+
+    fn began(&self) -> Option<std::time::Instant> {
+        self.began
+    }
 }
 
 /// Reads a CGI response from STDOUT records, for tests and for the asking side: status, fields, body.

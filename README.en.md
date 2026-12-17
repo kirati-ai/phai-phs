@@ -236,6 +236,15 @@ Every confirmed vulnerability gets a test that attacks it before it is fixed, th
 
 ## 7. Getting started
 
+**Install (0.3.0)**: the packages are made into `out/package/` by `sh tools/installers.sh` (docs/release.md step 8):
+
+- **Linux** (x86_64 or ARM64: Alpine, Phai OS, Debian, Ubuntu, Fedora): `tar xzf phs-0.3.0-linux-x86_64.tar.gz && cd phs-0.3.0-linux-x86_64 && sudo sh install.sh`
+  puts `phs` in `/usr/local/bin`, makes the user `phs`, `/etc/phs`, `/var/lib/phs`, `/var/log/phs` and the systemd or OpenRC service; without sudo, `~/.local/bin/phs` to write sites with.
+  Running it again with a newer package upgrades in place and never writes over settings; `sh install.sh --uninstall` takes away only what it put (`--purge` sites and data too).
+- **Windows** x86_64: unzip `phs-0.3.0-windows-x86_64.zip` and put the folder on PATH (a setup.exe waits on Phai Studio: phai-studio docs/requests.md).
+
+Every page a PHS site serves carries a small signature at its end, "This page was made by PHS in X ms · how it is measured", as the Phai License 1.0 (LICENSE) asks.
+
 ```
 phs new myshop          create a new site
 phs dev                 run it, see changes on save
@@ -269,4 +278,4 @@ The whole plan: [docs/blueprint.md](docs/blueprint.md) · where the work stands:
 
 ---
 
-<p align="center">ภาษาไผ่ · PHS, made with Rust · MIT License (except the two files NOTICE names) · part of <b>Phai</b>: software that runs on our own machines and depends on no one</p>
+<p align="center">ภาษาไผ่ · PHS, made with Rust · Phai License 1.0: free to use, change and share keeping the name and PHS's signature at the end of every page; what you make with PHS you may sell; selling PHS itself needs the owner's signed licence (except the two files NOTICE names) · part of <b>Phai</b>: software that runs on our own machines and depends on no one</p>

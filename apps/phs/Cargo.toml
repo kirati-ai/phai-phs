@@ -3,7 +3,7 @@ name = "phs-cli"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
-license.workspace = true
+license-file.workspace = true
 authors.workspace = true
 description = "ภาษาไผ่ · PHS: the phs program - new, build, check, dev (docs/blueprint.md 3.1)"
 

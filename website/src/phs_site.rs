@@ -6,7 +6,7 @@ pub mod site;
 pub type Db = ();
 
 /// Which build of the site this is (phs build writes it from what the site is made of).
-pub const BUILD: phs::Build = phs::Build { id: "752712b469d4", at: 1797427188 };
+pub const BUILD: phs::Build = phs::Build { id: "b7742cf2003a", at: 1797508428 };
 
 /// What every page and `.rs` of this site sees.
 pub mod prelude {
@@ -327,4 +327,4 @@ fn page_27(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Resul
 }
 
 /// The site, for `phs::run(phs_site::SITE)`.
-pub const SITE: phs::Site<Db> = phs::Site { name: "phai-phs-website", routes: ROUTES, call, open_db };
+pub const SITE: phs::Site<Db> = phs::Site { name: "phai-phs-website", routes: ROUTES, call, open_db, sign: phs::sign::Seal { scheme: 1, documents: 27, signed: 27 } };

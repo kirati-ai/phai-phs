@@ -3,7 +3,7 @@ name = "phs-convert-db"
 version = "0.1.0"
 edition = "2021"
 publish = false
-license = "MIT"
+license-file = "../../LICENSE"
 authors = ["Phai Family by Monrak Net (Kirati Kittikhun)"]
 description = "phs convert-db: a MySQL / MariaDB database (a running server, or a dump) made a phai-sql file, through phai-sql's own import (Phai Studio's docs/phs_blueprint.md พ4 ก2)"
 

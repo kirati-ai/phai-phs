@@ -184,6 +184,8 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     out.text("    </div>\n  </div>\n</section>\n")?;
     out.text("</main>\n")?;
     crate::phs_site::part_2_foot_part::render(req, out)?;
-    out.text("\n</body>\n</html>\n")?;
+    out.text("\n")?;
+    out.sign()?;
+    out.text("</body>\n</html>\n")?;
     Ok(())
 }

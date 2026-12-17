@@ -184,6 +184,11 @@ pub struct Tokenizer {
     pub scripts: Vec<usize>,
     /// Where in `open` the last `<form method="post">` went (forms do not nest).
     post_form_at: Option<usize>,
+    /// Where, in the text last fed, each `</body>` end tag ended: PHS's signature goes before the
+    /// last of the page (crates/phs/src/sign.rs). Cleared by each [`Tokenizer::feed`].
+    pub body_ends: Vec<usize>,
+    /// A tag of a whole document was read (`<html>`, `<head>`, `<body>` or their end tags).
+    pub document: bool,
 }
 
 const JS_REGEX_WORDS: [&str; 14] = ["return", "throw", "case", "else", "typeof", "void", "delete", "in", "of", "instanceof", "yield", "await", "new", "do"];
@@ -319,6 +324,8 @@ impl Tokenizer {
             forms_ended: Vec::new(),
             scripts: Vec::new(),
             post_form_at: None,
+            body_ends: Vec::new(),
+            document: false,
         }
     }
 
@@ -328,6 +335,7 @@ impl Tokenizer {
         self.post_forms.clear();
         self.forms_ended.clear();
         self.scripts.clear();
+        self.body_ends.clear();
         self.fed = 0;
         for c in text.chars() {
             self.fed += c.len_utf8();
@@ -759,7 +767,13 @@ impl Tokenizer {
     fn emit_tag(&mut self, self_closing: bool) {
         self.st = St::Data;
         let name = self.tag.clone();
+        if matches!(name.as_str(), "html" | "head" | "body") {
+            self.document = true;
+        }
         if self.end_tag {
+            if name == "body" {
+                self.body_ends.push(self.fed);
+            }
             self.close(&name);
             return;
         }

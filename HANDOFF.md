@@ -1371,3 +1371,30 @@ changed: crates/phs's server files (the memory-budget work was under way).
   2. build ชุดซอร์สบน Linux เอง (ต้องลง Rust ในเครื่องทดสอบ = โหลด: รอเจ้านาย) และ `phs serve` บนเครื่อง ARM64 จริง
   3. phai-tls มี client สองทาง (`Tls` เดิมของ phai-os และ `client::connect` ที่ยกจาก PHS): ควรรวมเป็นทางเดียวใน phai-os
   4. phs-db ใช้ phai-ssh ของ phai-os ตรง ๆ: phai-data ของ Studio มี feature `ssh` ของมันเองแล้ว อาจใช้ทางนั้นแทน
+
+## 2026-12-17: ลายเซ็นของ PHS ท้ายทุกหน้า และใบอนุญาตไผ่ 1.0, รุ่น 0.3.0 (Studio's session, sub-agent)
+
+เจ้านาย: "ใครที่รันด้วย phs มันจะมีลายเซ็นท้ายไฟล์ และลิ้งมาที่ https://phai-phs.monrak.net ด้วยทุกครั้ง", "มันเป็น license ของ phs
+ถ้าไม่อยากได้ ก้ไปหาวิธีอื่นเอา คลิกมาตรงนี้ https://phai-phs.monrak.net/speed", "เอาตามนี้", "เอาไว้ตรงกลางนะ ตาม theme ของเว้บนั้นๆ",
+"ทำให้เล็กๆ ไม่ขวางหูขวางตา" แล้ว "เอาเป็น เวอร์ชั่นใหม่ไปเลย" (decisions.md 2026-12-17 สองแถว, blueprint ข้อ 3.5)
+
+- **บรรทัด** (`crates/phs/src/sign.rs`): `<link rel="stylesheet" href="/__phs/sign.css?v=1"><p class="phs-sign" align="center"><small>หน้านี้ PHS
+  สร้างใน <b>0.44</b> มิลลิวินาที · <a href="https://phai-phs.monrak.net/speed">วัดอย่างไร</a></small></p>` (หน้าที่ `<html lang>` ไม่ใช่ th:
+  "This page was made by PHS in <b>X</b> ms · how it is measured") ก่อน `</body>` ตัวสุดท้าย X เป็นเวลาจริงตั้งแต่คำขอพร้อม
+  (`Wire::began`) ถึงตอนเขียนบรรทัด หน้าตาจาก `/__phs/sign.css` ที่ทุกเว็บส่งเอง (0.8rem, opacity .65, กลาง, position static, ไม่ตั้งสี)
+- **ปิดไม่ได้ สามชั้น:** phs-compile ใส่ `Node::Sign` → `out.sign()?;` ก่อน `</body>` ตัวสุดท้ายของหน้าและ layout ที่เป็นเอกสาร (ไม่มีก็ท้ายไฟล์;
+  part และชิ้นส่วนไม่มี) และเขียน `sign: phs::sign::Seal { scheme, documents, signed }` ลง `SITE`; `phs::serve` ไม่รันเว็บที่ Seal ขาด
+  หรือ scheme ไม่ตรง (ข้อความไทยและอังกฤษ); `Out::finish` และ `send_reply` ใส่ให้เองเมื่อเอกสารทั้งหน้าไม่มี (โค้ดที่ compile ถูกแก้, `Reply::html`,
+  หน้า PHP ที่แปลง, 404/403 ของ phs) `phs::Site` จึงมี field ใหม่ `sign` (เว็บที่เขียนในโค้ดใช้ `Seal::CODE`)
+- **ไม่ใส่:** ไม่ใช่ text/html, 1xx/204/205/206/3xx/304, `Content-Disposition: attachment`, body บีบอัด, ไฟล์ใน `public/` (รวม .html: ส่งตามที่เป็น
+  ตัดสินแล้ว), HEAD (ไม่มี body), ชิ้นส่วนที่ไม่ใช่เอกสาร (ตัดสินจากเนื้อคำตอบ ไม่ใช่ header HX-Request หรือ Sec-Fetch-Dest: hx-boost ได้หน้าเต็มจึงมีลายเซ็น)
+- **ใบอนุญาต:** LICENSE เป็น "ใบอนุญาตไผ่ 1.0 · Phai License 1.0" (ไทยก่อน อังกฤษตาม ไม่อิงข้อความ GPL: ใช้ฟรี; แก้และแบ่งปันได้ฟรีโดยคงลิขสิทธิ์ ใบอนุญาต ชื่อโครงการ และลายเซ็นท้ายหน้า; ของที่สร้างขายได้ฟรี รวม runtime ในตัว; ขายตัว PHS เองหรือเปลี่ยนชื่อแล้วขายต้องมีหนังสือที่ กีรติ กิจติคุณ ลงนาม; ไม่รับประกัน), NOTICE, Cargo.toml ทุก crate ของ PHS ใช้ `license-file`
+  (crate ของ phai-os ไม่เปลี่ยน), README, หน้าเว็บ (ท้ายหน้า "สิทธิ์") ; บรรทัด "หน้านี้ phs สร้างใน" เดิมของเว็บ (foot.phs + speed.js) เอาออก ใช้ของ engine แทน
+- **รุ่น 0.3.0:** workspace และ phs-db เป็น 0.3.0, CHANGELOG (หน้า "ความเปลี่ยนแปลง" อ่านจากไฟล์นี้), blueprint 3.5 เลขรุ่นเขียนใหม่ตามที่ใช้จริง
+- **ไฟล์ที่ phs เขียน** ของ website, website/examples/*, examples/raan-phai และ bench/phs-mem build ใหม่ด้วย phs 0.3.0 (มี `out.sign()` และ Seal)
+- **Test** (Windows, debug, CARGO_TARGET_DIR=out/sig-target): workspace 341 ผ่าน 0 ตก 2 ข้าม (ใหม่: phs-compile 3, sign.rs 9, out.rs 4, tests/sign.rs 6:
+  ทุกหน้าเต็มมีครั้งเดียวในภาษาของหน้า, เวลาจริง (หน้า 30 ms บอก ≥ 30 ms), JSON/ไฟล์/redirect/HEAD/304/download/htmx ไม่มี, CSP `style-src 'self'`,
+  หน้า 16 MB แบบ chunked มีที่ท้าย, Seal ขาดหรือ scheme อื่นไม่รัน) ; หน้า 20 MB ใน Out ถือไว้ไม่เกิน 64 KiB
+- **ภาพ:** เว็บ phai-phs (ธีมมืด ไทย/อังกฤษ) และร้านไผ่ (ธีมสว่าง) จาก build ใน out/sig-sites ในเบราว์เซอร์ของแอป: บรรทัดเล็ก กลาง จาง ลิงก์สีของเว็บ
+- **ยังเหลือ:** ลงนามตัว `phs` ที่ออก (docs/release.md ข้อ 6): ใช้ phai-update ของ phai-os ได้เมื่อ ป4 ส่วนสุดท้ายเสร็จ, Authenticode บน Windows ยังไม่มี;
+  CSS ของเว็บที่ตั้งใจซ่อน `.phs-sign` ซ่อนได้ทางเทคนิค ใบอนุญาตห้าม (บอกใน LICENSE); เว็บจริงบน VPS ยังเป็นรุ่นเดิมจนเจ้านายสั่ง deploy

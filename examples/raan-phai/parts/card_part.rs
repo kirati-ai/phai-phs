@@ -5,11 +5,11 @@ use crate::phs_site::prelude::*;
 
 pub fn render(part: &Part, req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     out.text("<a class=\"card\" href=\"")?;
-    out.url(&( part.url() ))?;
+    phs_put_url!(out, ( part.url() ))?;
     out.text("\">\n  <strong>")?;
-    out.value(&( part.name ))?;
+    phs_put!(out, ( part.name ))?;
     out.text("</strong>\n  <span>")?;
-    out.value(&( baht(part.price) ))?;
+    phs_put!(out, ( baht(part.price) ))?;
     out.text("</span>\n</a>")?;
     Ok(())
 }

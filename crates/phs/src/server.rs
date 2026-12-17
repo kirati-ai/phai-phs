@@ -31,6 +31,10 @@ pub struct Site<D: 'static> {
     pub call: fn(usize, &mut Request, &D, &mut Answer) -> Result<()>,
     /// Opens the site's database, once for each thread.
     pub open_db: fn() -> Result<D>,
+    /// What phs-compile says of PHS's signature in the site's pages (crate::sign, LICENSE): a
+    /// site whose pages lack it is not served ([`serve`]). [`crate::sign::Seal::CODE`] for a
+    /// site written in code.
+    pub sign: crate::sign::Seal,
 }
 
 impl<D> Clone for Site<D> {
@@ -353,6 +357,12 @@ fn send_reply(wire: &mut dyn Wire, r: Reply, root: &std::path::Path) -> io::Resu
             crate::web_app::inject(b);
         }
     }
+    // a whole page made in code (Reply::html, a page converted from PHP, phs's own 403 and 404)
+    // carries PHS's signature as a compiled page does (crate::sign); a file sent as it is never
+    if let Body::Bytes(b) = &mut body {
+        let took = wire.began().map(|t| t.elapsed()).unwrap_or_default();
+        crate::sign::into_body(r.status, &fields, b, took);
+    }
     match body {
         Body::Bytes(b) => {
             wire.head(r.status, &fields, Some(b.len() as u64))?;
@@ -610,6 +620,10 @@ impl Wire for HttpWire<'_> {
     fn started(&self) -> bool {
         self.started
     }
+
+    fn began(&self) -> Option<Instant> {
+        self.began
+    }
 }
 
 /// What a thread is doing, for the watch over pages that never end. One word, `(since << 2) |
@@ -761,6 +775,10 @@ struct Shared<D: 'static> {
 
 /// Starts serving `site` and returns at once.
 pub fn serve<D: 'static>(site: Site<D>, mut cfg: Config) -> io::Result<Server> {
+    // PHS's signature is part of its licence: a site compiled without it is not served (crate::sign)
+    if let Err(why) = site.sign.check() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, why));
+    }
     // FastCGI believes what the web server says of the visitor (its address, HTTPS): only the
     // web servers in --trust-proxy may speak it (Fable's review F-05)
     if cfg.fastcgi && cfg.trust_proxy.is_empty() {
@@ -2241,6 +2259,15 @@ fn answer<D: 'static>(shared: &Shared<D>, http: phai_http::Request, form: Option
     }
     if cfg.dev && http.path == "/__phs/id" {
         return send_reply(wire, Reply::text(shared.build_id.clone()).with("Cache-Control", "no-store"), &cfg.root).is_ok();
+    }
+    // the signature's look (crate::sign): every site serves it, a year in the cache
+    if http.path == crate::sign::CSS_PATH && matches!(http.method.as_str(), "GET" | "HEAD") {
+        let r = Reply {
+            status: 200,
+            fields: vec![("Content-Type".into(), "text/css; charset=utf-8".into()), ("Cache-Control".into(), "public, max-age=31536000, immutable".into())],
+            body: Body::Bytes(crate::sign::CSS.as_bytes().to_vec()),
+        };
+        return send_reply(wire, r, &cfg.root).is_ok();
     }
     if cfg.dev && http.path == "/__phs/dev.js" {
         return send_reply(wire, Reply::text(DEV_JS).with("Content-Type", "text/javascript; charset=utf-8").with("Cache-Control", "no-store"), &cfg.root).is_ok();

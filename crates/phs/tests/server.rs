@@ -164,7 +164,7 @@ fn call(i: usize, req: &mut Request, _db: &(), ans: &mut Answer) -> Result<()> {
 }
 
 fn site() -> Site<()> {
-    Site { name: "test", routes: ROUTES, call, open_db: || Ok(()) }
+    Site { name: "test", routes: ROUTES, call, open_db: || Ok(()), sign: phs::sign::Seal::CODE }
 }
 
 fn start(cfg: Config) -> (phs::Server, String) {
@@ -1032,7 +1032,7 @@ fn a_page_that_panics_lets_its_database_go() {
     fn call_db(i: usize, req: &mut Request, _db: &usize, ans: &mut Answer) -> Result<()> {
         call(i, req, &(), ans)
     }
-    let site = Site { name: "db", routes: ROUTES, call: call_db, open_db: || Ok(OPENS.fetch_add(1, std::sync::atomic::Ordering::SeqCst)) };
+    let site = Site { name: "db", routes: ROUTES, call: call_db, open_db: || Ok(OPENS.fetch_add(1, std::sync::atomic::Ordering::SeqCst)), sign: phs::sign::Seal::CODE };
     let s = phs::serve(site, Config { listen: "127.0.0.1:0".into(), root: std::env::temp_dir(), threads: 1, ..Config::default() }).unwrap();
     let a = s.addr.to_string();
     let opens = || OPENS.load(std::sync::atomic::Ordering::SeqCst);

@@ -24,6 +24,8 @@ pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
     out.text("</li>\n")?;
      } 
     out.text("</ul>\n")?;
-    out.text("</main>\n</body>\n</html>\n")?;
+    out.text("</main>\n")?;
+    out.sign()?;
+    out.text("</body>\n</html>\n")?;
     Ok(())
 }

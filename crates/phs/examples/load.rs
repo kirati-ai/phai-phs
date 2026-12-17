@@ -41,7 +41,7 @@ fn call(_i: usize, _req: &mut Request, _db: &(), ans: &mut Answer) -> Result<()>
 }
 
 fn site() -> Site<()> {
-    Site { name: "load", routes: ROUTES, call, open_db: || Ok(()) }
+    Site { name: "load", routes: ROUTES, call, open_db: || Ok(()), sign: phs::sign::Seal::CODE }
 }
 
 #[derive(Default)]

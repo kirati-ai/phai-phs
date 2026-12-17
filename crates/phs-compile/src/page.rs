@@ -33,6 +33,10 @@ pub enum Node {
     Csrf(bool),
     /// ` nonce="..."` inside a `<script>` start tag.
     Nonce,
+    /// PHS's signature (crates/phs/src/sign.rs, LICENSE): just before the last `</body>` of a
+    /// page or layout that is a whole document, else at its end. Always: there is no way to
+    /// leave it out.
+    Sign,
 }
 
 /// What kind of file a page is: a layout holds one `<?slot ?>`, a page or part none.
@@ -51,6 +55,9 @@ pub struct Page {
     /// How many of the first nodes are `let` statements that come before any text: with a layout
     /// they run first, so the layout sees them (`<?= title ?>` in the layout's `<title>`).
     pub lets_first: usize,
+    /// The file is a whole HTML document (a doctype, `<html>`, `<head>` or `<body>`): it carries
+    /// [`Node::Sign`] (a part never does).
+    pub document: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,6 +123,12 @@ pub fn parse(src: &str, kind: FileKind) -> Result<Page> {
                     }
                 }
                 marks.extend(html.scripts.iter().map(|&a| (a, Node::Nonce)));
+                // before each `</body>` (its `<`, found back from where the tag ended): all but
+                // the last of the file are taken away at the end
+                for &end in &html.body_ends {
+                    let at = end_tag_start(&t[..end]);
+                    marks.push((at, Node::Sign));
+                }
                 marks.sort_by_key(|(a, _)| *a);
                 let mut from = 0;
                 for (at, node) in marks {
@@ -236,7 +249,40 @@ pub fn parse(src: &str, kind: FileKind) -> Result<Page> {
     if kind == FileKind::Layout && slots == 0 {
         return Err(Error::new(Pos::new(1, 1), "layout ต้องมี <?slot ?> บอกที่ที่หน้าลง", "a layout needs a <?slot ?> where the page goes"));
     }
-    Ok(Page { nodes, layout, lets_first })
+    // PHS's signature: once, before the file's last `</body>`; a document without one has it at
+    // its end; a part, or a page that is not a document (a fragment for htmx), has none
+    let doctype = nodes.iter().any(|n| matches!(n, Node::Text(t) if t.to_ascii_lowercase().contains("<!doctype")));
+    let document = kind != FileKind::Part && (html.document || doctype);
+    let last = nodes.iter().rposition(|n| matches!(n, Node::Sign));
+    let mut kept: Vec<Node> = Vec::with_capacity(nodes.len());
+    let mut joined = false;
+    for (i, n) in nodes.into_iter().enumerate() {
+        match n {
+            Node::Sign if !(document && Some(i) == last) => joined = true,
+            // the text on either side of a mark taken away is one text again
+            Node::Text(t) if joined && matches!(kept.last(), Some(Node::Text(_))) => {
+                if let Some(Node::Text(before)) = kept.last_mut() {
+                    before.push_str(&t);
+                }
+                joined = false;
+            }
+            n => {
+                joined = false;
+                kept.push(n);
+            }
+        }
+    }
+    let mut nodes = kept;
+    if document && last.is_none() {
+        nodes.push(Node::Sign);
+    }
+    Ok(Page { nodes, layout, lets_first, document })
+}
+
+/// Where the end tag that ends `text` begins: its last `</` (`</body >`, `</BODY>`), or the end
+/// when none is there (the tag began in text before a tag of phs).
+fn end_tag_start(text: &str) -> usize {
+    text.rfind("</").unwrap_or(text.len())
 }
 
 /// Checks a value's Rust and gives the place it falls.
@@ -373,6 +419,7 @@ mod tests {
                 Node::Csrf(false) => "Csrf".into(),
                 Node::Csrf(true) => "CsrfFor".into(),
                 Node::Nonce => "Nonce".into(),
+                Node::Sign => "Sign".into(),
             })
             .collect()
     }
@@ -573,5 +620,44 @@ mod tests {
         ] {
             assert!(!nodes(src).iter().any(|n| n == "Csrf"), "{src}");
         }
+    }
+
+    #[test]
+    fn the_signature_goes_before_the_last_body_end() {
+        // PHS's signature (crates/phs/src/sign.rs): once, before the file's last </body>
+        assert_eq!(nodes("<!doctype html><html><body><p>x</p></body></html>\n"), ["T<!doctype html><html><body><p>x</p>", "Sign", "T</body></html>\n"]);
+        assert_eq!(nodes("<html><BODY>a</BODY >b</body></html>"), ["T<html><BODY>a</BODY >b", "Sign", "T</body></html>"]);
+        // one in each arm of an if: only the last is kept, the runtime signs the other way
+        let n = nodes("<html><?phs if a { ?><body>x</body><?phs } else { ?><body>y</body><?phs } ?></html>");
+        assert_eq!(n.iter().filter(|x| *x == "Sign").count(), 1, "{n:?}");
+        assert_eq!(n[n.iter().position(|x| x == "Sign").unwrap() + 1], "T</body>");
+        assert!(n.iter().position(|x| x == "Sign") > n.iter().position(|x| x.starts_with("S:} else")), "{n:?}");
+        // a </body> inside a script or a comment is not the page's
+        let n = nodes("<html><body><script>var s = \"</body>\";</script><!-- </body> --><p>z</p></body></html>");
+        assert_eq!(n[n.iter().position(|x| x == "Sign").unwrap() - 1], "T>var s = \"</body>\";</script><!-- </body> --><p>z</p>", "{n:?}");
+    }
+
+    #[test]
+    fn a_document_without_a_body_end_is_signed_at_its_end() {
+        let n = nodes("<!DOCTYPE html>\n<title>t</title>\n<p><?= x ?></p>\n");
+        assert_eq!(n.last().map(String::as_str), Some("Sign"), "{n:?}");
+        let p = parse("<?phs let a = 1; ?>\n<!doctype html><p>x</p>", FileKind::Page).unwrap();
+        assert!(p.document && matches!(p.nodes.last(), Some(Node::Sign)));
+    }
+
+    #[test]
+    fn fragments_and_parts_are_not_signed() {
+        for src in ["<div class=card><?= x ?></div>", "<tr><td>1</td></tr>", "<p>&lt;/body&gt; in words</p>", ""] {
+            let p = parse(src, FileKind::Page).unwrap();
+            assert!(!p.document && !p.nodes.iter().any(|n| matches!(n, Node::Sign)), "{src}");
+        }
+        // a part is never signed, even one with a </body> (its page or layout is)
+        let p = parse("<p>x</p></body>", FileKind::Part).unwrap();
+        assert!(!p.document && !p.nodes.iter().any(|n| matches!(n, Node::Sign)));
+        // a page in a layout: the layout carries it
+        let page = parse("<?phs layout \"main\" ?>\n<p>x</p>", FileKind::Page).unwrap();
+        assert!(!page.document && !page.nodes.iter().any(|n| matches!(n, Node::Sign)));
+        let l = parse("<!doctype html><html><body><?slot ?></body></html>", FileKind::Layout).unwrap();
+        assert!(l.document && l.nodes.iter().filter(|n| matches!(n, Node::Sign)).count() == 1);
     }
 }

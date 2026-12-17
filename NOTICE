@@ -1,8 +1,13 @@
 ภาษาไผ่ · PHS (Phai Hypertext Server)
 Copyright (c) 2026 Phai Family by Monrak Net (Kirati Kittikhun)
 
-ทุกไฟล์ใน repository นี้ใช้ใบอนุญาต MIT (ไฟล์ LICENSE) ยกเว้นไฟล์ต่อไปนี้
-Every file in this repository is under the MIT License (the file LICENSE), except:
+ทุกไฟล์ใน repository นี้ใช้ใบอนุญาตไผ่ 1.0 (ไฟล์ LICENSE): ใช้ฟรี แก้และแบ่งปันได้ฟรีโดยคงชื่อโครงการ ใบอนุญาต
+และลายเซ็นของ PHS ท้ายทุกหน้า HTML (crates/phs/src/sign.rs); ของที่สร้างด้วย PHS ขายได้ฟรี; ขายตัวโครงการเอง
+หรือเปลี่ยนชื่อแล้วขาย ต้องมีหนังสือที่ กีรติ กิจติคุณ ลงนาม ยกเว้นไฟล์ต่อไปนี้
+Every file in this repository is under the Phai License 1.0 (the file LICENSE): free to use, free to
+modify and share keeping the project's name, the licence and PHS's signature on every HTML page
+(crates/phs/src/sign.rs); what you make with PHS you may sell freely; selling the project itself,
+or renaming it and selling it, needs a written licence signed by Kirati Kittikhun. Except:
 
   manual/public/help.css
   manual/public/help.js
@@ -11,3 +16,9 @@ Every file in this repository is under the MIT License (the file LICENSE), excep
 คือ PolyForm Perimeter License 1.0.1 (ไฟล์ LICENSES/PolyForm-Perimeter-1.0.1.md)
 These two files give the manual its look; they come from Phai Studio and are under
 Phai Studio's license, the PolyForm Perimeter License 1.0.1 (LICENSES/PolyForm-Perimeter-1.0.1.md).
+
+crate ของ phai-os ที่ PHS อ่านจาก ../phai-os/crates (หรือ vendor/phai-os ในชุดซอร์ส): phai-http, phai-tls,
+phai-crypto, phai-ssh, phai-sys, phai-beneath, phai-box, phai-tar, phai-fw ใช้ใบอนุญาตของ phai-os เอง
+(LICENSE ที่มากับมัน)
+phai-os's crates that PHS reads by path (phai-http, phai-tls, phai-crypto, phai-ssh, phai-sys,
+phai-beneath, phai-box, phai-tar, phai-fw) stay under phai-os's own licence (the LICENSE they carry).

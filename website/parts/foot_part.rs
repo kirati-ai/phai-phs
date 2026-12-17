@@ -9,11 +9,11 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     phs_put!(out, (req.tr("ภาษาไผ่ · PHS", "PHS")))?;
     out.text("\" width=\"180\" height=\"97\">\n      <div>\n")?;
     if req.lang() == "th" {
-    out.text("        <p class=\"foot-lead\">ภาษาไผ่ · PHS เป็นวิทยาทาน: ใช้ฟรีทุกงาน เรียนได้ ต่อยอดได้ (MIT) พัฒนาโดยครอบครัวไผ่ของ <a href=\"https://www.monrak.net/\">Monrak Net</a>\n        เราได้เรียนรู้มากมายจากซอฟต์แวร์ของคนอื่น จึงให้ซอฟต์แวร์ตระกูลไผ่คืนกลับไป</p>\n        <p class=\"foot-note\">ตอนนี้เป็น<b>รุ่นทดสอบ ")?;
+    out.text("        <p class=\"foot-lead\">ภาษาไผ่ · PHS เป็นวิทยาทาน: ใช้ฟรีทุกงาน เรียนได้ ต่อยอดได้ (ใบอนุญาตไผ่ 1.0: ของที่สร้างด้วย PHS ขายได้ฟรี ทุกหน้าที่เว็บส่งออกไปมีลายเซ็นของ PHS) พัฒนาโดยครอบครัวไผ่ของ <a href=\"https://www.monrak.net/\">Monrak Net</a>\n        เราได้เรียนรู้มากมายจากซอฟต์แวร์ของคนอื่น จึงให้ซอฟต์แวร์ตระกูลไผ่คืนกลับไป</p>\n        <p class=\"foot-note\">ตอนนี้เป็น<b>รุ่นทดสอบ ")?;
     phs_put!(out, ( version().0 ))?;
     out.text("</b> ยังไม่ออกรุ่นจริง ทุกการเปลี่ยนแปลงและการแก้บั๊กบันทึกพร้อมวันที่ใน <a href=\"/changes\">ความเปลี่ยนแปลง</a></p>\n")?;
     } else if req.lang() == "en" {
-    out.text("        <p class=\"foot-lead\">PHS is given as a gift: free for any work, to learn from and to build on (MIT), made by the Phai family of <a href=\"https://www.monrak.net/\">Monrak Net</a>.\n        We have learned so much from other people's software; the Phai family of software is our way of giving back.</p>\n        <p class=\"foot-note\">This is <b>test version ")?;
+    out.text("        <p class=\"foot-lead\">PHS is given as a gift: free for any work, to learn from and to build on (the Phai License 1.0: what you make with PHS you may sell, and every page a site sends carries PHS's signature), made by the Phai family of <a href=\"https://www.monrak.net/\">Monrak Net</a>.\n        We have learned so much from other people's software; the Phai family of software is our way of giving back.</p>\n        <p class=\"foot-note\">This is <b>test version ")?;
     phs_put!(out, ( version().0 ))?;
     out.text("</b>, not released yet. Every change and every fix is written down with its date in <a href=\"/changes\">Changes</a>.</p>\n")?;
     }
@@ -53,19 +53,15 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
      } 
     out.text("      </div>\n      <div>\n        <h4>")?;
     phs_put!(out, (req.tr("สิทธิ์", "Rights")))?;
-    out.text("</h4>\n        <span>MIT License</span>\n        <span>")?;
+    out.text("</h4>\n        <span>")?;
+    phs_put!(out, (req.tr("ใบอนุญาตไผ่ 1.0 (ใช้ฟรี ลายเซ็นท้ายหน้า)", "Phai License 1.0 (free to use, the signature at the end of each page)")))?;
+    out.text("</span>\n        <span>")?;
     phs_put!(out, (req.tr("ชื่อและโลโก้ภาษาไผ่ เป็นของ Monrak Net", "The PHS name and logo belong to Monrak Net")))?;
     out.text("</span>\n      </div>\n    </div>\n    <p class=\"copy\">Copyright © 2026 Phai Family by Monrak Net (")?;
     phs_put!(out, (req.tr("กีรติ กิจติคุณ", "Kirati Kittikhun")))?;
     out.text(") · ")?;
     phs_put!(out, (req.tr("ภาษาไผ่ พัฒนาด้วยภาษา Rust · เว็บนี้เขียนด้วยภาษาไผ่", "PHS is made in Rust · this site is written in PHS")))?;
-    out.text("</p>\n    <p class=\"copy took\" id=\"took\" hidden>")?;
-    phs_put!(out, (req.tr("หน้านี้ phs สร้างใน", "phs made this page in")))?;
-    out.text(" <b class=\"took-n\"></b> ")?;
-    phs_put!(out, (req.tr("มิลลิวินาที", "ms")))?;
-    out.text(" · <a href=\"/speed\">")?;
-    phs_put!(out, (req.tr("วัดอย่างไร", "how it is measured")))?;
-    out.text("</a></p>\n    <p class=\"copy build\" title=\"")?;
+    out.text("</p>\n    <p class=\"copy build\" title=\"")?;
     phs_put!(out, (req.tr("รหัสรุ่นคำนวณจากทุกไฟล์ของเว็บ เปลี่ยนเมื่อเว็บเปลี่ยน", "The build id comes from every file of the site and changes whenever the site does")))?;
     out.text("\">")?;
     phs_put!(out, (req.tr("รุ่นเว็บ", "Site build")))?;

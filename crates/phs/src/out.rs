@@ -34,6 +34,11 @@ pub trait Wire {
     fn end(&mut self) -> io::Result<()>;
     /// Whether the head has gone out (after it, a failure can only cut the answer short).
     fn started(&self) -> bool;
+    /// When the request was ready for its page: the signature's time is counted from here
+    /// (crate::sign). `None`: from when the page began to be written.
+    fn began(&self) -> Option<std::time::Instant> {
+        None
+    }
     /// A whole answer whose body is all here: the head, the body and the end. A wire may send it
     /// in one go (HTTP: one `writev` of the head and the page, no copy, one system call).
     fn whole(&mut self, status: u16, fields: &[(String, String)], body: &[u8]) -> io::Result<()> {
@@ -288,16 +293,58 @@ pub struct Out<'a> {
     scratch: String,
     /// The last [`Out::form_action`] led away from the site: the CSRF field after it is left out.
     form_action_external: bool,
+    /// PHS's signature (crate::sign): when the time is counted from, whether this answer takes
+    /// it (HTML, a status with a page), whether it is in, and what the page's start said
+    /// (a whole document? its language), read once from the first piece.
+    began: std::time::Instant,
+    takes_sign: bool,
+    signed: bool,
+    looked: Option<(bool, crate::sign::Lang)>,
 }
 
 impl<'a> Out<'a> {
     pub fn new(wire: &'a mut dyn Wire, status: u16, fields: Vec<(String, String)>, dev: bool) -> Out<'a> {
-        Out { buf: Vec::with_capacity(PIECE), wire: Some(wire), status, fields, dev, scratch: String::new(), form_action_external: false }
+        let began = wire.began().unwrap_or_else(std::time::Instant::now);
+        let takes_sign = crate::sign::answer_takes_it(status, &fields);
+        Out { buf: Vec::with_capacity(PIECE), wire: Some(wire), status, fields, dev, scratch: String::new(), form_action_external: false, began, takes_sign, signed: false, looked: None }
     }
 
-    /// An `Out` that keeps everything, for tests and [`render_html`].
+    /// An `Out` that keeps everything, for tests and [`render_html`]: a part made into `Html` is
+    /// never signed (the page it goes into is).
     pub fn memory() -> Out<'static> {
-        Out { buf: Vec::new(), wire: None, status: 200, fields: Vec::new(), dev: false, scratch: String::new(), form_action_external: false }
+        Out {
+            buf: Vec::new(),
+            wire: None,
+            status: 200,
+            fields: Vec::new(),
+            dev: false,
+            scratch: String::new(),
+            form_action_external: false,
+            began: std::time::Instant::now(),
+            takes_sign: false,
+            signed: false,
+            looked: None,
+        }
+    }
+
+    /// What the page's start says, read once, before its first piece goes out.
+    fn look(&mut self) -> (bool, crate::sign::Lang) {
+        *self.looked.get_or_insert_with(|| (crate::sign::is_document(&self.buf), crate::sign::lang_of(&self.buf)))
+    }
+
+    /// PHS's signature (crate::sign, LICENSE): phs-compile writes `out.sign()?;` before the last
+    /// `</body>` of every whole page. Written once; nothing in a part made into `Html`, nor in an
+    /// answer that is not HTML. A page that never calls it gets it at its end all the same
+    /// ([`Out::finish`]).
+    pub fn sign(&mut self) -> io::Result<()> {
+        if self.wire.is_none() || self.signed || !self.takes_sign {
+            return self.check();
+        }
+        let (_, lang) = self.look();
+        let line = crate::sign::html(lang, self.began.elapsed());
+        self.buf.extend_from_slice(line.as_bytes());
+        self.signed = true;
+        self.check()
     }
 
     pub fn is_dev(&self) -> bool {
@@ -488,6 +535,9 @@ impl<'a> Out<'a> {
             return Err(io::Error::new(io::ErrorKind::OutOfMemory, "a part wrote over 64 MiB"));
         }
         if self.buf.len() >= PIECE {
+            if self.wire.is_some() && self.looked.is_none() {
+                self.look();
+            }
             if let Some(w) = self.wire.as_deref_mut() {
                 if !w.started() {
                     w.head(self.status, &self.fields, None)?;
@@ -501,6 +551,17 @@ impl<'a> Out<'a> {
 
     /// The page is done: the rest goes out, with its length if all of it is still here.
     pub fn finish(mut self) -> io::Result<()> {
+        // a whole page that did not sign itself (its generated code changed, a page made in a
+        // .rs) is signed here: before its last `</body>` if that is still here, else at its end.
+        // Only PHS's own code can leave it out (LICENSE)
+        if self.wire.is_some() && !self.signed && self.takes_sign {
+            let (doc, lang) = self.look();
+            if doc || crate::sign::is_document(&self.buf) {
+                let line = crate::sign::html(lang, self.began.elapsed());
+                crate::sign::insert(&mut self.buf, line.as_bytes());
+                self.signed = true;
+            }
+        }
         if self.dev {
             self.buf.extend_from_slice(b"<script src=\"/__phs/dev.js\"></script>\n");
         }
@@ -747,5 +808,137 @@ mod tests {
         out.finish().unwrap();
         let body = String::from_utf8(w.body).unwrap();
         assert!(body.starts_with("Some(1)") && body.contains("/__phs/dev.js"));
+    }
+
+    fn html() -> Vec<(String, String)> {
+        vec![("Content-Type".to_string(), "text/html; charset=utf-8".to_string())]
+    }
+
+    fn signs(body: &str) -> usize {
+        body.matches("class=\"phs-sign\"").count()
+    }
+
+    #[test]
+    fn a_compiled_page_signs_before_its_body_ends() {
+        let mut w = MemoryWire::default();
+        let mut out = Out::new(&mut w, 200, html(), false);
+        out.text("<!doctype html><html lang=\"th\"><body><p>ไผ่</p>").unwrap();
+        out.sign().unwrap();
+        out.sign().unwrap();
+        out.text("</body></html>\n").unwrap();
+        out.finish().unwrap();
+        let body = String::from_utf8(w.body).unwrap();
+        assert_eq!(signs(&body), 1, "{body}");
+        assert!(body.contains("<p>ไผ่</p><link rel=\"stylesheet\" href=\"/__phs/sign.css?v=1\"><p class=\"phs-sign\" align=\"center\"><small>หน้านี้ PHS สร้างใน <b>"), "{body}");
+        assert!(body.ends_with("</a></small></p>\n</body></html>\n"), "{body}");
+        assert_eq!(w.len, Some(body.len() as u64));
+    }
+
+    #[test]
+    fn a_page_that_never_signs_is_signed_at_its_end() {
+        // generated code edited, or a page made in a .rs: PHS signs it all the same
+        let mut w = MemoryWire::default();
+        let mut out = Out::new(&mut w, 200, html(), false);
+        out.text("<!DOCTYPE html><html lang=en><body><p>a</p></body><p>b</p></BODY></html>").unwrap();
+        out.finish().unwrap();
+        let body = String::from_utf8(w.body).unwrap();
+        assert_eq!(signs(&body), 1, "{body}");
+        assert!(body.contains("<p>b</p><link") && body.ends_with("</small></p>\n</BODY></html>") && body.contains("made by PHS in"), "{body}");
+        // no </body> at all: at the end
+        let mut w = MemoryWire::default();
+        let mut out = Out::new(&mut w, 404, html(), false);
+        out.text("<!doctype html><title>x</title><p>gone").unwrap();
+        out.finish().unwrap();
+        let body = String::from_utf8(w.body).unwrap();
+        assert!(body.ends_with("</small></p>\n") && signs(&body) == 1, "{body}");
+    }
+
+    #[test]
+    fn fragments_and_other_answers_are_left_alone() {
+        let page = |status: u16, fields: Vec<(String, String)>, text: &str, sign: bool| {
+            let mut w = MemoryWire::default();
+            let mut out = Out::new(&mut w, status, fields, false);
+            out.text(text).unwrap();
+            if sign {
+                out.sign().unwrap();
+            }
+            out.finish().unwrap();
+            String::from_utf8(w.body).unwrap()
+        };
+        // an htmx or fetch fragment
+        assert_eq!(page(200, html(), "<tr><td>1</td></tr>", false), "<tr><td>1</td></tr>");
+        // not HTML, or no page to show: even a sign() asked for writes nothing
+        let xml = vec![("Content-Type".to_string(), "application/xml".to_string())];
+        assert_eq!(page(200, xml, "<html><body></body></html>", true), "<html><body></body></html>");
+        for status in [204, 304, 302] {
+            assert_eq!(signs(&page(status, html(), "<html><body></body></html>", true)), 0, "{status}");
+        }
+        let mut download = html();
+        download.push(("Content-Disposition".into(), "attachment; filename=\"page.html\"".into()));
+        assert_eq!(signs(&page(200, download, "<html><body></body></html>", true)), 0);
+        // a part made into Html is never signed (the page it goes into is)
+        let part = render_html(|o| {
+            o.text("<html><body>x</body></html>")?;
+            o.sign()
+        })
+        .unwrap();
+        assert_eq!(part.as_str(), "<html><body>x</body></html>");
+    }
+
+    /// A wire that keeps only the last bytes it was sent, as a connection forgets what it sent.
+    #[derive(Default)]
+    struct Tail {
+        tail: Vec<u8>,
+        sent: usize,
+        started: bool,
+        head_len: Option<u64>,
+    }
+    impl Wire for Tail {
+        fn head(&mut self, _: u16, _: &[(String, String)], len: Option<u64>) -> io::Result<()> {
+            self.started = true;
+            self.head_len = len;
+            Ok(())
+        }
+        fn body(&mut self, b: &[u8]) -> io::Result<()> {
+            self.sent += b.len();
+            self.tail.extend_from_slice(b);
+            let cut = self.tail.len().saturating_sub(4096);
+            self.tail.drain(..cut);
+            Ok(())
+        }
+        fn end(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+        fn started(&self) -> bool {
+            self.started
+        }
+    }
+
+    #[test]
+    fn a_huge_page_is_sent_as_it_is_made_and_signed_at_its_end() {
+        // 20 MB of rows: the page goes out a piece at a time, what is kept never grows, the
+        // language is read from the first piece, the signature comes last
+        for compiled in [true, false] {
+            let mut w = Tail::default();
+            let mut out = Out::new(&mut w, 200, html(), false);
+            out.text("<!doctype html><html lang=\"en\"><body><table>").unwrap();
+            let row = "<tr><td>แถว</td><td>row</td></tr>\n";
+            let mut most = 0;
+            for _ in 0..(20 << 20) / row.len() {
+                out.text(row).unwrap();
+                most = most.max(out.buf.capacity());
+            }
+            out.text("</table>").unwrap();
+            if compiled {
+                out.sign().unwrap();
+            }
+            out.text("</body></html>").unwrap();
+            out.finish().unwrap();
+            assert!(most <= 2 * PIECE, "kept {most} bytes");
+            assert!(w.sent > 20 << 20 && w.head_len.is_none());
+            let tail = String::from_utf8_lossy(&w.tail);
+            assert_eq!(signs(&tail), 1, "{tail}");
+            assert!(tail.contains("</table><link") && tail.contains("This page was made by PHS in") && tail.ends_with("</small></p>\n</body></html>"), "{tail}");
+        }
     }
 }

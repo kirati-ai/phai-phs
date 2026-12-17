@@ -11,11 +11,13 @@ members = ["crates/phs", "crates/phs-compile", "apps/phs", "crates/phai-gzip", "
 exclude = ["apps/phs-fuzz", "crates/phs-db", "crates/phs-form", "crates/phs-convert-db"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 publish = false
 authors = ["Phai Family by Monrak Net (Kirati Kittikhun)"]
-license = "MIT"
+# the Phai License 1.0: free to use, change and share keeping the name and PHS's signature on every page;
+# what is made with it may be sold; selling PHS itself or a renamed copy needs Kirati Kittikhun's signed licence (LICENSE; SPDX has no name for it)
+license-file = "LICENSE"
 
 # Passwords take 100,000 rounds of SHA-512 by design: built fast even in debug builds, or a
 # login on `phs dev` takes seconds (the site's own code stays quick to build again)

@@ -32,6 +32,7 @@ pub mod request;
 pub mod route;
 pub mod secure;
 pub mod server;
+pub mod sign;
 pub mod thai;
 pub mod upload;
 pub mod wall;
