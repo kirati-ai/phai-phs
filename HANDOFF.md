@@ -1298,6 +1298,8 @@ for quiet kept connections of its own (and its limit against open files) when th
   phai-alloc 5, phs-cli 39 + from_studio 2 + gate 1 + serve 1 ผ่าน; `from_phai_os` ตกเหมือนก่อนงานนี้ (สำเนาของ phai-os ตามหลัง: ดูหัวข้อ phs 0.2.0)
 - ที่ยังไม่นับ: thread ที่หน้าเว็บเริ่มเอง (โค้ดของเจ้าของเว็บ) เขียนไว้ใน docs/cert/phs.md
 - fuzz อย่างละ 2 ชั่วโมง เริ่มแล้วต่อจากนี้ ทีละตัว: `sh out/fuzz-2h/run.sh` ผลที่ `out/fuzz-2h/<ตัวอ่าน>.txt`, input ที่เจอที่ `out/fuzz-2h/found`
+  ผล 2026-12-17 (docs/cert/phs.md ข้อ 4): http, fastcgi, multipart, path, escape, compile ครบ 2 ชั่วโมง ไม่เจอในตัวอ่าน; "ค้าง" 1 ครั้งที่ http เป็นของเครื่องมือ
+  fuzz (ล้าง %TEMP% ระหว่างจับเวลา) แก้แล้วใน c9d2d1a; toml และ phsa เสร็จราว 13:20 แล้วต้องเขียนผลต่อ (Studio's session)
 - ไม่แตะ: crates/phs-convert/src/out.rs (มีคนแก้ค้างไว้ ไม่ใช่งานนี้) และ crates/phs-convert/tests/dump_ast.rs
 
 ## phai-studio.monrak.net converted (2026-12-16, Studio's session, sub-agent)
