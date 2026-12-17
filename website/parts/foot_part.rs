@@ -64,12 +64,10 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     out.text("</p>\n    <p class=\"copy build\" title=\"")?;
     phs_put!(out, (req.tr("รหัสรุ่นคำนวณจากทุกไฟล์ของเว็บ เปลี่ยนเมื่อเว็บเปลี่ยน", "The build id comes from every file of the site and changes whenever the site does")))?;
     out.text("\">")?;
-    phs_put!(out, (req.tr("รุ่นเว็บ", "Site build")))?;
+    phs_put!(out, (req.tr("รุ่นเว็บ", "Site version")))?;
     out.text(" <code>")?;
     phs_put!(out, ( BUILD.id ))?;
     out.text("</code> · ")?;
-    phs_put!(out, (req.tr("build เมื่อ", "built")))?;
-    out.text(" ")?;
      if req.lang() == "en" { 
     phs_put!(out, ( BUILD.utc() ))?;
      } else { 

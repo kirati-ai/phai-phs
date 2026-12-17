@@ -44,7 +44,7 @@
       </div>
     </div>
     <p class="copy">Copyright © 2026 Phai Family by Monrak Net (<?t "กีรติ กิจติคุณ" | "Kirati Kittikhun" ?>) · <?t "ภาษาไผ่ พัฒนาด้วยภาษา Rust · เว็บนี้เขียนด้วยภาษาไผ่" | "PHS is made in Rust · this site is written in PHS" ?></p>
-    <p class="copy build" title="<?t "รหัสรุ่นคำนวณจากทุกไฟล์ของเว็บ เปลี่ยนเมื่อเว็บเปลี่ยน" | "The build id comes from every file of the site and changes whenever the site does" ?>"><?t "รุ่นเว็บ" | "Site build" ?> <code><?= BUILD.id ?></code> · <?t "build เมื่อ" | "built" ?> <?phs if req.lang() == "en" { ?><?= BUILD.utc() ?><?phs } else { ?><?= BUILD.thai() ?><?phs } ?></p>
+    <p class="copy build" title="<?t "รหัสรุ่นคำนวณจากทุกไฟล์ของเว็บ เปลี่ยนเมื่อเว็บเปลี่ยน" | "The build id comes from every file of the site and changes whenever the site does" ?>"><?t "รุ่นเว็บ" | "Site version" ?> <code><?= BUILD.id ?></code> · <?phs if req.lang() == "en" { ?><?= BUILD.utc() ?><?phs } else { ?><?= BUILD.thai() ?><?phs } ?></p>
     <?sign ?>
   </div>
 </footer>
