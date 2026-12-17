@@ -16,7 +16,8 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use phai_crypto::mac::{self, Hash as MacHash};
+// PKCS #12's hashes, HMAC and PBKDF2: phai-crypto's pbkdf2 module (SHA-1/256/384/512)
+use phai_crypto::pbkdf2::{self, Hash as MacHash};
 use phai_crypto::rsa::{Hash, PrivateKey, PublicKey};
 
 use super::rt::{self, ClassInfo, R};
@@ -170,10 +171,10 @@ pub struct P12 {
 /// RFC 7292 B.2's key derivation (`id` 1 key, 2 IV, 3 MAC key) with hash `h`; the password as
 /// B.1 asks: a BMPString (UTF-16 big-endian) with two zero bytes after it.
 pub fn p12_kdf(h: MacHash, id: u8, password: &str, salt: &[u8], iterations: u32, n: usize) -> Option<Vec<u8>> {
-    if iterations == 0 || iterations > mac::PBKDF2_MAX_ITERATIONS {
+    if iterations == 0 || iterations > pbkdf2::MAX_ITERATIONS {
         return None;
     }
-    let (u, v) = (h.len(), if matches!(h, MacHash::Sha384 | MacHash::Sha512) { 128 } else { 64 });
+    let (u, v) = (h.len(), h.block_len());
     let mut pw: Vec<u8> = password.encode_utf16().flat_map(|c| c.to_be_bytes()).collect();
     pw.extend_from_slice(&[0, 0]);
     let fill = |x: &[u8]| -> Vec<u8> { if x.is_empty() { Vec::new() } else { (0..v * x.len().div_ceil(v)).map(|i| x[i % x.len()]).collect() } };
@@ -182,9 +183,9 @@ pub fn p12_kdf(h: MacHash, id: u8, password: &str, salt: &[u8], iterations: u32,
     let d = vec![id; v];
     let mut out = Vec::new();
     while out.len() < n {
-        let mut a = h.digest(&[d.as_slice(), &i_block].concat());
+        let mut a = h.digest(&[d.as_slice(), &i_block]);
         for _ in 1..iterations {
-            a = h.digest(&a);
+            a = h.digest(&[&a]);
         }
         let b: Vec<u8> = (0..v).map(|k| a[k % u]).collect();
         for chunk in i_block.chunks_mut(v) {
@@ -275,7 +276,12 @@ fn decrypt(algorithm: &[u8], password: &str, data: &[u8]) -> Result<Vec<u8>, P12
     };
     let (iv, _) = take(enc_params, 0x04).ok_or(P12Error::Bad)?;
     let iv: [u8; 16] = iv.try_into().map_err(|_| P12Error::Bad)?;
-    let mut key = mac::pbkdf2(prf, password.as_bytes(), salt, iterations, key_len).ok_or(P12Error::Bad)?;
+    // a file asking for none, or for hours of work, is refused before PBKDF2 runs
+    if iterations == 0 || iterations > pbkdf2::MAX_ITERATIONS {
+        return Err(P12Error::Bad);
+    }
+    let mut key = vec![0u8; key_len];
+    pbkdf2::pbkdf2(prf, password.as_bytes(), salt, iterations, &mut key);
     let plain = phai_crypto::aes::cbc_decrypt(&key, &iv, data);
     phai_crypto::zeroize(&mut key);
     plain.ok_or(P12Error::Password)
@@ -338,7 +344,7 @@ pub fn read_p12(b: &[u8], password: &str) -> Result<P12, P12Error> {
         };
         let h = mac_hash(alg(algorithm).ok_or(P12Error::Bad)?.0).ok_or(P12Error::Cipher("its MAC's hash".into()))?;
         let mut key = p12_kdf(h, 3, password, salt, iterations, h.len()).ok_or(P12Error::Bad)?;
-        let got = mac::hmac(h, &key, &content);
+        let got = pbkdf2::hmac(h, &key, &content);
         phai_crypto::zeroize(&mut key);
         if got.len() != want.len() || got.iter().zip(want).fold(0u8, |a, (x, y)| a | (x ^ y)) != 0 {
             return Err(P12Error::Password);

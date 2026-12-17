@@ -901,12 +901,16 @@ name = "phai-alloc"
 version = "0.2.0"
 
 [[package]]
+name = "phai-av1"
+version = "0.2.27"
+
+[[package]]
 name = "phai-beneath"
-version = "0.2.0"
+version = "1.0.0"
 
 [[package]]
 name = "phai-box"
-version = "0.2.0"
+version = "1.0.0"
 
 [[package]]
 name = "phai-chart"
@@ -914,7 +918,7 @@ version = "0.2.27"
 
 [[package]]
 name = "phai-crypto"
-version = "0.2.0"
+version = "1.0.0"
 
 [[package]]
 name = "phai-data"
@@ -942,8 +946,12 @@ name = "phai-gzip"
 version = "0.2.27"
 
 [[package]]
+name = "phai-hevc"
+version = "0.2.27"
+
+[[package]]
 name = "phai-http"
-version = "0.2.0"
+version = "1.0.0"
 
 [[package]]
 name = "phai-icon"
@@ -956,7 +964,9 @@ dependencies = [
 name = "phai-image"
 version = "0.2.27"
 dependencies = [
+ "phai-av1",
  "phai-gzip 0.2.27",
+ "phai-hevc",
 ]
 
 [[package]]
@@ -982,7 +992,7 @@ dependencies = [
 
 [[package]]
 name = "phai-ssh"
-version = "0.2.0"
+version = "1.0.0"
 dependencies = [
  "phai-crypto",
 ]
@@ -998,7 +1008,7 @@ dependencies = [
 
 [[package]]
 name = "phai-sys"
-version = "0.2.0"
+version = "1.0.0"
 
 [[package]]
 name = "phai-theme"
@@ -1006,7 +1016,7 @@ version = "0.2.27"
 
 [[package]]
 name = "phai-tls"
-version = "0.2.0"
+version = "1.0.0"
 dependencies = [
  "phai-crypto",
 ]

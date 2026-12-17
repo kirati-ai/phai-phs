@@ -5,3 +5,11 @@ linker = "rust-lld"
 
 [target.aarch64-unknown-linux-musl]
 linker = "rust-lld"
+
+# On Windows the installed phs.exe is one file too: the C runtime linked in (no VCRUNTIME140.dll),
+# only Windows' own DLLs beside it (docs/blueprint.md 3.2)
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

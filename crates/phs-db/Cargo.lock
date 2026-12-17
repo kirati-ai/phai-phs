@@ -902,15 +902,15 @@ version = "0.2.0"
 
 [[package]]
 name = "phai-beneath"
-version = "0.2.0"
+version = "1.0.0"
 
 [[package]]
 name = "phai-box"
-version = "0.2.0"
+version = "1.0.0"
 
 [[package]]
 name = "phai-crypto"
-version = "0.2.0"
+version = "1.0.0"
 
 [[package]]
 name = "phai-data"
@@ -935,7 +935,7 @@ version = "0.2.0"
 
 [[package]]
 name = "phai-http"
-version = "0.2.0"
+version = "1.0.0"
 
 [[package]]
 name = "phai-sql"
@@ -960,18 +960,18 @@ dependencies = [
 
 [[package]]
 name = "phai-ssh"
-version = "0.2.0"
+version = "1.0.0"
 dependencies = [
  "phai-crypto",
 ]
 
 [[package]]
 name = "phai-sys"
-version = "0.2.0"
+version = "1.0.0"
 
 [[package]]
 name = "phai-tls"
-version = "0.2.0"
+version = "1.0.0"
 dependencies = [
  "phai-crypto",
 ]

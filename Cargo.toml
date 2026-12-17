@@ -1,9 +1,11 @@
 # ภาษาไผ่ · PHS (Phai Hypertext Server): Rust on the web as PHP; pages .phs (docs/phs.md).
 # One workspace; every crate in crates/. No outside crates: it builds --offline.
-# crates/phai-* are copies of phai-os's crates (crates/FROM-PHAI-OS.md): this repository builds alone.
+# Phai's doors (phai-http, phai-tls, phai-crypto, phai-ssh) and the system's crates (phai-sys, phai-beneath,
+# phai-box, phai-tar, phai-fw) are phai-os's own, read by path from ../phai-os/crates: one copy in the family
+# (docs/blueprint.md 1.2). A source package that builds alone carries them in vendor/ (tools/package.sh).
 [workspace]
 resolver = "2"
-members = ["crates/phs", "crates/phs-compile", "apps/phs", "crates/phai-http", "crates/phai-crypto", "crates/phai-sys", "crates/phai-beneath", "crates/phai-box", "crates/phai-tar", "crates/phai-gzip", "crates/phai-fw", "crates/phai-ssh", "crates/phs-convert", "crates/phai-alloc", "crates/phai-tls"]
+members = ["crates/phs", "crates/phs-compile", "apps/phs", "crates/phai-gzip", "crates/phs-convert", "crates/phai-alloc"]
 # the fuzzer needs phai-os's phai-fuzz beside this folder, phs-db Phai Studio's phai-data: workspaces of
 # their own, so a clone of phai-phs alone builds and tests everything else
 exclude = ["apps/phs-fuzz", "crates/phs-db", "crates/phs-form", "crates/phs-convert-db"]

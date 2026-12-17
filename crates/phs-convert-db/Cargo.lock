@@ -897,8 +897,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "phai-alloc"
+version = "0.2.0"
+
+[[package]]
+name = "phai-beneath"
+version = "1.0.0"
+
+[[package]]
+name = "phai-box"
+version = "1.0.0"
+
+[[package]]
+name = "phai-crypto"
+version = "1.0.0"
+
+[[package]]
 name = "phai-data"
-version = "0.2.26"
+version = "0.2.27"
 dependencies = [
  "base64",
  "hmac 0.12.1",
@@ -914,8 +930,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "phai-gzip"
+version = "0.2.0"
+
+[[package]]
+name = "phai-http"
+version = "1.0.0"
+
+[[package]]
 name = "phai-sql"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aes 0.8.4",
  "aes-gcm 0.10.3",
@@ -935,13 +959,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "phai-sys"
+version = "1.0.0"
+
+[[package]]
+name = "phai-tls"
+version = "1.0.0"
+dependencies = [
+ "phai-crypto",
+]
+
+[[package]]
+name = "phs"
+version = "0.2.0"
+dependencies = [
+ "phai-alloc",
+ "phai-beneath",
+ "phai-box",
+ "phai-crypto",
+ "phai-gzip",
+ "phai-http",
+ "phai-sys",
+ "phai-tls",
+]
+
+[[package]]
 name = "phs-compile"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "phs-convert"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "phs",
  "phs-compile",
 ]
 

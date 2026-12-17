@@ -10,9 +10,9 @@ description = "ภาษาไผ่ · PHS: every reader at the door given chan
 [dependencies]
 phs = { path = "../../crates/phs" }
 phs-compile = { path = "../../crates/phs-compile" }
-phai-http = { path = "../../crates/phai-http" }
-phai-tar = { path = "../../crates/phai-tar" }
-phai-crypto = { path = "../../crates/phai-crypto" }
+phai-http = { path = "../../../phai-os/crates/phai-http" }
+phai-tar = { path = "../../../phai-os/crates/phai-tar" }
+phai-crypto = { path = "../../../phai-os/crates/phai-crypto" }
 # the mutator and runner only: none of phai-os's own readers
 phai-fuzz = { path = "../../../phai-os/crates/phai-fuzz", default-features = false }
 

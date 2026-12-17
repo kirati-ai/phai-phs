@@ -11,6 +11,10 @@ one file a page, the server makes the HTML, change a file and reload. Read this 
 Rules of this repository:
 - No outside crates: it builds `--offline`. The HTTP server is Phai's own, phai-os's `phai-http`
   (RFC 9110/9112; docs/blueprint.md ร-ค), not tokio, hyper or axum.
+- phai-os's crates (phai-http, phai-tls, phai-crypto, phai-ssh, phai-sys, phai-beneath, phai-box, phai-tar,
+  phai-fw) are read by path from `../phai-os/crates`: the family has one copy of each, so phai-os must be
+  cloned beside phai-phs. What PHS needs and they lack is added there, with tests, and committed there.
+  A release's source package carries them in `vendor/` and builds alone (`tools/package.sh`).
 - Pages are made through Phai Studio (a "เว็บไซต์ไผ่" project); Studio writes `<page>_page.rs` from `.phs`,
   never edited in code, as `_ui.rs` from `.phf`.
 
