@@ -37,6 +37,8 @@ pub enum Node {
     /// page or layout that is a whole document, else at its end. Always: there is no way to
     /// leave it out.
     Sign,
+    /// `<?sign ?>`: the signature where the site puts it (a part or a layout may hold it).
+    SignHere(Pos),
 }
 
 /// What kind of file a page is: a layout holds one `<?slot ?>`, a page or part none.
@@ -187,6 +189,10 @@ pub fn parse(src: &str, kind: FileKind) -> Result<Page> {
                     return Err(Error::new(item.pos, "layout มี <?slot ?> ได้ตัวเดียว", "a layout has one <?slot ?>"));
                 }
                 nodes.push(Node::Slot(item.pos));
+            }
+            Piece::Sign => {
+                need_text(&mut html, item.pos, "<?sign ?>")?;
+                nodes.push(Node::SignHere(item.pos));
             }
             Piece::Comment => {}
             Piece::Stmt(code) => {
@@ -420,6 +426,7 @@ mod tests {
                 Node::Csrf(true) => "CsrfFor".into(),
                 Node::Nonce => "Nonce".into(),
                 Node::Sign => "Sign".into(),
+                Node::SignHere(_) => "SignHere".into(),
             })
             .collect()
     }
@@ -643,6 +650,19 @@ mod tests {
         assert_eq!(n.last().map(String::as_str), Some("Sign"), "{n:?}");
         let p = parse("<?phs let a = 1; ?>\n<!doctype html><p>x</p>", FileKind::Page).unwrap();
         assert!(p.document && matches!(p.nodes.last(), Some(Node::Sign)));
+    }
+
+    #[test]
+    fn a_site_puts_the_signature_where_it_wants_with_sign() {
+        // in a part (a site's footer): kept where it is
+        let p = parse("<footer><p>c</p>\n<?sign ?>\n</footer>", FileKind::Part).unwrap();
+        assert_eq!(p.nodes.iter().filter(|n| matches!(n, Node::SignHere(_))).count(), 1);
+        // in a page: kept, and the page's own before </body> stays too (phs writes it once)
+        let n = nodes("<!doctype html><body><footer><?sign ?></footer></body>");
+        assert!(n.contains(&"SignHere".to_string()) && n.contains(&"Sign".to_string()), "{n:?}");
+        // nothing inside it, and only where text goes
+        assert!(parse("<p><?sign x ?></p>", FileKind::Part).is_err());
+        assert!(parse("<a title=\"<?sign ?>\">x</a>", FileKind::Part).is_err());
     }
 
     #[test]

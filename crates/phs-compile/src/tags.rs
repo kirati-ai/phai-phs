@@ -25,6 +25,9 @@ pub enum Piece {
     Comment,
     /// `<?debug expr ?>`: shown only when run from Studio (`phs dev`).
     Debug(Code),
+    /// `<?sign ?>`: PHS's signature here (a site's footer), not at the end of the page; the page's
+    /// own before its last `</body>` then writes nothing (phs::Out::sign writes once).
+    Sign,
     /// `<?slot ?>`: in a layout, where the page goes.
     Slot,
 }
@@ -91,6 +94,10 @@ pub fn read(src: &str) -> Result<Vec<Item>> {
                     return Err(Error::new(body_pos, "<?slot ?> ไม่รับอะไรข้างใน", "<?slot ?> takes nothing inside"));
                 }
                 Piece::Slot
+            }
+            "sign" => {
+                empty_tag(body, body_pos, name)?;
+                Piece::Sign
             }
             "part" => part(code)?,
             // `<?t "ไทย" | "English" ?>`: a value, as `<?= req.tr("ไทย", "English") ?>`
@@ -204,7 +211,7 @@ fn tag_name(s: &str) -> Option<(&'static str, usize)> {
             return Some(("/lang", 7));
         }
     }
-    for name in ["raw", "phs", "part", "debug", "slot", "th", "en", "t"] {
+    for name in ["raw", "phs", "part", "debug", "slot", "sign", "th", "en", "t"] {
         if let Some(after) = s[2..].strip_prefix(name) {
             if after.is_empty() || after.starts_with(|c: char| c.is_whitespace()) || after.starts_with("?>") {
                 return Some((name, 2 + name.len()));
@@ -454,6 +461,7 @@ mod tests {
                 Piece::Comment => "C".into(),
                 Piece::Debug(c) => format!("D{}", c.text.trim()),
                 Piece::Slot => "slot".into(),
+                Piece::Sign => "sign".into(),
             })
             .collect()
     }

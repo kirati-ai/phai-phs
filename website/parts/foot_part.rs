@@ -75,6 +75,8 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
      } else { 
     phs_put!(out, ( BUILD.thai() ))?;
      } 
-    out.text("</p>\n  </div>\n</footer>")?;
+    out.text("</p>\n    ")?;
+    out.sign()?;
+    out.text("\n  </div>\n</footer>")?;
     Ok(())
 }

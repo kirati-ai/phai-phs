@@ -184,7 +184,7 @@ main, .foot, .top { position: relative; z-index: 2; }
 .foot-cols a::before { content: ""; position: absolute; left: 0; top: 50%; width: 9px; height: 9px; margin-top: -4px;
     background: #4fb36b; border-radius: 0 80% 0 80%; transform: rotate(-12deg); transition: background .15s, transform .15s; }
 .foot-cols a:hover::before { background: #ff5a60; transform: rotate(-12deg) translateX(3px); }
-.copy { margin: 40px 0 0; padding-top: 18px; border-top: 1px solid rgb(255 255 255 / .12); font-size: .85rem; color: #8fa197; }
+.copy { margin: 40px 0 0; padding-top: 18px; border-top: 1px solid rgb(255 255 255 / .12); font-size: .85rem; color: #8fa197; text-align: center; }
 
 @media (max-width: 900px) {
     .hero-grid, .learn, .what { grid-template-columns: 1fr; }
