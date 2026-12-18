@@ -262,14 +262,14 @@ or make the html files with `cd website && sh build.sh` and open `website/html/i
 
 Quick start: [docs/start.md](docs/start.md) · the language specification: [docs/phs.md](docs/phs.md) · example: [examples/raan-phai](examples/raan-phai) (these documents are in Thai)
 
-## 8. Status (2026-12-18, 0.3.0, a test release)
+## 8. Status (2026-12-18, 0.3.1, a test release)
 
 **Working:**
 - `.phs` translated to Rust with escaping by place; the commands `phs new` `dev` `build` `check` `audit` `pack` `serve` `bench` `export`
 - Its own HTTP server with keep-alive (a connection kept 5 s, at most 1,000 requests; `--keep-alive` to change), and FastCGI behind nginx or Apache
 - Sessions, CSRF, uploads streamed to disk part by part (`--max-upload`), a memory budget per request (`--max-memory`)
 - The runtime's certificate complete (section 6.4), fuzzing 2 hours per reader included
-- Packages for Linux x86_64, ARM64 and Windows x86_64 (section 7); phai-phs.monrak.net runs on PHS 0.3.0
+- Packages for Linux x86_64, ARM64 and Windows x86_64 (section 7); phai-phs.monrak.net runs on PHS 0.3.1 (the packages to download are still 0.3.0)
 - One set of phai-os crates inside (phai-http, phai-tls, phai-crypto...); the source package (`tools/package.sh`) builds without phai-os beside it
 - PHP sites converted to run on PHS (`phs-convert`; the whole of Phai ERP matched PHP in 99.7% of its tests, 2026-12-14)
 - Phai's own outgoing HTTPS (TLS 1.3 and 1.2) for `curl_*` and mail

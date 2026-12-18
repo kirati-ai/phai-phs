@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "phai-alloc"
-version = "0.3.0"
+version = "0.3.1"
 
 [[package]]
 name = "phai-beneath"
@@ -50,7 +50,7 @@ dependencies = [
 
 [[package]]
 name = "phs"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "phai-alloc",
  "phai-beneath",
