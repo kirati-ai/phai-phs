@@ -1468,3 +1468,9 @@ F5 ใน Studio ยัง build โปรแกรมที่รันพร�
 - **เว็บอื่นที่รันด้วย PHS** (เช่น phai-os.monrak.net) จะมีลิงก์แบบใหม่เมื่อ session ของเว็บนั้น build ด้วย phs ล่าสุดและ deploy ใหม่: ไม่ได้ทำในนี้
 - SECURITY.md: เจ้านายให้ปล่อยไว้ตามเดิม (2026-12-18, "ปล่อยมัน"); เวลาในนั้นยังเป็นร่าง, private vulnerability reporting ใน GitHub เจ้านายเปิดเอง
 
+- **ระบบปฏิบัติการไผ่ · Phai OS ในคอลัมน์ตระกูลไผ่ท้ายเว็บ** (8baa2e5; phai-os's session ขอแทนเจ้านาย ที่ให้ใส่ Phai OS ในแถบตระกูลไผ่ของทุกเว็บพี่น้อง,
+  Phai Suite คงไว้ตามเดิม): `FAMILY` ใน website/src/site.rs ตัวแรก ลิงก์ https://phai-os.monrak.net/ ("Phai OS" ในหน้าอังกฤษ),
+  โลโก้ public/family/phai-os.svg จาก logo.svg ของ phai-os.monrak.net. ขึ้นเว็บไปพร้อมรุ่น 87bb1aec32a5 ข้างบน (deploy จากต้นไม้หลักหลัง 8baa2e5);
+  curl จากนอก: หน้าไทยและ ?lang=en มีลิงก์, /family/phai-os.svg 200. ตอนนั้นอีก session กำลังเปลี่ยนเป็นใบอนุญาต 1.1 (LICENSE, website/parts/foot.phs,
+  crates/phs/src/sign.rs ยังไม่ commit): ยังไม่ขึ้นเว็บ (หน้าเว็บยังเขียน 1.0) ไม่ได้แตะ. `phs` ใน PATH (~/.local/bin, 0.3.0) build เว็บนี้ไม่ได้แล้ว
+  (ไม่รู้จัก `<?sign`): ใช้ phs ของ repository นี้ (phai-phs's session)
