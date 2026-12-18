@@ -1492,3 +1492,8 @@ F5 ใน Studio ยัง build โปรแกรมที่รันพร�
 - เทสต์: `cargo test -p phs --test sign` 6 passed 0 failed; `cargo test -p phs --lib sign::` 9 passed 0 failed (debug) เทสต์ของเว็บ
   (`the_changelog_reads_whole`) ไม่ได้รันตอนนั้น (อีก session ทำงานใน website/) บรรทัดใหม่ของ CHANGELOG มีชนิด "ใหม่:" ตามรูปแบบ
 - ไม่ได้แตะ: crates/phs/src/fastcgi.rs, out.rs, server.rs, tests/server.rs (อีก session แก้ค้างไว้)
+- **ใบอนุญาตไผ่ 1.1 ขึ้นเว็บแล้ว** (เจ้านาย: "รอก่อน อัพเดท phs อีกทีก่อน"): build จากสำเนาสะอาดของ efee189 (git worktree ใน scratchpad มี junction ไป phai-os,
+  phai-studio, phai-sql ข้าง ๆ) เพราะต้นไม้หลักมีงานที่ยังไม่ commit ของอีก session ใน crates/phs (fastcgi.rs, out.rs, server.rs, tests/server.rs) ซึ่งเว็บ link อยู่:
+  ไม่ได้ขึ้นไปด้วย. phs ของ efee189 เอง `phs deploy` รุ่นเว็บ d46df3a76ea6, ตรวจ 27 หน้าก่อนสลับ, 142 วินาที. curl จากนอก: ไทย "ใบอนุญาตไผ่ 1.1" อังกฤษ
+  "Phai License 1.1", ลิงก์ Phai OS อยู่ทั้งสองภาษา, ลายเซ็นหนึ่งอันต่อหน้า, /speed /changes /manual/install /family/phai-os.svg 200.
+  `phs` ใน PATH (~/.local/bin 0.3.0) ไม่ได้เปลี่ยน (ยัง build เว็บนี้ไม่ได้: ไม่รู้จัก `<?sign`). อย่าตั้ง CARGO_TARGET_DIR ตอน `phs deploy`: มันหา .phsa ที่ ./target/deploy (phai-phs's session)
