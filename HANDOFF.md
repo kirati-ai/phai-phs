@@ -1431,3 +1431,23 @@ changed: crates/phs's server files (the memory-budget work was under way).
 กติกาของ Studio (phai-studio docs/decisions.md 2026-12-18, เจ้านายสั่ง "ทำเลย"): build แบบ debug เก็บเลขบรรทัด ไม่เก็บตัวแปรทุกตัว target เล็กลงราวครึ่ง
 F5 ใน Studio ยัง build โปรแกรมที่รันพร้อมตัวแปร; ต้องการตัวแปรใน debugger อื่น: `cargo build --config 'profile.dev.package."NAME".debug="full"'`
 เปลี่ยน profile แล้ว build ครั้งถัดไป compile ใหม่ทั้งหมดครั้งเดียว; ของเก่า Studio กวาดเองหลังหนึ่งวัน (phai-studio check)
+
+## 2026-12-18: ตรวจว่าพร้อมให้คนใช้หรือยัง, README, phai-gzip ชุดเดียว, ชุดซอร์ส (phai-phs's session)
+
+เจ้านาย: "ตรวจดู project พร้อมจะให้คนใช้หรือยัง", "keep-alive ... มีแล้ว ไปตรวจดูเลย ใช้ curl ได้แล้ว", "มีอะไรหลายๆ อย่างเปลี่ยน แก้ไข readme ด้วย"
+
+- **keep-alive ลองด้วย curl:** ตัวอย่าง shop (build 2026-12-17) บน 127.0.0.1: สามคำขอบนการเชื่อมต่อเดียว `Server: phs` (`Reusing existing ... connection`)
+  ส่วน phai-phs.monrak.net ตอบ keep-alive เช่นกัน แต่ที่นั่นเป็น nginx ข้างหน้า
+- **README ไทยและอังกฤษ:** ข้อ 8 สถานะเขียนใหม่ (2026-12-18: keep-alive, อัปโหลดไหลลงดิสก์, งบหน่วยความจำ, ใบรับรอง, ชุดติดตั้ง, ตัวแปลง PHP, TLS ออก;
+  ยังไม่มี: .deb/.apk/.rpm, setup.exe, HTTPS ฝั่งรับ, กำแพงบน Windows, rlimit, ลงนามตัว phs, install.sh บนเครื่องจริง), 6.4 fuzz 2 ชั่วโมงและใบรับรอง,
+  6.5 ข้อจำกัด, 3.3 ตัวเลข keep-alive, แถว unsafe; docs/status.md แถว keep-alive และอัปโหลดของ ร3 ตรงกับโค้ดแล้ว
+- **พบและแก้ 1: `no_unsafe` ล้ม** เพราะ phai-os cbf76e2 (วันนี้) ให้ phai-crypto ใช้ AES-NI เป็น `deny(unsafe_code)` มี `unsafe` เฉพาะ `aes_ni.rs`
+  เทสต์ของ PHS ตรวจกฎใหม่นั้นแทน: deny ต้องอยู่ และไม่มีไฟล์อื่นใน phai-crypto ยอมให้ `unsafe`
+- **พบและแก้ 2: phai-gzip สองชุด** phai-os 0f41c9f (วันนี้) ให้ phai-http และ phai-tls อ่าน phai-gzip ของ Studio (`../phai-studio/crates/phai-gzip`, ย้ายไปที่นั่นตามคำเจ้านาย)
+  ขณะที่ PHS ยังมีสำเนาของตัวเอง: `phs` จึงมี gzip สองชุด และชุดซอร์สมีสองแพ็กเกจชื่อเดียวกัน (cargo ไม่ยอม) ตอนนี้ `crates/phs` อ่านของ Studio
+  (API เดียวกัน: deflate, deflate_level, inflate, InflateReader, crc32, gzip, gunzip, Error::Short; ของ Studio มี brotli/zstd เพิ่ม, forbid(unsafe)) และ `crates/phai-gzip` ของ PHS ลบออกจาก git
+- **พบและแก้ 3: `tools/package.sh` ใช้ไม่ได้** (1) phai-os เปลี่ยนเป็น `license-file` (ใบอนุญาตไผ่) สคริปต์หยุดที่ "has no license" (2) ไม่พา crate ของ Studio มา
+  ตอนนี้: `license-file` ของ crate ที่พามาชี้ `../../LICENSE` ของเจ้าของ; crate ของ Studio ที่ PHS หรือ phai-os อ่านไปอยู่ `vendor/phai-studio/crates` (ทางเดิมของ phai-os ใช้ได้โดยไม่แก้)
+  พร้อม LICENSE/NOTICE ของ Studio และ `phai-studio <commit>` ใน PACKAGE-VERSION; `PHAI_STUDIO` ตั้งที่อยู่อื่นได้
+- **Studio check** (`phai-studio.exe check Phai.phw`): ของ phai-phs มีแค่คำขอ setup.exe ที่รอ Studio; เรื่องของ project อื่น (phai-desk ปักรุ่น phai-ui, phai-rak LICENSE) บอกเจ้านายแล้ว
+- ไฟล์ที่ไม่ได้ commit และไม่ใช่ของ session นี้: `crates/phs-convert/tests/dump_ast.rs` (เขียนว่า throwaway, ก4 survey) ปล่อยไว้

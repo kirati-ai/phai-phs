@@ -115,7 +115,7 @@ Written here so that readers can judge for themselves.
 - **The machine was not idle:** other builds were running during the runs (about 36% CPU in total), so figures vary between rounds.
 - **That version of the tool waited for the server to close the connection before stopping the clock**, whereas a browser stops once the answer is complete, so the side that closes more slowly may have been at some disadvantage.
   The tool has been fixed (2026-12-12): it stops at the length or the last chunk the answer's head gives, as browsers do; every figure will be measured again with it.
-- **This table closes the connection after every request:** PHS has keep-alive now (2026-12-12); figures for PHS alone are in docs/bench.md, and both sides will be measured again with keep-alive on an idle machine.
+- **This table closes the connection after every request:** PHS has keep-alive now; figures for PHS alone are in docs/bench.md and docs/load-history.csv (for example 200 kept connections: 51,835 requests a second on a debug build, 2026-12-15), and both sides will be measured again with keep-alive on an idle machine.
 - **Not yet measured on Linux,** where PHS will really run.
 
 ## 4. Benefits
@@ -189,7 +189,7 @@ Mapped to OWASP Top 10 (2021) categories and CWE identifiers, for comparison wit
 |---|---|---|---|
 | **Language (compile time)** | Cross-site scripting | The compiler analyses where every `<?= ?>` sits and escapes for that context: text, attribute, URL (refusing `javascript:` `data:` `vbscript:`; a value in the middle of an address is percent-encoded, so it cannot add parameters), `<script>` (as JSON). A value placed in `on...=`, `style` or a tag name **fails the build**. Raw HTML only comes from a deliberate `Html::trusted` | A03, CWE-79 |
 | | SQL injection | `.phs` pages cannot reach the database, values are passed as parameters, `phs audit` warns about every SQL built with `format!` | A03, CWE-89 |
-| | Memory errors | Rust prevents buffer overflows, use-after-free and data races at compile time; `unsafe` is forbidden throughout | CWE-119, CWE-416, CWE-362 |
+| | Memory errors | Rust prevents buffer overflows, use-after-free and data races at compile time; `unsafe` is forbidden in every crate a visitor's data reaches, except one file of phai-crypto that calls the processor's AES instructions (a test fails if it spreads) | CWE-119, CWE-416, CWE-362 |
 | **HTTP protocol** | HTTP request smuggling | A strict RFC 9112 reader: refuses Content-Length together with Transfer-Encoding, two Content-Lengths, unknown codings (501), folded headers and CR in headers | CWE-444 |
 | | Header injection | Header names and values from a page's code are stripped of control characters, and a page cannot set `Content-Length` or `Transfer-Encoding` itself | CWE-113 |
 | | Path traversal | URLs are decoded once; `..`, `\` and control characters are refused; files in `public/` and files sent with `Reply::file` are opened with `openat2(RESOLVE_BENEATH)` on Linux so the kernel guarantees they stay inside the folder; files whose names begin with a dot are never served; a file outside the site needs `Reply::file_anywhere`, on purpose, and `phs audit` flags every use | A01, CWE-22 |
@@ -208,7 +208,9 @@ Mapped to OWASP Top 10 (2021) categories and CWE identifiers, for comparison wit
 ### 6.4 Evidence from testing
 
 - **Fuzzing:** `apps/phs-fuzz` feeds random input to the 8 readers that take data from outside (HTTP, FastCGI, multipart, path, escaping, the compiler, the configuration file, `.phsa`)
-  and checks the properties that must hold (for example, no resulting path contains `..`, and a served file is always inside `public/`). The first round, over **47 million inputs, found no faults**.
+  and checks the properties that must hold (for example, no resulting path contains `..`, and a served file is always inside `public/`). **Each ran for 2 hours, all 8, on the latest code (2026-12-17), and found no faults.**
+- **The runtime's certificate** ([docs/cert/phs.md](docs/cert/phs.md)): each point of RFC 9112, FastCGI 1.0, RFC 7578, 3986, 6265, Fetch Metadata, CSP and 17 ceilings
+  is tied to a test that runs; all four parts pass on Windows and Linux x86_64.
 - **Known attacks** are fired at a real server in automated tests: request smuggling, folded headers, 15 forms of path escape from `public/`, a 100 KB path, slowloris and floods from one address.
 - **The operating-system wall** was tested on Alpine Linux (kernel 6.18, Landlock ABI 7): running `/bin/sh`, reading `/etc/shadow`, writing `/etc/passwd`,
   overwriting its own program, reading another site's files and writing `/tmp` were **all refused**, while the site's normal work all succeeded.
@@ -224,9 +226,9 @@ Mapped to OWASP Top 10 (2021) categories and CWE identifiers, for comparison wit
 We publish these so that users can weigh the risk themselves.
 
 - **The operating-system wall is on Linux only;** AppContainer and Job Objects are planned for Windows.
-- **No memory or process limits per site yet (rlimit),** and no limits yet on where a site may connect out to.
+- **A memory budget per request exists** (`--max-memory`, 256 MB by default; past it, that request alone gets a 500), but **no memory or process limits for a whole site yet (rlimit),** and no limits yet on where a site may connect out to.
+- **No built-in HTTPS yet:** by default PHS listens on 127.0.0.1:8080, with nginx or Apache holding TLS in front.
 - **A machine with no `/etc/phs/keys/` folder at all still accepts unsigned `.phsa` files** (logging a warning each time; once the folder exists, even a key that cannot be read refuses them), and the `phs` program itself is not yet signed.
-- **The first fuzzing round was short** (1 minute per reader); the target before a release is 2 hours per reader.
 - **No third-party audit yet.**
 
 ### 6.6 Reporting a vulnerability
@@ -260,19 +262,22 @@ or make the html files with `cd website && sh build.sh` and open `website/html/i
 
 Quick start: [docs/start.md](docs/start.md) · the language specification: [docs/phs.md](docs/phs.md) · example: [examples/raan-phai](examples/raan-phai) (these documents are in Thai)
 
-## 8. Status (2026-12-12)
+## 8. Status (2026-12-18, 0.3.0, a test release)
 
 **Working:**
-- `.phs` translated to Rust with escaping by place
-- A server for both its own HTTP and FastCGI (behind nginx or Apache)
-- Sessions, CSRF, uploads
-- All seven security stages complete
-- Installing on Linux (`packaging/install.sh`)
+- `.phs` translated to Rust with escaping by place; the commands `phs new` `dev` `build` `check` `audit` `pack` `serve` `bench` `export`
+- Its own HTTP server with keep-alive (a connection kept 5 s, at most 1,000 requests; `--keep-alive` to change), and FastCGI behind nginx or Apache
+- Sessions, CSRF, uploads streamed to disk part by part (`--max-upload`), a memory budget per request (`--max-memory`)
+- The runtime's certificate complete (section 6.4), fuzzing 2 hours per reader included
+- Packages for Linux x86_64, ARM64 and Windows x86_64 (section 7); phai-phs.monrak.net runs on PHS 0.3.0
+- One set of phai-os crates inside (phai-http, phai-tls, phai-crypto...); the source package (`tools/package.sh`) builds without phai-os beside it
+- PHP sites converted to run on PHS (`phs-convert`; the whole of Phai ERP matched PHP in 99.7% of its tests, 2026-12-14)
+- Phai's own outgoing HTTPS (TLS 1.3 and 1.2) for `curl_*` and mail
 
 **Not yet:**
-- keep-alive
-- Streaming uploads to disk part by part
-- `.deb`, `.apk`, `.rpm` packages
+- `.deb`, `.apk`, `.rpm` packages and a Windows setup.exe
+- Built-in HTTPS for incoming requests (section 6.5), the operating-system wall on Windows, rlimit per site, a signed `phs`
+- `install.sh` tested step by step on a real Linux machine, and `phs serve` on a real ARM machine
 
 The whole plan: [docs/blueprint.md](docs/blueprint.md) · where the work stands: [HANDOFF.md](HANDOFF.md)
 

@@ -15,7 +15,7 @@ phai-crypto = { path = "../../../phai-os/crates/phai-crypto" }
 # random bytes from the kernel (getrandom(2), RtlGenRandom), never a weaker stand-in: phai-os's crate
 phai-sys = { path = "../../../phai-os/crates/phai-sys" }
 # DEFLATE (RFC 1951) for ZipArchive: phai-os's crate
-phai-gzip = { path = "../../crates/phai-gzip" }
+phai-gzip = { path = "../../../phai-studio/crates/phai-gzip" }
 # TLS 1.3 for curl's https:// and STARTTLS: Phai's own, from RFC 8446
 phai-tls = { path = "../../../phai-os/crates/phai-tls" }
 # every request's memory budget (--max-memory) is counted by phai-alloc's Counted on every system;

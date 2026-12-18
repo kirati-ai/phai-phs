@@ -79,9 +79,11 @@ thread ที่หน้าเว็บเริ่มเองไม่ถู�
 
 ## 5. สิ่งที่ห้ามหลุด
 
-`tests/no_unsafe.rs`: crate ทุกตัวที่ข้อมูลของผู้เข้าชมไปถึงต้องมี `#![forbid(unsafe_code)]` ได้แก่ phs, phs-compile, phs-convert, phs-db, phs-form,
-phai-gzip และโปรแกรม `phs` รวมทั้ง phai-http, phai-tar และ phai-crypto ของ phai-os (test หาที่ `../phai-os/crates` หรือ `vendor/phai-os/crates`
-ของชุดซอร์ส) ถ้าตัวไหนหลุดไป test นี้จะล้ม phai-crypto ล้างความลับโดยไม่มี `unsafe` เลย (ศูนย์ แล้ว `black_box` กับ compiler fence)
+`tests/no_unsafe.rs`: crate ทุกตัวที่ข้อมูลของผู้เข้าชมไปถึงต้องมี `#![forbid(unsafe_code)]` ได้แก่ phs, phs-compile, phs-convert, phs-db, phs-form
+และโปรแกรม `phs` รวมทั้ง phai-http และ phai-tar ของ phai-os และ phai-gzip ของ Phai Studio (test หาที่ `../phai-os/crates`, `../phai-studio/crates`
+หรือ `vendor/` ของชุดซอร์ส) ถ้าตัวไหนหลุดไป test นี้จะล้ม phai-crypto ล้างความลับโดยไม่มี `unsafe` เลย (ศูนย์ แล้ว `black_box` กับ compiler fence)
+แต่ตั้งแต่ phai-os cbf76e2 (2026-12-18) มันเรียกคำสั่ง AES-NI และ PCLMULQDQ ของ CPU สำหรับ AES-GCM จึงเป็น `#![deny(unsafe_code)]` ที่ยอมให้มี
+`unsafe` ในไฟล์เดียว คือ `aes_ni.rs`: test ล้มเมื่อ deny หายไป หรือไฟล์อื่นของ phai-crypto ยอมให้มี `unsafe` (2026-12-18)
 ตอนเพิ่ม test นี้พบว่า phs-db ยังไม่มี `forbid` จึงเพิ่มให้แล้ว (ไม่มี `unsafe` อยู่ในนั้น)
 
 ## ที่ยังขาดก่อนใบนี้จะครบ

@@ -78,16 +78,73 @@ for c in $CRATES; do
     m="$WORK/vendor/phai-os/crates/$c/Cargo.toml"
     for k in version edition publish authors license; do
         line=$(ws "$k")
-        [ -n "$line" ] || { echo "phai-os's [workspace.package] has no $k" >&2; exit 1; }
+        # a key phai-os's root does not have is fine when no crate asks for it
+        [ -n "$line" ] || ! grep -q "^$k\.workspace *= *true" "$m" || { echo "phai-os's [workspace.package] has no $k" >&2; exit 1; }
+        [ -n "$line" ] || continue
         # the line as phai-os's root has it, in place of `k.workspace = true`
         awk -v k="$k" -v line="$line" '$0 ~ "^" k "\\.workspace *= *true" { print line; next } { print }' "$m" > "$m.new"
         mv "$m.new" "$m"
     done
+    # phai-os moved to the Phai License (license-file, 2026-12-17): named from its root, two folders up
+    awk '/^license-file\.workspace *= *true/ { print "license-file = \"../../LICENSE\""; next } { print }' "$m" > "$m.new"
+    mv "$m.new" "$m"
     if grep -q '\.workspace *= *true\|workspace *= *true' "$m"; then
         echo "$c: a workspace key this script does not write out: $(grep -n 'workspace *= *true' "$m")" >&2
         exit 1
     fi
 done
+
+# Phai Studio's crates that PHS and phai-os's crates read by path (phai-gzip since phai-os 0f41c9f, 2026-12-18:
+# `../../../phai-studio/crates/X`): they go in vendor/phai-studio/crates, where that same path lands
+# from vendor/phai-os/crates/<c>, so phai-os's manifests stay as they are. What if: Studio is not
+# beside phai-phs (stops, says where it looked); a crate is missing there (stops); uncommitted changes
+# (the committed one goes in, said); a Studio crate reads another of Studio's by `../x` (taken too).
+STUDIO=${PHAI_STUDIO:-../phai-studio}
+SCRATES=$( (for c in $CRATES; do grep -ho 'phai-studio/crates/[a-z0-9-]*' "$WORK/vendor/phai-os/crates/$c/Cargo.toml" || true; done
+    for m in $MEMBERS; do grep -ho 'phai-studio/crates/[a-z0-9-]*' "$m/Cargo.toml" || true; done) | sed 's|phai-studio/crates/||' | sort -u)
+STUDIO_COMMIT=""
+if [ -n "$SCRATES" ]; then
+    [ -f "$STUDIO/Cargo.toml" ] && [ -d "$STUDIO/crates" ] || { echo "phai-os's crates read Phai Studio's ($(echo $SCRATES)), and Phai Studio is not at $STUDIO (set PHAI_STUDIO)" >&2; exit 1; }
+    STUDIO_COMMIT=$(git -C "$STUDIO" rev-parse --short=12 HEAD)
+    more=$SCRATES
+    while [ -n "$more" ]; do
+        next=""
+        for c in $more; do
+            for d in $(grep -o 'path *= *"\.\./[a-z0-9-]*"' "$STUDIO/crates/$c/Cargo.toml" 2>/dev/null | sed 's|.*\.\./||; s|"||'); do
+                case " $SCRATES " in *" $d "*) ;; *) SCRATES="$SCRATES $d"; next="$next $d" ;; esac
+            done
+        done
+        more=$next
+    done
+    SCRATES=$(echo $SCRATES | tr ' ' '\n' | sort -u)
+    mkdir -p "$WORK/vendor/phai-studio/crates"
+    for c in $SCRATES; do
+        [ -f "$STUDIO/crates/$c/Cargo.toml" ] || { echo "Phai Studio has no crates/$c" >&2; exit 1; }
+        if [ -n "$(git -C "$STUDIO" status --porcelain -- "crates/$c")" ]; then
+            echo "phai-studio crates/$c has uncommitted changes: the committed one ($STUDIO_COMMIT) goes in"
+        fi
+        git -C "$STUDIO" archive --format=tar HEAD "crates/$c" | tar -x -C "$WORK/vendor/phai-studio"
+    done
+    cp "$STUDIO/LICENSE" "$WORK/vendor/phai-studio/LICENSE"
+    [ -f "$STUDIO/NOTICE" ] && cp "$STUDIO/NOTICE" "$WORK/vendor/phai-studio/NOTICE"
+    sws() { sed -n '/^\[workspace.package\]/,/^\[/p' "$STUDIO/Cargo.toml" | grep "^$1 *=" | head -1; }
+    for c in $SCRATES; do
+        m="$WORK/vendor/phai-studio/crates/$c/Cargo.toml"
+        for k in version edition publish authors; do
+            line=$(sws "$k")
+            [ -n "$line" ] || { echo "Phai Studio's [workspace.package] has no $k" >&2; exit 1; }
+            awk -v k="$k" -v line="$line" '$0 ~ "^" k "\\.workspace *= *true" { print line; next } { print }' "$m" > "$m.new"
+            mv "$m.new" "$m"
+        done
+        # Studio's licence file is named from its root: from the crate it is two folders up
+        awk '/^license-file\.workspace *= *true/ { print "license-file = \"../../LICENSE\""; next } { print }' "$m" > "$m.new"
+        mv "$m.new" "$m"
+        if grep -q 'workspace *= *true' "$m"; then
+            echo "$c: a workspace key this script does not write out: $(grep -n 'workspace *= *true' "$m")" >&2
+            exit 1
+        fi
+    done
+fi
 
 # the package's manifests point at vendor/ (the repository's own keep ../phai-os)
 for m in $MEMBERS; do
@@ -98,17 +155,33 @@ for m in $MEMBERS; do
         sed "s|\"\\(\\.\\./\\)*phai-os/crates/|\"${up}vendor/phai-os/crates/|g" "$WORK/$m" > "$WORK/$m.new"
         mv "$WORK/$m.new" "$WORK/$m"
     fi
+    if grep -q 'phai-studio/crates/' "$WORK/$m"; then
+        depth=$(dirname "$m" | awk -F/ '{ print ($0 == "." ? 0 : NF) }')
+        up=$(awk -v n="$depth" 'BEGIN { s = ""; for (i = 0; i < n; i++) s = s "../"; print s }')
+        sed "s|\"\\(\\.\\./\\)*phai-studio/crates/|\"${up}vendor/phai-studio/crates/|g" "$WORK/$m" > "$WORK/$m.new"
+        mv "$WORK/$m.new" "$WORK/$m"
+    fi
 done
 
 cat > "$WORK/vendor/README.md" <<EOF
 # vendor/phai-os
 
-phai-os's crates that PHS builds on, as phai-os's commit $OS_COMMIT has them (MIT, LICENSE beside
+phai-os's crates that PHS builds on, as phai-os's commit $OS_COMMIT has them (LICENSE beside
 this file): $(echo $CRATES | sed 's/ /, /g'). In the repository they are read from ../phai-os,
 the family's one copy; this source package (phai-phs $COMMIT) carries them so that
 \`cargo build --offline --release\` works with nothing beside it. Fix them in phai-os, not here.
 EOF
+if [ -n "$SCRATES" ]; then
+    cat >> "$WORK/vendor/README.md" <<EOF
+
+# vendor/phai-studio
+
+Phai Studio's crates that phai-os's crates read by path, as Studio's commit $STUDIO_COMMIT has them
+(Phai License 1.0, LICENSE beside this file): $(echo $SCRATES | sed 's/ /, /g'). Fix them in Phai Studio, not here.
+EOF
+fi
 printf 'phai-phs %s %s\nphai-os %s\n' "$VERSION" "$COMMIT" "$OS_COMMIT" > "$WORK/PACKAGE-VERSION"
+[ -z "$STUDIO_COMMIT" ] || printf 'phai-studio %s\n' "$STUDIO_COMMIT" >> "$WORK/PACKAGE-VERSION"
 
 (cd "$OUT" && tar -czf "$NAME.tar.gz" "$NAME")
 rm -rf "$WORK"
