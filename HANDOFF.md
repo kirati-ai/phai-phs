@@ -1474,3 +1474,21 @@ F5 ใน Studio ยัง build โปรแกรมที่รันพร�
   curl จากนอก: หน้าไทยและ ?lang=en มีลิงก์, /family/phai-os.svg 200. ตอนนั้นอีก session กำลังเปลี่ยนเป็นใบอนุญาต 1.1 (LICENSE, website/parts/foot.phs,
   crates/phs/src/sign.rs ยังไม่ commit): ยังไม่ขึ้นเว็บ (หน้าเว็บยังเขียน 1.0) ไม่ได้แตะ. `phs` ใน PATH (~/.local/bin, 0.3.0) build เว็บนี้ไม่ได้แล้ว
   (ไม่รู้จัก `<?sign`): ใช้ phs ของ repository นี้ (phai-phs's session)
+
+## 2026-12-18: Phai License 1.1 (Studio's session)
+
+เจ้านายแก้ข้อ 2 ของใบอนุญาตไผ่ (2026-12-18: "ฉันให้มาดู source code ไม่ใช่ให้ เอาไปแก้ไขและ compile แจกจ่าย"): ซอร์สโค้ดเปิดให้อ่านและเรียน
+การแก้ตัวโครงการแล้ว compile หรือแจกฉบับที่แก้ ต้องมีหนังสือที่ กีรติ กิจติคุณ ลงนาม ฉบับที่ไผ่ปล่อยเอง (ไฟล์ติดตั้ง ไฟล์ release) แจกต่อได้ฟรีโดยไม่แก้
+ลายเซ็นของ PHS ท้ายทุกหน้ายังคงอยู่ ข้อ 3 (ของที่สร้างด้วย PHS ขายได้) ไม่เปลี่ยน
+- `LICENSE` เป็นสำเนาไบต์ต่อไบต์ของ phai-studio `LICENSES/Phai-License-1.1.md`; NOTICE: 1.1 ตั้งแต่ 2026-12-18, ที่ออกไปภายใต้ 1.0
+  (2026-12-17 ถึง 18 รวมรุ่น 0.3.0) คง 1.0; help.css/help.js ของคู่มือที่ยกจาก Studio: NOTICE เคยบอกว่าเป็น PolyForm Perimeter ของ Studio
+  (Studio ใช้ใบอนุญาตไผ่แล้วตั้งแต่ 2026-12-17) แก้ให้ตรง
+- 1.0 -> 1.1 ใน sign.rs (หัวไฟล์, CSS, ข้อความ error ที่ไม่ยอมรันเว็บที่ไม่มีลายเซ็น และเทสต์ของมัน), tests/sign.rs, Cargo.toml, README(.en),
+  docs/blueprint.md (ข้อ 3.3, 3.5, 5.2; แถวรุ่น 0.3.0 ในตารางรุ่นคงไว้เป็นประวัติ), docs/release.md, tools/package.sh; CHANGELOG บรรทัดใหม่ 2026-12-18
+- เว็บ: website/parts/foot.phs เขียนใหม่ (ไม่ "ต่อยอดได้" แล้ว: "ซอร์สโค้ดเปิดให้อ่านและเรียน") และ foot_part.rs เขียนด้วย `phs build`
+  (target/debug/phs.exe) ในสำเนาของ website/ ใน scratch, `CARGO=true` เพื่อไม่ build จริง แล้วยกเฉพาะ foot_part.rs มา (ตรวจก่อนว่าสำเนากับ
+  foot.phs เดิมให้ foot_part.rs ตรงกับที่ commit ไว้ทุกไบต์) เพราะ `phs build` ในต้นไม้จริงจะเขียน phs_site.rs ด้วย ยังไม่ขึ้นเว็บ: deploy เป็นคำเจ้านาย
+- AGENTS.md: ข้อ "Phai Studio's licence is PolyForm Perimeter 1.0.1" ที่เก่าแล้ว แทนด้วยข้อ "One licence for every Phai project" ตาม phai-studio
+- เทสต์: `cargo test -p phs --test sign` 6 passed 0 failed; `cargo test -p phs --lib sign::` 9 passed 0 failed (debug) เทสต์ของเว็บ
+  (`the_changelog_reads_whole`) ไม่ได้รันตอนนั้น (อีก session ทำงานใน website/) บรรทัดใหม่ของ CHANGELOG มีชนิด "ใหม่:" ตามรูปแบบ
+- ไม่ได้แตะ: crates/phs/src/fastcgi.rs, out.rs, server.rs, tests/server.rs (อีก session แก้ค้างไว้)

@@ -16,7 +16,9 @@ version = "0.3.0"
 edition = "2021"
 publish = false
 authors = ["Phai Family by Monrak Net (Kirati Kittikhun)"]
-# the Phai License 1.0: free to use, change and share keeping the name and PHS's signature on every page;
+# the Phai License 1.1: free to use, the source open to read and learn from; changing PHS and compiling or giving out
+# the changed version needs Kirati Kittikhun's signed licence, Phai's own releases may be passed on unchanged; PHS's
+# signature stays at the end of every page;
 # what is made with it may be sold; selling PHS itself or a renamed copy needs Kirati Kittikhun's signed licence (LICENSE; SPDX has no name for it)
 license-file = "LICENSE"
 

@@ -245,7 +245,7 @@ Every confirmed vulnerability gets a test that attacks it before it is fixed, th
   Running it again with a newer package upgrades in place and never writes over settings; `sh install.sh --uninstall` takes away only what it put (`--purge` sites and data too).
 - **Windows** x86_64: unzip `phs-0.3.0-windows-x86_64.zip` and put the folder on PATH (a setup.exe waits on Phai Studio: phai-studio docs/requests.md).
 
-Every page a PHS site serves carries a small signature at its end, "This page was made by PHS in X ms · how it is measured", as the Phai License 1.0 (LICENSE) asks.
+Every page a PHS site serves carries a small signature at its end, "This page was made by PHS in X ms · how it is measured", as the Phai License 1.1 (LICENSE) asks.
 
 ```
 phs new myshop          create a new site
@@ -283,4 +283,4 @@ The whole plan: [docs/blueprint.md](docs/blueprint.md) · where the work stands:
 
 ---
 
-<p align="center">ภาษาไผ่ · PHS, made with Rust · Phai License 1.0: free to use, change and share keeping the name and PHS's signature at the end of every page; what you make with PHS you may sell; selling PHS itself needs the owner's signed licence (except the two files NOTICE names) · part of <b>Phai</b>: software that runs on our own machines and depends on no one</p>
+<p align="center">ภาษาไผ่ · PHS, made with Rust · Phai License 1.1: free to use, the source open to read and learn from; changing PHS and compiling or giving out the changed version needs the owner's signed licence, Phai's own releases may be passed on unchanged; PHS's signature at the end of every page stays; what you make with PHS you may sell; selling PHS itself needs the owner's signed licence · part of <b>Phai</b>: software that runs on our own machines and depends on no one</p>

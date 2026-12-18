@@ -177,7 +177,7 @@ if [ -n "$SCRATES" ]; then
 # vendor/phai-studio
 
 Phai Studio's crates that phai-os's crates read by path, as Studio's commit $STUDIO_COMMIT has them
-(Phai License 1.0, LICENSE beside this file): $(echo $SCRATES | sed 's/ /, /g'). Fix them in Phai Studio, not here.
+(Phai License 1.1, LICENSE beside this file): $(echo $SCRATES | sed 's/ /, /g'). Fix them in Phai Studio, not here.
 EOF
 fi
 printf 'phai-phs %s %s\nphai-os %s\n' "$VERSION" "$COMMIT" "$OS_COMMIT" > "$WORK/PACKAGE-VERSION"

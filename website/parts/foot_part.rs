@@ -9,11 +9,11 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     phs_put!(out, (req.tr("ภาษาไผ่ · PHS", "PHS")))?;
     out.text("\" width=\"180\" height=\"97\">\n      <div>\n")?;
     if req.lang() == "th" {
-    out.text("        <p class=\"foot-lead\">ภาษาไผ่ · PHS เป็นวิทยาทาน: ใช้ฟรีทุกงาน เรียนได้ ต่อยอดได้ (ใบอนุญาตไผ่ 1.0: ของที่สร้างด้วย PHS ขายได้ฟรี ทุกหน้าที่เว็บส่งออกไปมีลายเซ็นของ PHS) พัฒนาโดยครอบครัวไผ่ของ <a href=\"https://www.monrak.net/\">Monrak Net</a>\n        เราได้เรียนรู้มากมายจากซอฟต์แวร์ของคนอื่น จึงให้ซอฟต์แวร์ตระกูลไผ่คืนกลับไป</p>\n        <p class=\"foot-note\">ตอนนี้เป็น<b>รุ่นทดสอบ ")?;
+    out.text("        <p class=\"foot-lead\">ภาษาไผ่ · PHS เป็นวิทยาทาน: ใช้ฟรีทุกงาน ซอร์สโค้ดเปิดให้อ่านและเรียน (ใบอนุญาตไผ่ 1.1: ของที่สร้างด้วย PHS ขายได้ฟรี ทุกหน้าที่เว็บส่งออกไปมีลายเซ็นของ PHS) พัฒนาโดยครอบครัวไผ่ของ <a href=\"https://www.monrak.net/\">Monrak Net</a>\n        เราได้เรียนรู้มากมายจากซอฟต์แวร์ของคนอื่น จึงให้ซอฟต์แวร์ตระกูลไผ่คืนกลับไป</p>\n        <p class=\"foot-note\">ตอนนี้เป็น<b>รุ่นทดสอบ ")?;
     phs_put!(out, ( version().0 ))?;
     out.text("</b> ยังไม่ออกรุ่นจริง ทุกการเปลี่ยนแปลงและการแก้บั๊กบันทึกพร้อมวันที่ใน <a href=\"/changes\">ความเปลี่ยนแปลง</a></p>\n")?;
     } else if req.lang() == "en" {
-    out.text("        <p class=\"foot-lead\">PHS is given as a gift: free for any work, to learn from and to build on (the Phai License 1.0: what you make with PHS you may sell, and every page a site sends carries PHS's signature), made by the Phai family of <a href=\"https://www.monrak.net/\">Monrak Net</a>.\n        We have learned so much from other people's software; the Phai family of software is our way of giving back.</p>\n        <p class=\"foot-note\">This is <b>test version ")?;
+    out.text("        <p class=\"foot-lead\">PHS is given as a gift: free for any work, its source open to read and to learn from (the Phai License 1.1: what you make with PHS you may sell, and every page a site sends carries PHS's signature), made by the Phai family of <a href=\"https://www.monrak.net/\">Monrak Net</a>.\n        We have learned so much from other people's software; the Phai family of software is our way of giving back.</p>\n        <p class=\"foot-note\">This is <b>test version ")?;
     phs_put!(out, ( version().0 ))?;
     out.text("</b>, not released yet. Every change and every fix is written down with its date in <a href=\"/changes\">Changes</a>.</p>\n")?;
     }
@@ -54,7 +54,7 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     out.text("      </div>\n      <div>\n        <h4>")?;
     phs_put!(out, (req.tr("สิทธิ์", "Rights")))?;
     out.text("</h4>\n        <span>")?;
-    phs_put!(out, (req.tr("ใบอนุญาตไผ่ 1.0 (ใช้ฟรี ลายเซ็นท้ายหน้า)", "Phai License 1.0 (free to use, the signature at the end of each page)")))?;
+    phs_put!(out, (req.tr("ใบอนุญาตไผ่ 1.1 (ใช้ฟรี ลายเซ็นท้ายหน้า)", "Phai License 1.1 (free to use, the signature at the end of each page)")))?;
     out.text("</span>\n        <span>")?;
     phs_put!(out, (req.tr("ชื่อและโลโก้ภาษาไผ่ เป็นของ Monrak Net", "The PHS name and logo belong to Monrak Net")))?;
     out.text("</span>\n      </div>\n    </div>\n    <p class=\"copy\">Copyright © 2026 Phai Family by Monrak Net (")?;

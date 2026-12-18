@@ -1,4 +1,4 @@
-//! PHS's signature (LICENSE, the Phai License 1.0): one quiet line at the end of every full HTML page
+//! PHS's signature (LICENSE, the Phai License 1.1): one quiet line at the end of every full HTML page
 //! a PHS site serves - "หน้านี้ PHS สร้างใน 0.44 มิลลิวินาที · วัดอย่างไร", in English on an
 //! English page - with the real time this page took and a link to how it is measured.
 //!
@@ -44,7 +44,7 @@ pub const CSS_HREF: &str = "/__phs/sign.css?v=1";
 /// Small, centred, a little faded; the site's font, colours and link colour as they are. No box,
 /// no background, never fixed over the page: a theme's `p` margins and colours are taken back to
 /// these few, nothing more.
-pub const CSS: &str = "/* ภาษาไผ่ · PHS: the signature at the end of every page PHS makes (LICENSE, the Phai License 1.0) */\n\
+pub const CSS: &str = "/* ภาษาไผ่ · PHS: the signature at the end of every page PHS makes (LICENSE, the Phai License 1.1) */\n\
 .phs-sign{display:block;position:static;float:none;clear:both;box-sizing:border-box;max-width:none;margin:1.5em auto .75em;padding:0 1em;\
 border:0;background:none;box-shadow:none;text-align:center;font-size:.8rem;line-height:1.5;opacity:.65;visibility:visible}\n\
 .phs-sign small{font-size:inherit}\n\
@@ -81,8 +81,8 @@ impl Seal {
         if self.signed < self.documents {
             let n = self.documents - self.signed;
             return Err(format!(
-                "เว็บนี้มี {n} หน้าที่ไม่มีลายเซ็นของ PHS: ลายเซ็นเป็นเงื่อนไขของใบอนุญาตไผ่ 1.0 (LICENSE) เอาออกไม่ได้ build ใหม่ด้วย phs build\n\
-                 {n} page(s) of this site lack PHS's signature, a condition of the Phai License 1.0 (LICENSE) that cannot be taken away: build it again with phs build"
+                "เว็บนี้มี {n} หน้าที่ไม่มีลายเซ็นของ PHS: ลายเซ็นเป็นเงื่อนไขของใบอนุญาตไผ่ 1.1 (LICENSE) เอาออกไม่ได้ build ใหม่ด้วย phs build\n\
+                 {n} page(s) of this site lack PHS's signature, a condition of the Phai License 1.1 (LICENSE) that cannot be taken away: build it again with phs build"
             ));
         }
         Ok(())
@@ -378,7 +378,7 @@ mod tests {
         assert!(Seal::CODE.check().is_ok());
         assert!(Seal { scheme: SCHEME, documents: 3, signed: 3 }.check().is_ok());
         let e = Seal { scheme: SCHEME, documents: 3, signed: 2 }.check().unwrap_err();
-        assert!(e.contains("1 page(s)") && e.contains("Phai License 1.0"), "{e}");
+        assert!(e.contains("1 page(s)") && e.contains("Phai License 1.1"), "{e}");
         assert!(Seal { scheme: 0, documents: 0, signed: 0 }.check().unwrap_err().contains("scheme 0"));
     }
 

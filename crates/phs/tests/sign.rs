@@ -223,7 +223,7 @@ fn a_site_compiled_without_it_is_not_served() {
         }
     };
     let why = refused(Seal { scheme: phs::sign::SCHEME, documents: 5, signed: 4 }).expect("a page without the signature is refused");
-    assert!(why.contains("1 page(s) of this site lack PHS's signature") && why.contains("Phai License 1.0") && why.contains("ลายเซ็นของ PHS"), "{why}");
+    assert!(why.contains("1 page(s) of this site lack PHS's signature") && why.contains("Phai License 1.1") && why.contains("ลายเซ็นของ PHS"), "{why}");
     let why = refused(Seal { scheme: phs::sign::SCHEME + 1, documents: 5, signed: 5 }).expect("another scheme is refused");
     assert!(why.contains("phs build"), "{why}");
     assert!(refused(Seal { scheme: phs::sign::SCHEME, documents: 5, signed: 5 }).is_none());

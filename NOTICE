@@ -1,21 +1,25 @@
 ภาษาไผ่ · PHS (Phai Hypertext Server)
 Copyright (c) 2026 Phai Family by Monrak Net (Kirati Kittikhun)
 
-ทุกไฟล์ใน repository นี้ใช้ใบอนุญาตไผ่ 1.0 (ไฟล์ LICENSE): ใช้ฟรี แก้และแบ่งปันได้ฟรีโดยคงชื่อโครงการ ใบอนุญาต
-และลายเซ็นของ PHS ท้ายทุกหน้า HTML (crates/phs/src/sign.rs); ของที่สร้างด้วย PHS ขายได้ฟรี; ขายตัวโครงการเอง
-หรือเปลี่ยนชื่อแล้วขาย ต้องมีหนังสือที่ กีรติ กิจติคุณ ลงนาม ยกเว้นไฟล์ต่อไปนี้
-Every file in this repository is under the Phai License 1.0 (the file LICENSE): free to use, free to
-modify and share keeping the project's name, the licence and PHS's signature on every HTML page
-(crates/phs/src/sign.rs); what you make with PHS you may sell freely; selling the project itself,
-or renaming it and selling it, needs a written licence signed by Kirati Kittikhun. Except:
+ตั้งแต่ 2026-12-18 ทุกไฟล์ใน repository นี้ใช้ใบอนุญาตไผ่ 1.1 (ไฟล์ LICENSE): ใช้ฟรี ซอร์สโค้ดเปิดให้อ่านและเรียน
+การแก้ตัวโครงการแล้ว compile หรือแจกฉบับที่แก้ ต้องมีหนังสือที่ กีรติ กิจติคุณ ลงนาม ฉบับที่ไผ่ปล่อยเอง (ไฟล์ติดตั้ง
+และไฟล์ release) แจกต่อได้ฟรีโดยไม่แก้ ลายเซ็นของ PHS ท้ายทุกหน้า HTML (crates/phs/src/sign.rs) ต้องคงไว้;
+ของที่สร้างด้วย PHS ขายได้ฟรี; ขายตัวโครงการเอง หรือเปลี่ยนชื่อแล้วขาย ต้องมีหนังสือที่ กีรติ กิจติคุณ ลงนาม
+สิ่งที่ออกไปภายใต้ใบอนุญาตไผ่ 1.0 (2026-12-17 ถึง 2026-12-18 รวมรุ่น 0.3.0) ยังเป็นไปตามฉบับนั้น
+From 2026-12-18 every file in this repository is under the Phai License 1.1 (the file LICENSE): free
+to use, the source open to read and to learn from; changing the project and compiling or giving out
+the changed version needs a written licence signed by Kirati Kittikhun, while the releases Phai makes
+itself (installers and release files) may be passed on free, unchanged; PHS's signature on every HTML
+page (crates/phs/src/sign.rs) stays; what you make with PHS you may sell freely; selling the project
+itself, or renaming it and selling it, needs a written licence signed by Kirati Kittikhun. What came
+out under the Phai License 1.0 (2026-12-17 to 2026-12-18, release 0.3.0 included) keeps 1.0.
 
-  manual/public/help.css
-  manual/public/help.js
-
-สองไฟล์นี้เป็นหน้าตาของคู่มือที่ยกมาจาก Phai Studio (สตูดิโอไผ่) และใช้ใบอนุญาตของ Phai Studio
-คือ PolyForm Perimeter License 1.0.1 (ไฟล์ LICENSES/PolyForm-Perimeter-1.0.1.md)
-These two files give the manual its look; they come from Phai Studio and are under
-Phai Studio's license, the PolyForm Perimeter License 1.0.1 (LICENSES/PolyForm-Perimeter-1.0.1.md).
+manual/public/help.css และ manual/public/help.js เป็นหน้าตาของคู่มือที่ยกมาจาก Phai Studio (สตูดิโอไผ่)
+ซึ่งใช้ใบอนุญาตไผ่ฉบับเดียวกัน (สำเนาที่ยกมาก่อน 2026-12-17 มาภายใต้ PolyForm Perimeter License 1.0.1
+ไฟล์ LICENSES/PolyForm-Perimeter-1.0.1.md)
+manual/public/help.css and manual/public/help.js give the manual its look; they come from Phai Studio,
+which is under the same Phai License (the copies taken before 2026-12-17 came under the PolyForm
+Perimeter License 1.0.1, LICENSES/PolyForm-Perimeter-1.0.1.md).
 
 crate ของ phai-os ที่ PHS อ่านจาก ../phai-os/crates (หรือ vendor/phai-os ในชุดซอร์ส): phai-http, phai-tls,
 phai-crypto, phai-ssh, phai-sys, phai-beneath, phai-box, phai-tar, phai-fw ใช้ใบอนุญาตของ phai-os เอง
