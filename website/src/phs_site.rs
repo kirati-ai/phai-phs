@@ -6,7 +6,7 @@ pub mod site;
 pub type Db = ();
 
 /// Which build of the site this is (phs build writes it from what the site is made of).
-pub const BUILD: phs::Build = phs::Build { id: "6d051bb7eab4", at: 1797599712 };
+pub const BUILD: phs::Build = phs::Build { id: "4d6b8647e176", at: 1797601394 };
 
 /// What every page and `.rs` of this site sees.
 pub mod prelude {
@@ -30,74 +30,77 @@ pub mod part_3_top_part;
 pub mod page_1_index_page;
 #[path = "../pages/changes_page.rs"]
 pub mod page_2_changes_page;
+#[path = "../pages/download_page.rs"]
+pub mod page_3_download_page;
 #[path = "../pages/manual/index.rs"]
-pub mod page_3_manual;
+pub mod page_4_manual;
 #[path = "../pages/manual/index_page.rs"]
-pub mod page_3_manual_page;
+pub mod page_4_manual_page;
 #[path = "../pages/manual/database.rs"]
-pub mod page_4_database;
+pub mod page_5_database;
 #[path = "../pages/manual/database_page.rs"]
-pub mod page_4_database_page;
+pub mod page_5_database_page;
 #[path = "../pages/manual/db.rs"]
-pub mod page_5_db;
+pub mod page_6_db;
 #[path = "../pages/manual/db_page.rs"]
-pub mod page_5_db_page;
+pub mod page_6_db_page;
 #[path = "../pages/manual/db-firebird_page.rs"]
-pub mod page_6_db_firebird_page;
+pub mod page_7_db_firebird_page;
 #[path = "../pages/manual/db-mysql_page.rs"]
-pub mod page_7_db_mysql_page;
+pub mod page_8_db_mysql_page;
 #[path = "../pages/manual/db-phai-sql-server_page.rs"]
-pub mod page_8_db_phai_sql_server_page;
+pub mod page_9_db_phai_sql_server_page;
 #[path = "../pages/manual/db-postgresql_page.rs"]
-pub mod page_9_db_postgresql_page;
+pub mod page_10_db_postgresql_page;
 #[path = "../pages/manual/db-sql-server_page.rs"]
-pub mod page_10_db_sql_server_page;
+pub mod page_11_db_sql_server_page;
 #[path = "../pages/manual/db-ssh_page.rs"]
-pub mod page_11_db_ssh_page;
+pub mod page_12_db_ssh_page;
 #[path = "../pages/manual/install.rs"]
-pub mod page_12_install;
+pub mod page_13_install;
 #[path = "../pages/manual/install_page.rs"]
-pub mod page_12_install_page;
+pub mod page_13_install_page;
 #[path = "../pages/manual/rust-01_page.rs"]
-pub mod page_13_rust_01_page;
+pub mod page_14_rust_01_page;
 #[path = "../pages/manual/rust-02_page.rs"]
-pub mod page_14_rust_02_page;
+pub mod page_15_rust_02_page;
 #[path = "../pages/manual/rust-03_page.rs"]
-pub mod page_15_rust_03_page;
+pub mod page_16_rust_03_page;
 #[path = "../pages/manual/rust-04_page.rs"]
-pub mod page_16_rust_04_page;
+pub mod page_17_rust_04_page;
 #[path = "../pages/manual/rust-05_page.rs"]
-pub mod page_17_rust_05_page;
+pub mod page_18_rust_05_page;
 #[path = "../pages/manual/rust-06_page.rs"]
-pub mod page_18_rust_06_page;
+pub mod page_19_rust_06_page;
 #[path = "../pages/manual/rust-07_page.rs"]
-pub mod page_19_rust_07_page;
+pub mod page_20_rust_07_page;
 #[path = "../pages/manual/rust-08_page.rs"]
-pub mod page_20_rust_08_page;
+pub mod page_21_rust_08_page;
 #[path = "../pages/manual/rust-09_page.rs"]
-pub mod page_21_rust_09_page;
+pub mod page_22_rust_09_page;
 #[path = "../pages/manual/rust-10_page.rs"]
-pub mod page_22_rust_10_page;
+pub mod page_23_rust_10_page;
 #[path = "../pages/manual/rust-11_page.rs"]
-pub mod page_23_rust_11_page;
+pub mod page_24_rust_11_page;
 #[path = "../pages/manual/start_page.rs"]
-pub mod page_24_start_page;
+pub mod page_25_start_page;
 #[path = "../pages/manual/tutorial.rs"]
-pub mod page_25_tutorial;
+pub mod page_26_tutorial;
 #[path = "../pages/manual/tutorial_page.rs"]
-pub mod page_25_tutorial_page;
+pub mod page_26_tutorial_page;
 #[path = "../pages/manual/windows_page.rs"]
-pub mod page_26_windows_page;
+pub mod page_27_windows_page;
 #[path = "../pages/speed.rs"]
-pub mod page_27_speed;
+pub mod page_28_speed;
 #[path = "../pages/speed_page.rs"]
-pub mod page_27_speed_page;
+pub mod page_28_speed_page;
 #[path = "../pages/speed-bytes.rs"]
-pub mod page_28_speed_bytes;
+pub mod page_29_speed_bytes;
 
 pub static ROUTES: &[phs::Route] = &[
     phs::Route { segs: &[], file: "pages/index.phs", open: false },
     phs::Route { segs: &[phs::Seg::Lit("changes")], file: "pages/changes.phs", open: false },
+    phs::Route { segs: &[phs::Seg::Lit("download")], file: "pages/download.phs", open: false },
     phs::Route { segs: &[phs::Seg::Lit("manual")], file: "pages/manual/index.phs", open: false },
     phs::Route { segs: &[phs::Seg::Lit("manual"), phs::Seg::Lit("database")], file: "pages/manual/database.phs", open: false },
     phs::Route { segs: &[phs::Seg::Lit("manual"), phs::Seg::Lit("db")], file: "pages/manual/db.phs", open: false },
@@ -160,6 +163,7 @@ fn call(i: usize, req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs
         25 => page_26(req, db, ans),
         26 => page_27(req, db, ans),
         27 => page_28(req, db, ans),
+        28 => page_29(req, db, ans),
         _ => Err(phs::not_found()),
     }
 }
@@ -178,167 +182,173 @@ fn page_2(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result
 }
 fn page_3(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
     match req.method() {
-        "GET" | "HEAD" => { let page = page_3_manual::load(req, db)?;
-ans.page(200, |out| page_3_manual_page::render(&page, req, out)) }
+        "GET" | "HEAD" => { ans.page(200, |out| page_3_download_page::render(req, out)) }
         _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
     }
 }
 fn page_4(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
     match req.method() {
-        "GET" | "HEAD" => { let page = page_4_database::load(req, db)?;
-ans.page(200, |out| page_4_database_page::render(&page, req, out)) }
+        "GET" | "HEAD" => { let page = page_4_manual::load(req, db)?;
+ans.page(200, |out| page_4_manual_page::render(&page, req, out)) }
         _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
     }
 }
 fn page_5(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
     match req.method() {
-        "GET" | "HEAD" => { let page = page_5_db::load(req, db)?;
-ans.page(200, |out| page_5_db_page::render(&page, req, out)) }
+        "GET" | "HEAD" => { let page = page_5_database::load(req, db)?;
+ans.page(200, |out| page_5_database_page::render(&page, req, out)) }
         _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
     }
 }
 fn page_6(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
     match req.method() {
-        "GET" | "HEAD" => { ans.page(200, |out| page_6_db_firebird_page::render(req, out)) }
+        "GET" | "HEAD" => { let page = page_6_db::load(req, db)?;
+ans.page(200, |out| page_6_db_page::render(&page, req, out)) }
         _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
     }
 }
 fn page_7(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
     match req.method() {
-        "GET" | "HEAD" => { ans.page(200, |out| page_7_db_mysql_page::render(req, out)) }
+        "GET" | "HEAD" => { ans.page(200, |out| page_7_db_firebird_page::render(req, out)) }
         _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
     }
 }
 fn page_8(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
     match req.method() {
-        "GET" | "HEAD" => { ans.page(200, |out| page_8_db_phai_sql_server_page::render(req, out)) }
+        "GET" | "HEAD" => { ans.page(200, |out| page_8_db_mysql_page::render(req, out)) }
         _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
     }
 }
 fn page_9(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
     match req.method() {
-        "GET" | "HEAD" => { ans.page(200, |out| page_9_db_postgresql_page::render(req, out)) }
+        "GET" | "HEAD" => { ans.page(200, |out| page_9_db_phai_sql_server_page::render(req, out)) }
         _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
     }
 }
 fn page_10(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
     match req.method() {
-        "GET" | "HEAD" => { ans.page(200, |out| page_10_db_sql_server_page::render(req, out)) }
+        "GET" | "HEAD" => { ans.page(200, |out| page_10_db_postgresql_page::render(req, out)) }
         _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
     }
 }
 fn page_11(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
     match req.method() {
-        "GET" | "HEAD" => { ans.page(200, |out| page_11_db_ssh_page::render(req, out)) }
+        "GET" | "HEAD" => { ans.page(200, |out| page_11_db_sql_server_page::render(req, out)) }
         _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
     }
 }
 fn page_12(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
     match req.method() {
-        "GET" | "HEAD" => { let page = page_12_install::load(req, db)?;
-ans.page(200, |out| page_12_install_page::render(&page, req, out)) }
+        "GET" | "HEAD" => { ans.page(200, |out| page_12_db_ssh_page::render(req, out)) }
         _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
     }
 }
 fn page_13(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
     match req.method() {
-        "GET" | "HEAD" => { ans.page(200, |out| page_13_rust_01_page::render(req, out)) }
+        "GET" | "HEAD" => { let page = page_13_install::load(req, db)?;
+ans.page(200, |out| page_13_install_page::render(&page, req, out)) }
         _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
     }
 }
 fn page_14(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
     match req.method() {
-        "GET" | "HEAD" => { ans.page(200, |out| page_14_rust_02_page::render(req, out)) }
+        "GET" | "HEAD" => { ans.page(200, |out| page_14_rust_01_page::render(req, out)) }
         _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
     }
 }
 fn page_15(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
     match req.method() {
-        "GET" | "HEAD" => { ans.page(200, |out| page_15_rust_03_page::render(req, out)) }
+        "GET" | "HEAD" => { ans.page(200, |out| page_15_rust_02_page::render(req, out)) }
         _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
     }
 }
 fn page_16(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
     match req.method() {
-        "GET" | "HEAD" => { ans.page(200, |out| page_16_rust_04_page::render(req, out)) }
+        "GET" | "HEAD" => { ans.page(200, |out| page_16_rust_03_page::render(req, out)) }
         _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
     }
 }
 fn page_17(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
     match req.method() {
-        "GET" | "HEAD" => { ans.page(200, |out| page_17_rust_05_page::render(req, out)) }
+        "GET" | "HEAD" => { ans.page(200, |out| page_17_rust_04_page::render(req, out)) }
         _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
     }
 }
 fn page_18(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
     match req.method() {
-        "GET" | "HEAD" => { ans.page(200, |out| page_18_rust_06_page::render(req, out)) }
+        "GET" | "HEAD" => { ans.page(200, |out| page_18_rust_05_page::render(req, out)) }
         _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
     }
 }
 fn page_19(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
     match req.method() {
-        "GET" | "HEAD" => { ans.page(200, |out| page_19_rust_07_page::render(req, out)) }
+        "GET" | "HEAD" => { ans.page(200, |out| page_19_rust_06_page::render(req, out)) }
         _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
     }
 }
 fn page_20(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
     match req.method() {
-        "GET" | "HEAD" => { ans.page(200, |out| page_20_rust_08_page::render(req, out)) }
+        "GET" | "HEAD" => { ans.page(200, |out| page_20_rust_07_page::render(req, out)) }
         _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
     }
 }
 fn page_21(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
     match req.method() {
-        "GET" | "HEAD" => { ans.page(200, |out| page_21_rust_09_page::render(req, out)) }
+        "GET" | "HEAD" => { ans.page(200, |out| page_21_rust_08_page::render(req, out)) }
         _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
     }
 }
 fn page_22(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
     match req.method() {
-        "GET" | "HEAD" => { ans.page(200, |out| page_22_rust_10_page::render(req, out)) }
+        "GET" | "HEAD" => { ans.page(200, |out| page_22_rust_09_page::render(req, out)) }
         _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
     }
 }
 fn page_23(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
     match req.method() {
-        "GET" | "HEAD" => { ans.page(200, |out| page_23_rust_11_page::render(req, out)) }
+        "GET" | "HEAD" => { ans.page(200, |out| page_23_rust_10_page::render(req, out)) }
         _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
     }
 }
 fn page_24(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
     match req.method() {
-        "GET" | "HEAD" => { ans.page(200, |out| page_24_start_page::render(req, out)) }
+        "GET" | "HEAD" => { ans.page(200, |out| page_24_rust_11_page::render(req, out)) }
         _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
     }
 }
 fn page_25(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
     match req.method() {
-        "GET" | "HEAD" => { let page = page_25_tutorial::load(req, db)?;
-ans.page(200, |out| page_25_tutorial_page::render(&page, req, out)) }
+        "GET" | "HEAD" => { ans.page(200, |out| page_25_start_page::render(req, out)) }
         _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
     }
 }
 fn page_26(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
     match req.method() {
-        "GET" | "HEAD" => { ans.page(200, |out| page_26_windows_page::render(req, out)) }
+        "GET" | "HEAD" => { let page = page_26_tutorial::load(req, db)?;
+ans.page(200, |out| page_26_tutorial_page::render(&page, req, out)) }
         _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
     }
 }
 fn page_27(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
     match req.method() {
-        "GET" | "HEAD" => { let page = page_27_speed::load(req, db)?;
-ans.page(200, |out| page_27_speed_page::render(&page, req, out)) }
+        "GET" | "HEAD" => { ans.page(200, |out| page_27_windows_page::render(req, out)) }
         _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
     }
 }
 fn page_28(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
     match req.method() {
-        "GET" | "HEAD" => { let r = page_28_speed_bytes::get(req, db)?; ans.reply(r) }
-        "POST" => { let r = page_28_speed_bytes::post(req, db)?; ans.reply(r) }
+        "GET" | "HEAD" => { let page = page_28_speed::load(req, db)?;
+ans.page(200, |out| page_28_speed_page::render(&page, req, out)) }
+        _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
+    }
+}
+fn page_29(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
+    match req.method() {
+        "GET" | "HEAD" => { let r = page_29_speed_bytes::get(req, db)?; ans.reply(r) }
+        "POST" => { let r = page_29_speed_bytes::post(req, db)?; ans.reply(r) }
         _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, POST")),
     }
 }
 
 /// The site, for `phs::run(phs_site::SITE)`.
-pub const SITE: phs::Site<Db> = phs::Site { name: "phai-phs-website", routes: ROUTES, call, open_db, sign: phs::sign::Seal { scheme: 1, documents: 27, signed: 27 } };
+pub const SITE: phs::Site<Db> = phs::Site { name: "phai-phs-website", routes: ROUTES, call, open_db, sign: phs::sign::Seal { scheme: 1, documents: 28, signed: 28 } };

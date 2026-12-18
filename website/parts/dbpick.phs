@@ -3,3 +3,4 @@
 <a href="<?= d.href ?>"<?phs if part == d.href { ?> class="here" aria-current="page"<?phs } ?>><?= db_name_in(d, req.lang()) ?></a>
 <?phs } ?>
 </div>
+<div class="warn"><?t "รุ่นทดสอบนี้: ชุดที่ดาวน์โหลดได้ยังสร้างเว็บที่ไม่มีฐานข้อมูลเท่านั้น ต้นฉบับของฐานข้อมูลไผ่และตัวต่อฐานข้อมูลอื่นยังไม่อยู่ในชุด" | "This test version: the packages you can download make sites without a database only; the source of Phai SQL and of the other database connectors is not in them yet." ?></div>

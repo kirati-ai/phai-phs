@@ -13,7 +13,8 @@
       Before the site goes up, every page is turned into Rust and built into one program: fast, every mistake found at build time, and safe without having to remember how.</p>
       <?/lang ?>
       <div class="cta">
-        <a class="btn" href="/manual/start"><?t "เริ่มเลย" | "Start" ?></a>
+        <a class="btn" href="/download"><?t "ดาวน์โหลด" | "Download" ?> <?= version().0 ?></a>
+        <a class="btn ghost" href="/manual/start"><?t "เริ่มเลย" | "Start" ?></a>
         <a class="btn ghost" href="/manual"><?t "อ่านคู่มือ" | "Read the manual" ?></a>
       </div>
       <p class="tested"><?t "รุ่นทดสอบ" | "Test version" ?> <?= version().0 ?> · <?t "ยังไม่ออกรุ่นจริง" | "not released yet" ?> · <a href="/changes"><?t "ดูว่าเปลี่ยนอะไรไปบ้าง" | "see what has changed" ?></a></p>
@@ -30,10 +31,10 @@
     <h2><?t "ติดตั้งภาษาไผ่" | "Install PHS" ?></h2>
     <?th ?>
     <p class="sub">เครื่องที่เขียนเว็บใช้ Windows หรือ Linux ก็ได้ ส่วนเซิร์ฟเวอร์ที่เปิดเว็บให้คนเข้าเป็น Linux
-    รุ่นทดสอบนี้ยังไม่มีตัวติดตั้งแบบกดทีเดียว ทำตามขั้นข้างล่าง (ละเอียดใน<a href="/manual/install">หน้าติดตั้งของคู่มือ</a>)</p>
+    ดาวน์โหลดชุดของเครื่องคุณจาก<a href="/download">หน้าดาวน์โหลด</a> แล้วทำตามขั้นข้างล่าง (ละเอียดใน<a href="/manual/install">หน้าติดตั้งของคู่มือ</a>)</p>
     <?en ?>
     <p class="sub">The machine you write on can run Windows or Linux; the server that opens the site to people runs Linux.
-    This test version has no one-click installer yet: follow the steps below (in full on the <a href="/manual/install">manual's install page</a>).</p>
+    Get the package for your machine from the <a href="/download">download page</a>, then follow the steps below (in full on the <a href="/manual/install">manual's install page</a>).</p>
     <?/lang ?>
     <div class="grid g2 os">
       <div class="card os-card">
@@ -41,17 +42,16 @@
         <ol class="os-steps">
           <?th ?>
           <li>ติดตั้ง Rust จาก <b>rustup.rs</b> (ยอมให้ติดตั้ง Build Tools ของ C++ ตามที่มันเสนอ)</li>
-          <li>build ตัว <code>phs</code> จากต้นฉบับ แล้วใส่โฟลเดอร์ <code>target\release</code> ไว้ใน PATH</li>
+          <li><a href="/download">ดาวน์โหลด</a> zip ของ Windows แตกไว้ แล้วใส่โฟลเดอร์นั้นไว้ใน PATH</li>
           <li>สร้างเว็บแรกแล้วเปิดดู</li>
           <?en ?>
           <li>Install Rust from <b>rustup.rs</b> (let it install the C++ Build Tools it offers)</li>
-          <li>Build <code>phs</code> from its source and put the folder <code>target\release</code> in PATH</li>
+          <li><a href="/download">Download</a> the Windows zip, unzip it and put that folder in PATH</li>
           <li>Make a first site and open it</li>
           <?/lang ?>
         </ol>
         <div class="code-win"><div class="code-bar"><i></i><i></i><i></i><span>PowerShell</span></div>
-<pre><code>cargo build --release -p phs-cli
-phs new <?t "ร้าน" | "shop" ?>
+<pre><code>phs new <?t "ร้าน" | "shop" ?>
 cd <?t "ร้าน" | "shop" ?>
 phs dev        <span class="c"># <?t "เปิด" | "open" ?> http://127.0.0.1:8080</span></code></pre></div>
         <p class="os-note"><?t "มี XAMPP, DesktopServer หรือ Apache ตัวอื่นอยู่แล้ว: เว็บภาษาไผ่ใช้ร่วมกับเว็บ PHP เดิมได้ และ Apache เปิดปิดให้เอง" | "Already have XAMPP, DesktopServer or another Apache: a PHS site lives beside the PHP sites there, and Apache starts and stops it." ?> <a href="/manual/windows"><?t "ดูวิธี" | "See how" ?></a></p>
@@ -60,17 +60,18 @@ phs dev        <span class="c"># <?t "เปิด" | "open" ?> http://127.0.0.1
         <div class="os-head"><svg class="os-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v12H5zM9 20h6M12 16v4"/></svg><b><?t "Linux · เซิร์ฟเวอร์" | "Linux · the server" ?></b></div>
         <ol class="os-steps">
           <?th ?>
-          <li>ติดตั้ง <code>phs</code> ไฟล์เดียว: ใส่ใน /usr/bin สร้างผู้ใช้ phs และบริการให้ (systemd หรือ OpenRC)</li>
+          <li><a href="/download">ดาวน์โหลด</a>ชุดของ Linux แตกแล้วติดตั้ง: ใส่ <code>phs</code> ใน /usr/local/bin สร้างผู้ใช้ phs และบริการให้ (systemd หรือ OpenRC)</li>
           <li>บนเครื่องที่เขียน ห่อเว็บพร้อมลายเซ็น แล้วคัดลอกขึ้นไป</li>
           <li>ตั้ง nginx หรือ Apache ส่งต่อมาที่เว็บ เว็บรุ่นใหม่สลับเองโดยคนใช้ไม่หลุด</li>
           <?en ?>
-          <li>Install <code>phs</code>, one file: it goes in /usr/bin and makes the user phs and its service (systemd or OpenRC)</li>
+          <li><a href="/download">Download</a> the Linux package, unpack and install it: <code>phs</code> goes in /usr/local/bin, with the user phs and its service (systemd or OpenRC)</li>
           <li>On the machine you write on, pack the site with your signature and copy it up</li>
           <li>Set nginx or Apache to pass requests to the site; a new version swaps in without dropping anyone</li>
           <?/lang ?>
         </ol>
         <div class="code-win"><div class="code-bar"><i></i><i></i><i></i><span>bash</span></div>
-<pre><code>sudo sh install.sh
+<pre><code>tar xzf phs-<?= version().0 ?>-linux-x86_64.tar.gz && cd phs-<?= version().0 ?>-linux-x86_64
+sudo sh install.sh
 phs pack --target x86_64-unknown-linux-musl --sign <?t "ร้าน" | "shop" ?>.key
 <span class="c"># <?t "บนเซิร์ฟเวอร์" | "on the server" ?></span>
 sudo cp <?t "ร้าน" | "shop" ?>.phsa /var/lib/phs/sites/</code></pre></div>

@@ -1531,3 +1531,29 @@ F5 ใน Studio ยัง build โปรแกรมที่รันพร�
   (phai-os ยังเป็น PHS เก่า), ดาวน์โหลด 64.4 / อัปโหลด 41.3 Mbps, ไม่มีแถบเทียบ; เข้าตรง: สร้างหน้า 0.37 ms, ไปกลับ 20.5 ms, 77.0 / 57.5 Mbps, แถบเทียบแสดง
 - ยังไม่ได้ทำของ 0.3.1: ชุดติดตั้ง (`sh tools/installers.sh`, docs/release.md) ยังเป็น 0.3.0, ไม่มี tag v0.3.1, ยังไม่ push; เว็บพี่น้อง (phai-os และอื่น ๆ)
   ต้อง build ใหม่ด้วย PHS นี้ หน้าความเร็วจึงอ่านเวลาสร้างหน้าของเว็บนั้นได้: เป็นงานของ session ของแต่ละโปรเจกต์
+
+## 2026-12-18 (ต่อ): ชุดติดตั้ง 0.3.1 และหน้าดาวน์โหลด (phai-phs's session)
+
+เจ้านาย: "ทำชุดติดตั้ง 0.3.1"; และ "พรุ่งนี้ ฉันจะ post phs จะไหวไหม" (โพสต์ Phai Studio เมื่อวานได้เสียงตอบรับดี)
+- **เจอก่อนออก:** `phs new` เขียน `CARGO_MANIFEST_DIR` ของเครื่องที่ build phs (D:/Project.Rust/phai-phs/crates/phs) ลงใน Cargo.toml ของเว็บใหม่: phs ที่ดาวน์โหลดไป
+  สร้างเว็บที่ build ไม่ได้บนเครื่องคนอื่น (0.3.0 ก็เป็น) และเว็บไม่มีที่ให้ดาวน์โหลดเลย (/download 404, คู่มือบอกให้ build จากต้นฉบับที่ไม่มีให้)
+- แก้: `src_root` ใน apps/phs (PHS_SRC, `src/` ข้าง phs.exe, `../share/phs/src` ข้าง bin/, แล้วที่ build) มีเทสต์; tools/installers.sh รัน package.sh แล้วใส่ต้นฉบับ
+  (ที่ commit แล้ว, crate ของ phai-os และ Studio ใน vendor/) ลง `src/` ของทุกชุด และให้ชุดต้นฉบับแยก; install.sh ใส่ที่ share/phs/src (แทนทั้งก้อน, ถอนแล้วหาย)
+- เจอบน Alpine-Phai (ข้อ 8): phs.openrc `checkpath -m 0755` ทุกครั้งที่เริ่ม ทับโหมด 0711/0750 ของ install.sh: แก้แล้ว test-install.sh ตรวจ
+- ชุด (out/package, ไม่ commit; ใน website/public/download/ ซึ่ง .gitignore ไว้ ห่อไปกับ .phsa ตอน deploy):
+  - `phs-0.3.1-linux-x86_64.tar.gz` 9,373,028 ไบต์ sha256 `04c75826f72c19be4bc6157248a60d876609ab029f251e622c0f1be8b9b8ec1c`
+  - `phs-0.3.1-linux-aarch64.tar.gz` 9,264,495 ไบต์ sha256 `29f128e5190c42dc1f7088c574bda96ae8e366a66a9858b9947da875f1b47cbc`
+  - `phs-0.3.1-windows-x86_64.zip` 9,376,754 ไบต์ sha256 `613814a856740f39f8b9b716fe092bd8f324eee2bf56065f4a1bd1c5b8b0c9be`
+  - `phai-phs-0.3.1-src.tar.gz` 6,645,825 ไบต์ sha256 `34ea9d0e715209ea40f2c589e4b3553829322f22a3cf242ac93ae5b323ea4b04` (phai-phs fc0b7a1cb7df, phai-os c6e64d834d5b)
+- ตรวจตาม docs/release.md: ข้อ 4 audit ร้านไผ่และ website/examples ทั้ง 3 ผ่าน 0 ที่; ข้อ 5 diff ของ crates/phs และ phs-compile ตั้งแต่ 96f20e3 (0.3.0) อ่านแล้ว:
+  Timing-Allow-Origin origin เดียว, `<?sign ?>` ไม่รับค่าจากคนนอก ไม่พบช่องโหว่; ข้อ 6 `--test sign` 6 passed; ข้อ 7-8 `sha256sum -c` ผ่าน, test-install.sh ผ่าน,
+  **Windows:** แตก zip ในโฟลเดอร์ว่าง (scratchpad) phs.exe 0.3.1 `phs new shop` ชี้ src ใน zip, `phs build` 26-31 วินาที ไม่ต่อเน็ต, หน้าแรกมีลายเซ็น 0.18-0.28 ms;
+  **Alpine-Phai** (VirtualBox, เปิดเองแล้วปิด): root install -> /usr/local/bin/phs 0.3.1, rc-service started, ผู้ใช้ phs, โหมดหลังรีสตาร์ต 750/711/750,
+  /usr/local/share/phs/src; shop.phsa ลงนาม (`phs pack --target x86_64-unknown-linux-musl --sign`) รันเป็นผู้ใช้ phs ลายเซ็นตรวจผ่าน หน้าแรก 0.04 ms ลายเซ็นครั้งเดียว;
+  --uninstall (เว็บอยู่) แล้ว --purge (หมด รวมผู้ใช้) ไฟล์ทดสอบใน /root ลบแล้ว
+- ยังไม่ได้: ข้อ 1 เทสต์บน Alpine, ข้อ 2 fuzz 10 นาที, ข้อ 8.3 อัปเกรดระหว่างยิง bench, ข้อ 8.5 ไม่ใช้ root บนเครื่องจริง (test-install ครอบ), Phai Server ใน QEMU
+  (phai-os ไม่มีดิสก์ใน server/out ตอนนี้); ลงนามตัว phs (ข้อ 6); setup.exe; **ฐานข้อมูลจากชุดดาวน์โหลด**: phai-sql (มี crate จาก crates.io) และ phs-db
+  (phai-data ของ Studio) ไม่อยู่ในชุด เว็บที่สร้างจากชุดดาวน์โหลดไม่มีฐานข้อมูล หน้าฐานข้อมูลในคู่มือบอกไว้ (parts/dbpick.phs); ไม่ tag ไม่ push
+- เว็บ: หน้า /download (pages/download.phs ไทยและอังกฤษ ไฟล์ สำหรับอะไร ขั้นติดตั้ง ใบอนุญาต), ปุ่ม "ดาวน์โหลด 0.3.1" หน้าแรก, ขั้นติดตั้งหน้าแรกและคู่มือ
+  (ข้อ 2, 4) ใช้ชุดดาวน์โหลด /usr/local/bin; ตรวจในเบราว์เซอร์ 375 px และ desktop ไทยอังกฤษ ปุ่มบรรทัดเดียว ไม่มี error; ไฟล์ดาวน์โหลดจากเว็บในเครื่อง sha256 ตรง
+  ยังไม่ขึ้นเว็บจริง: รอคำเจ้านาย (เอาไฟล์ขึ้นให้คนทั่วไปดาวน์โหลด, .phsa ราว 37 MB)

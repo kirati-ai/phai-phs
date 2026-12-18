@@ -1,6 +1,6 @@
 // Written by phs from pages/speed.phs and layouts/main.phs: do not edit here; change the .phs (docs/phs.md).
 #![allow(unused_variables, unused_imports, unused_parens, unreachable_code, clippy::all)]
-use crate::phs_site::page_27_speed::*;
+use crate::phs_site::page_28_speed::*;
 use crate::phs_site::prelude::*;
 
 pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {

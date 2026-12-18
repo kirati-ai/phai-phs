@@ -18,6 +18,8 @@ pub fn render(part: &Part, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
     phs_put!(out, ( db_name_in(d, req.lang()) ))?;
     out.text("</a>\n")?;
      } 
+    out.text("</div>\n<div class=\"warn\">")?;
+    phs_put!(out, (req.tr("รุ่นทดสอบนี้: ชุดที่ดาวน์โหลดได้ยังสร้างเว็บที่ไม่มีฐานข้อมูลเท่านั้น ต้นฉบับของฐานข้อมูลไผ่และตัวต่อฐานข้อมูลอื่นยังไม่อยู่ในชุด", "This test version: the packages you can download make sites without a database only; the source of Phai SQL and of the other database connectors is not in them yet.")))?;
     out.text("</div>")?;
     Ok(())
 }

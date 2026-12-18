@@ -1,6 +1,6 @@
 // Written by phs from pages/manual/install.phs and layouts/manual.phs: do not edit here; change the .phs (docs/phs.md).
 #![allow(unused_variables, unused_imports, unused_parens, unreachable_code, clippy::all)]
-use crate::phs_site::page_12_install::*;
+use crate::phs_site::page_13_install::*;
 use crate::phs_site::prelude::*;
 
 pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
@@ -136,27 +136,27 @@ pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
     phs_put!(out, (req.tr("2. ติดตั้ง", "2. Install")))?;
     out.text(" <code>phs</code></h2>\n")?;
     if req.lang() == "th" {
-    out.text("<div class=\"warn\">รุ่นทดลองนี้ยังไม่มีตัวติดตั้งสำเร็จรูป ต้อง build <code>phs</code> จากต้นฉบับ ตัวติดตั้งไฟล์เดียวสำหรับเครื่องที่เขียนอยู่ในแผนถัดไป</div>\n<p>วางต้นฉบับสามชุดนี้ไว้ข้างกันในโฟลเดอร์เดียว (เพราะ <code>phs</code> ใช้ชิ้นส่วนของ phai-os และร้านที่ใช้ฐานข้อมูลใช้ phai-sql):</p>\n")?;
+    out.text("<p>ดาวน์โหลดชุดของเครื่องคุณจาก<a href=\"/download\">หน้าดาวน์โหลด</a> ทุกชุดมีตัว <code>phs</code> และโฟลเดอร์ <code>src</code> ต้นฉบับที่เว็บใหม่ใช้ build</p>\n<ul>\n  <li><b>Windows:</b> แตก <code>phs-")?;
+    phs_put!(out, ( version().0 ))?;
+    out.text("-windows-x86_64.zip</code> ไว้ที่ใดก็ได้ เช่น <code>C:\\phs</code> แล้วใส่โฟลเดอร์นั้นใน PATH</li>\n  <li><b>Linux</b> (เครื่องที่เขียน ไม่ใช้ root): แตก tar.gz แล้ว <code>sh install.sh</code> ได้ <code>~/.local/bin/phs</code> และต้นฉบับที่ <code>~/.local/share/phs/src</code></li>\n</ul>\n<p>เปิดหน้าต่างคำสั่งใหม่ แล้วลอง <code>phs --version</code> ต้องเห็น <code>phs ")?;
+    phs_put!(out, ( version().0 ))?;
+    out.text("</code></p>\n<div class=\"note\"><code>phs new</code> เขียนที่อยู่ของ <code>src</code> ไว้ใน <code>Cargo.toml</code> ของเว็บใหม่ ให้ <code>src</code> อยู่ข้าง <code>phs</code> เสมอ เมื่อติดตั้งรุ่นใหม่ที่อื่น สร้างเว็บใหม่หรือแก้บรรทัด <code>phs = { path = ... }</code> ให้ชี้ที่ใหม่</div>\n")?;
     } else if req.lang() == "en" {
-    out.text("<div class=\"warn\">This preview has no ready-made installer yet: build <code>phs</code> from source. A one-file installer for your machine is in the next plan.</div>\n<p>Put these three source trees side by side in one folder (<code>phs</code> uses parts of phai-os, and a shop with a database uses phai-sql):</p>\n")?;
+    out.text("<p>Get the package for your machine from the <a href=\"/download\">download page</a>. Every package holds <code>phs</code> and a <code>src</code> folder: the source new sites build on.</p>\n<ul>\n  <li><b>Windows:</b> unzip <code>phs-")?;
+    phs_put!(out, ( version().0 ))?;
+    out.text("-windows-x86_64.zip</code> anywhere, say <code>C:\\phs</code>, and put that folder in PATH</li>\n  <li><b>Linux</b> (where you write, without root): unpack the tar.gz and run <code>sh install.sh</code>: you get <code>~/.local/bin/phs</code> and the source in <code>~/.local/share/phs/src</code></li>\n</ul>\n<p>Open a new command window and try <code>phs --version</code>: you should see <code>phs ")?;
+    phs_put!(out, ( version().0 ))?;
+    out.text("</code>.</p>\n<div class=\"note\"><code>phs new</code> writes where <code>src</code> is into the new site's <code>Cargo.toml</code>: keep <code>src</code> beside <code>phs</code>. If a newer version goes somewhere else, make the site again or point its <code>phs = { path = ... }</code> line there.</div>\n")?;
     }
-    out.text("<pre><code>")?;
-    phs_put!(out, (req.tr("งานของฉัน", "my-work")))?;
-    out.text("/\n├── phai-phs/     ← ")?;
-    phs_put!(out, (req.tr("ภาษาไผ่", "PHS")))?;
-    out.text("\n├── phai-os/      ← ")?;
-    phs_put!(out, (req.tr("ชิ้นส่วนที่ phs ใช้ (HTTP, การเข้ารหัส, กำแพง)", "parts phs uses (HTTP, encryption, the wall)")))?;
-    out.text("\n└── phai-sql/     ← ")?;
-    phs_put!(out, (req.tr("ฐานข้อมูลไผ่ (เมื่อเว็บใช้ฐานข้อมูล)", "Phai SQL (when the site uses a database)")))?;
-    out.text("</code></pre>\n<p>")?;
-    phs_put!(out, (req.tr("แล้ว build:", "Then build:")))?;
-    out.text("</p>\n<pre><code>cd phai-phs\ncargo build --release -p phs-cli</code></pre>\n")?;
-    if req.lang() == "th" {
-    out.text("<p>ได้ <code>target/release/phs</code> (บน Windows คือ <code>phs.exe</code>) ใส่โฟลเดอร์นี้ไว้ใน PATH หรือคัดลอกไฟล์ไปไว้ในที่ที่อยู่ใน PATH แล้วลอง <code>phs --version</code></p>\n<div class=\"note\">เว็บที่ <code>phs new</code> สร้าง ชี้กลับมาที่ต้นฉบับ <code>phai-phs</code> ที่ใช้ build <code>phs</code> อย่าย้ายโฟลเดอร์ต้นฉบับหลัง build ถ้าย้าย ให้ build <code>phs</code> ใหม่</div>\n")?;
-    } else if req.lang() == "en" {
-    out.text("<p>You get <code>target/release/phs</code> (<code>phs.exe</code> on Windows). Put that folder in your PATH, or copy the file somewhere already in PATH, then try <code>phs --version</code>.</p>\n<div class=\"note\">A site made by <code>phs new</code> points back at the <code>phai-phs</code> source that built <code>phs</code>. Don't move the source folder after building; if you do, build <code>phs</code> again.</div>\n")?;
-    }
-    out.text("\n<h2>")?;
+    out.text("<p>")?;
+    phs_put!(out, (req.tr("อยาก build เองจากต้นฉบับ: แตก", "To build it yourself from the source: unpack")))?;
+    out.text(" <code>phai-phs-")?;
+    phs_put!(out, ( version().0 ))?;
+    out.text("-src.tar.gz</code> ")?;
+    phs_put!(out, (req.tr("แล้ว", "and run")))?;
+    out.text(" <code>cargo build --release -p phs-cli</code> ")?;
+    phs_put!(out, (req.tr("(ไม่ต้องต่อเน็ต)", "(no network needed)")))?;
+    out.text("</p>\n\n<h2>")?;
     phs_put!(out, (req.tr("3. ทำให้เครื่องที่เขียน build ให้ Linux ได้", "3. Let your machine build for Linux")))?;
     out.text("</h2>\n")?;
     if req.lang() == "th" {
@@ -168,21 +168,21 @@ pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
     phs_put!(out, (req.tr("แบบ musl ได้โปรแกรมที่ไม่พึ่งไลบรารีของเครื่อง จึงรันได้บน Linux ทุกค่าย (Debian, Ubuntu, RHEL, Alpine, Phai Server)", "musl gives a program that does not depend on the machine's libraries, so it runs on every Linux (Debian, Ubuntu, RHEL, Alpine, Phai Server).")))?;
     out.text("</p>\n\n<h2>")?;
     phs_put!(out, (req.tr("4. ติดตั้งบนเซิร์ฟเวอร์ Linux", "4. Install on a Linux server")))?;
-    out.text("</h2>\n")?;
+    out.text("</h2>\n<p>")?;
+    phs_put!(out, (req.tr("ดาวน์โหลดชุด Linux ของเครื่องนั้น (x86_64 หรือ aarch64) จาก", "Download the Linux package for that machine (x86_64 or aarch64) from the")))?;
+    out.text(" <a href=\"/download\">")?;
+    phs_put!(out, (req.tr("หน้าดาวน์โหลด", "download page")))?;
+    out.text("</a>")?;
+    phs_put!(out, (req.tr(" แล้วบนเซิร์ฟเวอร์ (ด้วย root):", ", then on the server (as root):")))?;
+    out.text("</p>\n<pre><code>tar xzf phs-")?;
+    phs_put!(out, ( version().0 ))?;
+    out.text("-linux-x86_64.tar.gz\ncd phs-")?;
+    phs_put!(out, ( version().0 ))?;
+    out.text("-linux-x86_64\nsh install.sh</code></pre>\n")?;
     if req.lang() == "th" {
-    out.text("<p>build <code>phs</code> ให้ Linux บนเครื่องที่เขียน แล้วคัดลอกไปพร้อมโฟลเดอร์ <code>packaging/</code>:</p>\n")?;
+    out.text("<p><code>install.sh</code> ใส่ <code>phs</code> ใน <code>/usr/local/bin</code> (เครื่องที่เคยติดตั้งไว้ที่ <code>/usr/bin</code> อัปเดตที่เดิม) สร้างผู้ใช้ <code>phs</code> สร้างโฟลเดอร์ <code>/etc/phs</code>, <code>/var/lib/phs</code>, <code>/var/log/phs</code>\nและตั้งบริการให้ (systemd หรือ OpenRC แล้วแต่เครื่องมี) รันซ้ำด้วยชุดใหม่เมื่อไรก็ได้: มันอัปเดต <code>phs</code> และเก็บค่าที่ตั้งไว้ ถอนด้วย <code>sh install.sh --uninstall</code></p>\n")?;
     } else if req.lang() == "en" {
-    out.text("<p>Build <code>phs</code> for Linux on your machine, then copy it over with the <code>packaging/</code> folder:</p>\n")?;
-    }
-    out.text("<pre><code>cargo build --release -p phs-cli --target x86_64-unknown-linux-musl\n# ")?;
-    phs_put!(out, (req.tr("คัดลอก target/x86_64-unknown-linux-musl/release/phs ไปไว้ใน packaging/ บนเซิร์ฟเวอร์", "copy target/x86_64-unknown-linux-musl/release/phs into packaging/ on the server")))?;
-    out.text("</code></pre>\n<p>")?;
-    phs_put!(out, (req.tr("บนเซิร์ฟเวอร์ (ด้วย root):", "On the server (as root):")))?;
-    out.text("</p>\n<pre><code>sh install.sh</code></pre>\n")?;
-    if req.lang() == "th" {
-    out.text("<p><code>install.sh</code> ใส่ <code>phs</code> ใน <code>/usr/bin</code> สร้างผู้ใช้ <code>phs</code> สร้างโฟลเดอร์ <code>/etc/phs</code>, <code>/var/lib/phs</code>, <code>/var/log/phs</code>\nและตั้งบริการให้ (systemd หรือ OpenRC แล้วแต่เครื่องมี) รันซ้ำเมื่อไรก็ได้: มันอัปเดต <code>phs</code> และเก็บค่าที่ตั้งไว้</p>\n")?;
-    } else if req.lang() == "en" {
-    out.text("<p><code>install.sh</code> puts <code>phs</code> in <code>/usr/bin</code>, makes the user <code>phs</code>, makes the folders <code>/etc/phs</code>, <code>/var/lib/phs</code>, <code>/var/log/phs</code>,\nand sets up the service (systemd or OpenRC, whichever the machine has). Run it again any time: it updates <code>phs</code> and keeps your settings.</p>\n")?;
+    out.text("<p><code>install.sh</code> puts <code>phs</code> in <code>/usr/local/bin</code> (a machine that had it in <code>/usr/bin</code> is updated there), makes the user <code>phs</code>, makes the folders <code>/etc/phs</code>, <code>/var/lib/phs</code>, <code>/var/log/phs</code>,\nand sets up the service (systemd or OpenRC, whichever the machine has). Run it again with a newer package any time: it updates <code>phs</code> and keeps your settings. Remove it with <code>sh install.sh --uninstall</code>.</p>\n")?;
     }
     out.text("\n<h2>")?;
     phs_put!(out, (req.tr("5. เอาเว็บขึ้น", "5. Put the site up")))?;

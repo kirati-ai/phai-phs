@@ -238,12 +238,12 @@ pub fn load(req: &Request, db: &Db) -> Result<Page> {
 
 ## 7. เริ่มใช้
 
-**ติดตั้ง (รุ่น 0.3.0)** ชุดติดตั้งอยู่ใน `out/package/` หลัง `sh tools/installers.sh` (docs/release.md ข้อ 8):
+**ติดตั้ง (รุ่น 0.3.1)** ดาวน์โหลดที่ https://phai-phs.monrak.net/download (ทำด้วย `sh tools/installers.sh` ลง `out/package/`, docs/release.md ข้อ 8) ทุกชุดมี `src/` ต้นฉบับที่ `phs new` ใช้ build เว็บใหม่:
 
-- **Linux** (x86_64 หรือ ARM64: Alpine, Phai OS, Debian, Ubuntu, Fedora): `tar xzf phs-0.3.0-linux-x86_64.tar.gz && cd phs-0.3.0-linux-x86_64 && sudo sh install.sh`
-  ติดตั้ง `phs` ที่ `/usr/local/bin` ผู้ใช้ `phs`, `/etc/phs`, `/var/lib/phs`, `/var/log/phs` และบริการของ systemd หรือ OpenRC; ไม่ใช้ sudo ได้ `~/.local/bin/phs` สำหรับเขียนเว็บ
+- **Linux** (x86_64 หรือ ARM64: Alpine, Phai OS, Debian, Ubuntu, Fedora): `tar xzf phs-0.3.1-linux-x86_64.tar.gz && cd phs-0.3.1-linux-x86_64 && sudo sh install.sh`
+  ติดตั้ง `phs` ที่ `/usr/local/bin` ต้นฉบับที่ `/usr/local/share/phs/src` ผู้ใช้ `phs`, `/etc/phs`, `/var/lib/phs`, `/var/log/phs` และบริการของ systemd หรือ OpenRC; ไม่ใช้ sudo ได้ `~/.local/bin/phs` สำหรับเขียนเว็บ
   รันซ้ำด้วยชุดใหม่คืออัปเกรดในที่เดิม ค่าตั้งไม่ถูกเขียนทับ; `sh install.sh --uninstall` เอาออกเฉพาะที่มันใส่ (`--purge` เอาเว็บและข้อมูลออกด้วย)
-- **Windows** x86_64: แตก `phs-0.3.0-windows-x86_64.zip` แล้วใส่โฟลเดอร์ใน PATH (ตัวติดตั้ง setup.exe รอ Studio: phai-studio docs/requests.md)
+- **Windows** x86_64: แตก `phs-0.3.1-windows-x86_64.zip` แล้วใส่โฟลเดอร์ใน PATH (โฟลเดอร์ `src` อยู่ข้าง `phs.exe`) (ตัวติดตั้ง setup.exe รอ Studio: phai-studio docs/requests.md)
 
 ทุกหน้าที่เว็บของ PHS ส่งมีลายเซ็นเล็ก ๆ ท้ายหน้า "หน้านี้ PHS สร้างใน X มิลลิวินาที · วัดอย่างไร" ตามใบอนุญาตไผ่ 1.1 (LICENSE)
 
@@ -269,7 +269,7 @@ phs export              ทุกหน้าเป็นไฟล์ .html เ�
 - เซิร์ฟเวอร์ HTTP ของตัวเองพร้อม keep-alive (ถือการเชื่อมต่อไว้ 5 วินาที ไม่เกิน 1,000 คำขอ ปรับด้วย `--keep-alive`) และ FastCGI หลัง nginx หรือ Apache
 - session, CSRF, อัปโหลดที่ไหลลงดิสก์ทีละส่วน (`--max-upload`), งบหน่วยความจำต่อคำขอ (`--max-memory`)
 - ใบรับรองของตัวรันครบ (ข้อ 6.4) รวม fuzz ตัวละ 2 ชั่วโมง
-- ชุดติดตั้ง Linux x86_64, ARM64 และ Windows x86_64 (ข้อ 7) เว็บ phai-phs.monrak.net รันบน PHS 0.3.1 (ชุดติดตั้งให้ดาวน์โหลดยังเป็น 0.3.0)
+- ชุดติดตั้ง Linux x86_64, ARM64 และ Windows x86_64 (ข้อ 7) เว็บ phai-phs.monrak.net รันบน PHS 0.3.1; ชุดที่ดาวน์โหลดได้สร้างเว็บที่ไม่มีฐานข้อมูล (phai-sql และ phs-db ยังไม่อยู่ในชุด)
 - ภายในใช้ crate ของ phai-os ชุดเดียว (phai-http, phai-tls, phai-crypto ...) ชุดซอร์ส (`tools/package.sh`) build ได้โดยไม่มี phai-os ข้าง ๆ
 - เว็บ PHP ที่แปลงแล้วรันบน PHS (ตัวแปลง `phs-convert`; บัญชีไผ่ทั้งเว็บผลตรงกับ PHP 99.7% เมื่อ 2026-12-14)
 - การเชื่อมต่อออกทาง HTTPS ของไผ่เอง (TLS 1.3 และ 1.2) สำหรับ `curl_*` และอีเมล

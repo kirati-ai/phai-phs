@@ -33,7 +33,11 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     } else if req.lang() == "en" {
     out.text("      <p class=\"lead\">PHS lets you write web pages as HTML with code inside, one file a page, the way web makers are used to.\n      Before the site goes up, every page is turned into Rust and built into one program: fast, every mistake found at build time, and safe without having to remember how.</p>\n")?;
     }
-    out.text("      <div class=\"cta\">\n        <a class=\"btn\" href=\"/manual/start\">")?;
+    out.text("      <div class=\"cta\">\n        <a class=\"btn\" href=\"/download\">")?;
+    phs_put!(out, (req.tr("ดาวน์โหลด", "Download")))?;
+    out.text(" ")?;
+    phs_put!(out, ( version().0 ))?;
+    out.text("</a>\n        <a class=\"btn ghost\" href=\"/manual/start\">")?;
     phs_put!(out, (req.tr("เริ่มเลย", "Start")))?;
     out.text("</a>\n        <a class=\"btn ghost\" href=\"/manual\">")?;
     phs_put!(out, (req.tr("อ่านคู่มือ", "Read the manual")))?;
@@ -55,19 +59,19 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     phs_put!(out, (req.tr("ติดตั้งภาษาไผ่", "Install PHS")))?;
     out.text("</h2>\n")?;
     if req.lang() == "th" {
-    out.text("    <p class=\"sub\">เครื่องที่เขียนเว็บใช้ Windows หรือ Linux ก็ได้ ส่วนเซิร์ฟเวอร์ที่เปิดเว็บให้คนเข้าเป็น Linux\n    รุ่นทดสอบนี้ยังไม่มีตัวติดตั้งแบบกดทีเดียว ทำตามขั้นข้างล่าง (ละเอียดใน<a href=\"/manual/install\">หน้าติดตั้งของคู่มือ</a>)</p>\n")?;
+    out.text("    <p class=\"sub\">เครื่องที่เขียนเว็บใช้ Windows หรือ Linux ก็ได้ ส่วนเซิร์ฟเวอร์ที่เปิดเว็บให้คนเข้าเป็น Linux\n    ดาวน์โหลดชุดของเครื่องคุณจาก<a href=\"/download\">หน้าดาวน์โหลด</a> แล้วทำตามขั้นข้างล่าง (ละเอียดใน<a href=\"/manual/install\">หน้าติดตั้งของคู่มือ</a>)</p>\n")?;
     } else if req.lang() == "en" {
-    out.text("    <p class=\"sub\">The machine you write on can run Windows or Linux; the server that opens the site to people runs Linux.\n    This test version has no one-click installer yet: follow the steps below (in full on the <a href=\"/manual/install\">manual's install page</a>).</p>\n")?;
+    out.text("    <p class=\"sub\">The machine you write on can run Windows or Linux; the server that opens the site to people runs Linux.\n    Get the package for your machine from the <a href=\"/download\">download page</a>, then follow the steps below (in full on the <a href=\"/manual/install\">manual's install page</a>).</p>\n")?;
     }
     out.text("    <div class=\"grid g2 os\">\n      <div class=\"card os-card\">\n        <div class=\"os-head\"><svg class=\"os-ic\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 5.5 10.5 4.5v7H3zM12 4.3 21 3v8.5h-9zM3 12.5h7.5v7L3 18.5zM12 12.5h9V21l-9-1.3z\"/></svg><b>")?;
     phs_put!(out, (req.tr("Windows · เครื่องที่เขียน", "Windows · where you write")))?;
     out.text("</b></div>\n        <ol class=\"os-steps\">\n")?;
     if req.lang() == "th" {
-    out.text("          <li>ติดตั้ง Rust จาก <b>rustup.rs</b> (ยอมให้ติดตั้ง Build Tools ของ C++ ตามที่มันเสนอ)</li>\n          <li>build ตัว <code>phs</code> จากต้นฉบับ แล้วใส่โฟลเดอร์ <code>target\\release</code> ไว้ใน PATH</li>\n          <li>สร้างเว็บแรกแล้วเปิดดู</li>\n")?;
+    out.text("          <li>ติดตั้ง Rust จาก <b>rustup.rs</b> (ยอมให้ติดตั้ง Build Tools ของ C++ ตามที่มันเสนอ)</li>\n          <li><a href=\"/download\">ดาวน์โหลด</a> zip ของ Windows แตกไว้ แล้วใส่โฟลเดอร์นั้นไว้ใน PATH</li>\n          <li>สร้างเว็บแรกแล้วเปิดดู</li>\n")?;
     } else if req.lang() == "en" {
-    out.text("          <li>Install Rust from <b>rustup.rs</b> (let it install the C++ Build Tools it offers)</li>\n          <li>Build <code>phs</code> from its source and put the folder <code>target\\release</code> in PATH</li>\n          <li>Make a first site and open it</li>\n")?;
+    out.text("          <li>Install Rust from <b>rustup.rs</b> (let it install the C++ Build Tools it offers)</li>\n          <li><a href=\"/download\">Download</a> the Windows zip, unzip it and put that folder in PATH</li>\n          <li>Make a first site and open it</li>\n")?;
     }
-    out.text("        </ol>\n        <div class=\"code-win\"><div class=\"code-bar\"><i></i><i></i><i></i><span>PowerShell</span></div>\n<pre><code>cargo build --release -p phs-cli\nphs new ")?;
+    out.text("        </ol>\n        <div class=\"code-win\"><div class=\"code-bar\"><i></i><i></i><i></i><span>PowerShell</span></div>\n<pre><code>phs new ")?;
     phs_put!(out, (req.tr("ร้าน", "shop")))?;
     out.text("\ncd ")?;
     phs_put!(out, (req.tr("ร้าน", "shop")))?;
@@ -81,11 +85,15 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     phs_put!(out, (req.tr("Linux · เซิร์ฟเวอร์", "Linux · the server")))?;
     out.text("</b></div>\n        <ol class=\"os-steps\">\n")?;
     if req.lang() == "th" {
-    out.text("          <li>ติดตั้ง <code>phs</code> ไฟล์เดียว: ใส่ใน /usr/bin สร้างผู้ใช้ phs และบริการให้ (systemd หรือ OpenRC)</li>\n          <li>บนเครื่องที่เขียน ห่อเว็บพร้อมลายเซ็น แล้วคัดลอกขึ้นไป</li>\n          <li>ตั้ง nginx หรือ Apache ส่งต่อมาที่เว็บ เว็บรุ่นใหม่สลับเองโดยคนใช้ไม่หลุด</li>\n")?;
+    out.text("          <li><a href=\"/download\">ดาวน์โหลด</a>ชุดของ Linux แตกแล้วติดตั้ง: ใส่ <code>phs</code> ใน /usr/local/bin สร้างผู้ใช้ phs และบริการให้ (systemd หรือ OpenRC)</li>\n          <li>บนเครื่องที่เขียน ห่อเว็บพร้อมลายเซ็น แล้วคัดลอกขึ้นไป</li>\n          <li>ตั้ง nginx หรือ Apache ส่งต่อมาที่เว็บ เว็บรุ่นใหม่สลับเองโดยคนใช้ไม่หลุด</li>\n")?;
     } else if req.lang() == "en" {
-    out.text("          <li>Install <code>phs</code>, one file: it goes in /usr/bin and makes the user phs and its service (systemd or OpenRC)</li>\n          <li>On the machine you write on, pack the site with your signature and copy it up</li>\n          <li>Set nginx or Apache to pass requests to the site; a new version swaps in without dropping anyone</li>\n")?;
+    out.text("          <li><a href=\"/download\">Download</a> the Linux package, unpack and install it: <code>phs</code> goes in /usr/local/bin, with the user phs and its service (systemd or OpenRC)</li>\n          <li>On the machine you write on, pack the site with your signature and copy it up</li>\n          <li>Set nginx or Apache to pass requests to the site; a new version swaps in without dropping anyone</li>\n")?;
     }
-    out.text("        </ol>\n        <div class=\"code-win\"><div class=\"code-bar\"><i></i><i></i><i></i><span>bash</span></div>\n<pre><code>sudo sh install.sh\nphs pack --target x86_64-unknown-linux-musl --sign ")?;
+    out.text("        </ol>\n        <div class=\"code-win\"><div class=\"code-bar\"><i></i><i></i><i></i><span>bash</span></div>\n<pre><code>tar xzf phs-")?;
+    phs_put!(out, ( version().0 ))?;
+    out.text("-linux-x86_64.tar.gz && cd phs-")?;
+    phs_put!(out, ( version().0 ))?;
+    out.text("-linux-x86_64\nsudo sh install.sh\nphs pack --target x86_64-unknown-linux-musl --sign ")?;
     phs_put!(out, (req.tr("ร้าน", "shop")))?;
     out.text(".key\n<span class=\"c\"># ")?;
     phs_put!(out, (req.tr("บนเซิร์ฟเวอร์", "on the server")))?;

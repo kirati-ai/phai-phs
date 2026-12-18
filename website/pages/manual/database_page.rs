@@ -1,6 +1,6 @@
 // Written by phs from pages/manual/database.phs and layouts/manual.phs: do not edit here; change the .phs (docs/phs.md).
 #![allow(unused_variables, unused_imports, unused_parens, unreachable_code, clippy::all)]
-use crate::phs_site::page_4_database::*;
+use crate::phs_site::page_5_database::*;
 use crate::phs_site::prelude::*;
 
 pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
