@@ -1462,5 +1462,9 @@ F5 ใน Studio ยัง build โปรแกรมที่รันพร�
 - ลองในเบราว์เซอร์ของแอป (127.0.0.1:18088): ไทยและอังกฤษ, ไม่มี error ใน console; `<script>`, `1e300` ใน ms ไม่แสดง; Referer แปลกไม่แสดงชื่อเว็บ
 - CHANGELOG: สองบรรทัดของ 2026-12-13 ไม่มีชนิด ทำให้ `the_changelog_reads_whole` ของเว็บล้ม: ใส่ "ใหม่:" และ "แก้บั๊ก:"
 - ชุดซอร์สที่แก้ในรอบก่อนลองแล้ว: แกะในโฟลเดอร์ที่ไม่มี repository อื่นข้าง ๆ `cargo build --offline -p phs-cli` ผ่าน `phs 0.3.0`
-- **ยังไม่ขึ้น VPS:** หน้า /speed ใหม่และเว็บอื่นที่ใช้ phs ต้อง build และ deploy ใหม่ จึงจะมีลิงก์แบบใหม่ (รอเจ้านายสั่ง)
+- **ขึ้น VPS แล้ว** (เจ้านาย: "Deploy ขึ้น VPS"): `cd website && phs deploy` รุ่นเว็บ 87bb1aec32a5, ตรวจ 27 หน้าก่อนสลับ, 61 วินาที; engine `/usr/bin/phs` ไม่ต้องเปลี่ยน
+  (ลายเซ็นอยู่ในโปรแกรมของเว็บ) ตรวจทาง HTTPS: ลิงก์ท้ายหน้า `speed?ms=..&amp;lang=th` `target="_blank" rel="noopener"`, `/speed?ms=11.2` กับ Referer
+  phai-os.monrak.net ขึ้น "หน้าที่คุณเพิ่งเปิด บน phai-os.monrak.net", กล่องเครื่องของผู้ชมมีทั้งไทยและอังกฤษ, /changes 200
+- **เว็บอื่นที่รันด้วย PHS** (เช่น phai-os.monrak.net) จะมีลิงก์แบบใหม่เมื่อ session ของเว็บนั้น build ด้วย phs ล่าสุดและ deploy ใหม่: ไม่ได้ทำในนี้
+- SECURITY.md: เจ้านายให้ปล่อยไว้ตามเดิม (2026-12-18, "ปล่อยมัน"); เวลาในนั้นยังเป็นร่าง, private vulnerability reporting ใน GitHub เจ้านายเปิดเอง
 
