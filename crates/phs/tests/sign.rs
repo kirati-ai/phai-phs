@@ -108,7 +108,7 @@ fn every_whole_page_is_signed_once_in_its_language() {
     let body = text(&r);
     assert_eq!(signs(&body), 1, "{body}");
     assert!(body.contains("<h1>ร้านไผ่</h1>\n<link rel=\"stylesheet\" href=\"/__phs/sign.css?v=1\"><p class=\"phs-sign\" align=\"center\"><small>หน้านี้ PHS สร้างใน <b>"), "{body}");
-    assert!(body.contains("</b> มิลลิวินาที · <a href=\"https://phai-phs.monrak.net/speed\">วัดอย่างไร</a></small></p>\n</body>\n</html>\n"), "{body}");
+    assert!(body.contains("</b> มิลลิวินาที · <a href=\"https://phai-phs.monrak.net/speed?ms=") && body.contains("&amp;lang=th\" target=\"_blank\" rel=\"noopener\">วัดอย่างไร</a></small></p>\n</body>\n</html>\n"), "{body}");
     // the length is the page's with the line in it
     assert_eq!(r.header("content-length").and_then(|v| v.parse::<usize>().ok()), Some(r.body.len()));
     // no version, nothing else of PHS told
@@ -116,7 +116,7 @@ fn every_whole_page_is_signed_once_in_its_language() {
 
     let body = text(&phai_http::get(&a, "/en").unwrap());
     assert_eq!(signs(&body), 1, "{body}");
-    assert!(body.contains("<h1>Shop</h1><link") && body.contains("This page was made by PHS in <b>") && body.contains("</b> ms · <a href=\"https://phai-phs.monrak.net/speed\">how it is measured</a></small></p>\n</body></html>"), "{body}");
+    assert!(body.contains("<h1>Shop</h1><link") && body.contains("This page was made by PHS in <b>") && body.contains("</b> ms · <a href=\"https://phai-phs.monrak.net/speed?ms=") && body.contains("&amp;lang=en\" target=\"_blank\" rel=\"noopener\">how it is measured</a></small></p>\n</body></html>"), "{body}");
 
     // a whole page made in code, and phs's own 404
     let body = text(&phai_http::get(&a, "/code").unwrap());

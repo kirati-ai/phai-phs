@@ -41,7 +41,28 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     phs_put!(out, (req.tr("ไปกลับถึงเครื่องคุณ (ค่ากลาง)", "the round trip to your machine (median)")))?;
     out.text("\"\n      data-times=\"")?;
     phs_put!(out, (req.tr("ครั้ง", "requests")))?;
-    out.text("\">\n      <div class=\"live-now\">\n        <span>")?;
+    out.text("\">\n")?;
+     if let Some(c) = came_from(req) { 
+    out.text("      <div class=\"live-now came\">\n        <span>")?;
+    phs_put!(out, (req.tr("หน้าที่คุณเพิ่งเปิด", "The page you just opened")))?;
+     if !c.site.is_empty() { 
+    out.text(" ")?;
+    phs_put!(out, (req.tr("บน", "on")))?;
+    out.text(" <i>")?;
+    phs_put!(out, ( c.site ))?;
+    out.text("</i>")?;
+     } 
+    out.text(" ")?;
+    phs_put!(out, (req.tr("PHS สร้างใน", "was made by PHS in")))?;
+    out.text("</span>\n        <b>")?;
+    phs_put!(out, ( c.ms ))?;
+    out.text("</b>\n        <span>")?;
+    phs_put!(out, (req.tr("มิลลิวินาที", "ms")))?;
+    out.text("</span>\n      </div>\n      <p class=\"came-note\">")?;
+    phs_put!(out, (req.tr("เวลานี้วัดบนเครื่องที่เว็บนั้นรันอยู่ ตั้งแต่คำขอมาถึงจนหน้าทั้งหน้าเขียนเสร็จ ไม่รวมเวลาเดินทางของเครือข่าย", "This time was taken on the machine that site runs on, from the moment the request arrived until the whole page was written, without the network's travel time.")))?;
+    out.text("</p>\n")?;
+     } 
+    out.text("      <div class=\"live-now\">\n        <span>")?;
     phs_put!(out, (req.tr("หน้านี้ phs สร้างใน", "phs made this page in")))?;
     out.text("</span>\n        <b class=\"took-n\">–</b>\n        <span>")?;
     phs_put!(out, (req.tr("มิลลิวินาที", "ms")))?;
@@ -49,7 +70,29 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     phs_put!(out, (req.tr("กดปุ่ม เบราว์เซอร์ของคุณจะขอหน้าแรกของเว็บนี้ 20 ครั้ง แล้วบอกว่า phs ใช้เวลาเท่าไร และทางไปกลับใช้เวลาเท่าไร", "Press the button: your browser asks for this site's home page 20 times and shows how long phs took, and how long the round trip took.")))?;
     out.text("</p>\n      <button type=\"button\" class=\"btn sm\" id=\"measure\">")?;
     phs_put!(out, (req.tr("วัดเลย", "Measure")))?;
-    out.text("</button>\n      <dl class=\"live-out\" id=\"live-out\" hidden></dl>\n    </div>\n\n    <h2>")?;
+    out.text("</button>\n      <dl class=\"live-out\" id=\"live-out\" hidden></dl>\n      <div class=\"machine\" id=\"machine\" hidden\n        data-os=\"")?;
+    phs_put!(out, (req.tr("ระบบ", "System")))?;
+    out.text("\"\n        data-browser=\"")?;
+    phs_put!(out, (req.tr("เบราว์เซอร์", "Browser")))?;
+    out.text("\"\n        data-cpu=\"CPU\"\n        data-threads=\"")?;
+    phs_put!(out, (req.tr("thread", "threads")))?;
+    out.text("\"\n        data-ram=\"")?;
+    phs_put!(out, (req.tr("หน่วยความจำ", "Memory")))?;
+    out.text("\"\n        data-ram-more=\"")?;
+    phs_put!(out, (req.tr("8 GB ขึ้นไป", "8 GB or more")))?;
+    out.text("\"\n        data-ram-about=\"")?;
+    phs_put!(out, (req.tr("ราว", "about")))?;
+    out.text("\"\n        data-screen=\"")?;
+    phs_put!(out, (req.tr("หน้าจอ", "Screen")))?;
+    out.text("\"\n        data-net=\"")?;
+    phs_put!(out, (req.tr("เครือข่าย", "Network")))?;
+    out.text("\"\n        data-unknown=\"")?;
+    phs_put!(out, (req.tr("เบราว์เซอร์นี้ไม่บอก", "this browser does not say")))?;
+    out.text("\">\n        <h3>")?;
+    phs_put!(out, (req.tr("เครื่องของคุณ", "Your machine")))?;
+    out.text("</h3>\n        <dl class=\"live-out\" id=\"machine-out\"></dl>\n        <p class=\"came-note\">")?;
+    phs_put!(out, (req.tr("อ่านจากเบราว์เซอร์ในเครื่องของคุณเอง ไม่ส่งไปที่ไหน รุ่นของ CPU และขนาดหน่วยความจำจริง เบราว์เซอร์ไม่ให้เว็บใดรู้", "Read from the browser on your own machine and sent nowhere. The CPU's model and the real size of the memory no browser tells a website.")))?;
+    out.text("</p>\n      </div>\n    </div>\n\n    <h2>")?;
     phs_put!(out, (req.tr("หน้า 100 แถว", "A page of 100 rows")))?;
     out.text("</h2>\n    <p class=\"sub\">")?;
     phs_put!(out, (req.tr("ตารางสินค้า 100 แถว ขนาด 19 KB ราคาเป็นบาททุกแถว ทุกคำขอสร้างหน้าใหม่ทั้งหน้า", "A table of 100 products, 19 KB, a price in baht on every row; every request makes the whole page again.")))?;

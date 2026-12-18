@@ -45,6 +45,56 @@ pub fn bar(r: &Round, all: &[Round]) -> u32 {
 }
 
 /// `16,800`
+/// The page someone clicked "วัดอย่างไร" on: PHS's signature links here with that page's time
+/// (`/speed?ms=11.2&lang=th`, crates/phs/src/sign.rs), and the browser names the site in the Referer
+/// (a PHS site sends only its origin to another site: strict-origin-when-cross-origin).
+pub struct Came {
+    /// The page's time as the signature wrote it, read again as a number: 0.44, 11.2, 148.
+    pub ms: String,
+    /// The site the page was on (`phai-os.monrak.net`), or empty when the browser did not say.
+    pub site: String,
+}
+
+/// What if: no `ms`, or a word, a sign, NaN, inf, a huge or negative number in it (not shown: the
+/// page is as before); no Referer, another scheme, a user in it, odd letters, an IPv6 address, too
+/// long (shown without the site). Only digits come back as the time and only a host name as the
+/// site, and both go through the page's escaping all the same.
+pub fn came_from(req: &Request) -> Option<Came> {
+    let v: f64 = req.query("ms")?.trim().parse().ok()?;
+    if !v.is_finite() || !(0.0..=600_000.0).contains(&v) {
+        return None;
+    }
+    let ms = if v < 10.0 {
+        format!("{v:.2}")
+    } else if v < 100.0 {
+        format!("{v:.1}")
+    } else {
+        format!("{}", v.round() as u64)
+    };
+    let site = req.header("referer").and_then(site_of).unwrap_or_default();
+    Some(Came { ms, site })
+}
+
+/// The host of an `http(s)://` address, in lower case: letters, digits, dots and dashes only.
+pub fn site_of(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;
+    let auth = rest.split(['/', '?', '#']).next()?;
+    if auth.contains('@') {
+        return None;
+    }
+    let host = match auth.rsplit_once(':') {
+        Some((h, p)) if !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) => h,
+        Some(_) => return None,
+        None => auth,
+    };
+    let host = host.to_ascii_lowercase();
+    let ok = !host.is_empty()
+        && host.len() <= 253
+        && !host.starts_with(['.', '-'])
+        && host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-');
+    ok.then_some(host)
+}
+
 pub fn grouped(n: u32) -> String {
     let s = n.to_string();
     let mut out = String::new();
@@ -210,6 +260,18 @@ mod tests {
         }
         let none = [Round { th: "", en: "", per_sec: 0, p50: "" }];
         assert_eq!(bar(&none[0], &none), 1);
+    }
+
+    #[test]
+    fn the_site_a_visitor_came_from() {
+        assert_eq!(site_of("https://phai-os.monrak.net/").as_deref(), Some("phai-os.monrak.net"));
+        assert_eq!(site_of("http://Shop.Example:8080/a?b#c").as_deref(), Some("shop.example"));
+        assert_eq!(site_of("https://127.0.0.1:8041/phai/").as_deref(), Some("127.0.0.1"));
+        for bad in ["", "ftp://x.y/", "javascript:alert(1)", "https://", "https://a@b.c/", "https://[::1]/", "https://x.y:z/",
+            "https://<b>/", "https://x\u{e44}.y/", "https://-x.y/", "//x.y/", "data:text/html,x"] {
+            assert_eq!(site_of(bad), None, "{bad}");
+        }
+        assert_eq!(site_of(&format!("https://{}/", "a".repeat(254))), None);
     }
 
     #[test]

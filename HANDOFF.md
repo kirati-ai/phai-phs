@@ -1451,3 +1451,16 @@ F5 ใน Studio ยัง build โปรแกรมที่รันพร�
   พร้อม LICENSE/NOTICE ของ Studio และ `phai-studio <commit>` ใน PACKAGE-VERSION; `PHAI_STUDIO` ตั้งที่อยู่อื่นได้
 - **Studio check** (`phai-studio.exe check Phai.phw`): ของ phai-phs มีแค่คำขอ setup.exe ที่รอ Studio; เรื่องของ project อื่น (phai-desk ปักรุ่น phai-ui, phai-rak LICENSE) บอกเจ้านายแล้ว
 - ไฟล์ที่ไม่ได้ commit และไม่ใช่ของ session นี้: `crates/phs-convert/tests/dump_ast.rs` (เขียนว่า throwaway, ก4 survey) ปล่อยไว้
+
+### 2026-12-18 (ต่อ): "วัดอย่างไร" เปิดแท็บใหม่พร้อมเวลา, เครื่องของผู้ชมบนหน้า /speed (phai-phs's session)
+
+เจ้านาย: "คลิกที่ วัดอย่างไร ต้องส่งค่ามาวัด แบบ _blank จะได้ไหม และตรวจเครื่อง user ด้วยว่า ใช้ cpu, ram, ... แบบนี้ ทำได้ไหม"
+- `crates/phs/src/sign.rs`: ลิงก์ `https://phai-phs.monrak.net/speed?ms=X&amp;lang=th|en` `target="_blank" rel="noopener"`; เทสต์ใน sign.rs และ tests/sign.rs ตามนั้น
+- เว็บ: `came_from(req)` / `site_of` ใน website/src/site.rs (ms เป็นตัวเลข 0-600,000 เท่านั้น, เว็บจาก origin ใน Referer: ตัวอักษร ตัวเลข จุด ขีด; เทสต์ `the_site_a_visitor_came_from`);
+  speed.phs แสดง "หน้าที่คุณเพิ่งเปิด บน <เว็บ> PHS สร้างใน X มิลลิวินาที" และกล่อง "เครื่องของคุณ"; speed.js อ่าน hardwareConcurrency, deviceMemory (Chrome/Edge, ≥ 8 = "8 GB ขึ้นไป"),
+  ระบบ/เบราว์เซอร์จาก userAgent และ userAgentData (Windows 11 แยกจาก 10, ARM/x86), หน้าจอ, network effectiveType; ไม่ส่งไปที่ไหน
+- ลองในเบราว์เซอร์ของแอป (127.0.0.1:18088): ไทยและอังกฤษ, ไม่มี error ใน console; `<script>`, `1e300` ใน ms ไม่แสดง; Referer แปลกไม่แสดงชื่อเว็บ
+- CHANGELOG: สองบรรทัดของ 2026-12-13 ไม่มีชนิด ทำให้ `the_changelog_reads_whole` ของเว็บล้ม: ใส่ "ใหม่:" และ "แก้บั๊ก:"
+- ชุดซอร์สที่แก้ในรอบก่อนลองแล้ว: แกะในโฟลเดอร์ที่ไม่มี repository อื่นข้าง ๆ `cargo build --offline -p phs-cli` ผ่าน `phs 0.3.0`
+- **ยังไม่ขึ้น VPS:** หน้า /speed ใหม่และเว็บอื่นที่ใช้ phs ต้อง build และ deploy ใหม่ จึงจะมีลิงก์แบบใหม่ (รอเจ้านายสั่ง)
+

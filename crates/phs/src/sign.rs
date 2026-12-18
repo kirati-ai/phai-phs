@@ -28,7 +28,12 @@
 
 use std::time::Duration;
 
-/// Where the link goes: how PHS's time is measured.
+/// Where the link goes: how PHS's time is measured. It opens in a new tab (`target="_blank"`, with
+/// `rel="noopener"` so that page cannot reach back into this one) and carries the page's own time and
+/// language (`?ms=0.44&lang=th`): the page there says what this page took, beside how it is measured
+/// (the owner, 2026-12-18: "คลิกที่ วัดอย่างไร ต้องส่งค่ามาวัด แบบ _blank"). Which site the page was on,
+/// the page there reads from the Referer's origin, which PHS's Referrer-Policy gives: no name of a
+/// site, a path or a visitor is written into the link.
 pub const LINK: &str = "https://phai-phs.monrak.net/speed";
 
 /// The signature's stylesheet, served by every PHS site (server.rs), a year in the cache: the
@@ -107,8 +112,8 @@ pub fn ms(took: Duration) -> String {
 pub fn html(lang: Lang, took: Duration) -> String {
     let t = ms(took);
     let words = match lang {
-        Lang::Th => format!("หน้านี้ PHS สร้างใน <b>{t}</b> มิลลิวินาที · <a href=\"{LINK}\">วัดอย่างไร</a>"),
-        Lang::En => format!("This page was made by PHS in <b>{t}</b> ms · <a href=\"{LINK}\">how it is measured</a>"),
+        Lang::Th => format!("หน้านี้ PHS สร้างใน <b>{t}</b> มิลลิวินาที · <a href=\"{LINK}?ms={t}&amp;lang=th\" target=\"_blank\" rel=\"noopener\">วัดอย่างไร</a>"),
+        Lang::En => format!("This page was made by PHS in <b>{t}</b> ms · <a href=\"{LINK}?ms={t}&amp;lang=en\" target=\"_blank\" rel=\"noopener\">how it is measured</a>"),
     };
     format!("<link rel=\"stylesheet\" href=\"{CSS_HREF}\"><p class=\"phs-sign\" align=\"center\"><small>{words}</small></p>\n")
 }
@@ -285,9 +290,9 @@ mod tests {
     #[test]
     fn the_line_in_thai_and_english() {
         let th = html(Lang::Th, Duration::from_micros(440));
-        assert_eq!(th, "<link rel=\"stylesheet\" href=\"/__phs/sign.css?v=1\"><p class=\"phs-sign\" align=\"center\"><small>หน้านี้ PHS สร้างใน <b>0.44</b> มิลลิวินาที · <a href=\"https://phai-phs.monrak.net/speed\">วัดอย่างไร</a></small></p>\n");
+        assert_eq!(th, "<link rel=\"stylesheet\" href=\"/__phs/sign.css?v=1\"><p class=\"phs-sign\" align=\"center\"><small>หน้านี้ PHS สร้างใน <b>0.44</b> มิลลิวินาที · <a href=\"https://phai-phs.monrak.net/speed?ms=0.44&amp;lang=th\" target=\"_blank\" rel=\"noopener\">วัดอย่างไร</a></small></p>\n");
         let en = html(Lang::En, Duration::from_micros(1_250));
-        assert!(en.contains("This page was made by PHS in <b>1.25</b> ms · <a href=\"https://phai-phs.monrak.net/speed\">how it is measured</a>"), "{en}");
+        assert!(en.contains("This page was made by PHS in <b>1.25</b> ms · <a href=\"https://phai-phs.monrak.net/speed?ms=1.25&amp;lang=en\" target=\"_blank\" rel=\"noopener\">how it is measured</a>"), "{en}");
         // one line, no inline style or script: it lives under style-src 'self'
         for l in [&th, &en] {
             assert_eq!(l.matches('\n').count(), 1);

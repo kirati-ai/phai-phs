@@ -16,6 +16,14 @@
       data-server="<?t "phs ใช้เวลาสร้างหน้า (ค่ากลาง)" | "phs took to make the page (median)" ?>"
       data-total="<?t "ไปกลับถึงเครื่องคุณ (ค่ากลาง)" | "the round trip to your machine (median)" ?>"
       data-times="<?t "ครั้ง" | "requests" ?>">
+      <?phs if let Some(c) = came_from(req) { ?>
+      <div class="live-now came">
+        <span><?t "หน้าที่คุณเพิ่งเปิด" | "The page you just opened" ?><?phs if !c.site.is_empty() { ?> <?t "บน" | "on" ?> <i><?= c.site ?></i><?phs } ?> <?t "PHS สร้างใน" | "was made by PHS in" ?></span>
+        <b><?= c.ms ?></b>
+        <span><?t "มิลลิวินาที" | "ms" ?></span>
+      </div>
+      <p class="came-note"><?t "เวลานี้วัดบนเครื่องที่เว็บนั้นรันอยู่ ตั้งแต่คำขอมาถึงจนหน้าทั้งหน้าเขียนเสร็จ ไม่รวมเวลาเดินทางของเครือข่าย" | "This time was taken on the machine that site runs on, from the moment the request arrived until the whole page was written, without the network's travel time." ?></p>
+      <?phs } ?>
       <div class="live-now">
         <span><?t "หน้านี้ phs สร้างใน" | "phs made this page in" ?></span>
         <b class="took-n">–</b>
@@ -24,6 +32,21 @@
       <p><?t "กดปุ่ม เบราว์เซอร์ของคุณจะขอหน้าแรกของเว็บนี้ 20 ครั้ง แล้วบอกว่า phs ใช้เวลาเท่าไร และทางไปกลับใช้เวลาเท่าไร" | "Press the button: your browser asks for this site's home page 20 times and shows how long phs took, and how long the round trip took." ?></p>
       <button type="button" class="btn sm" id="measure"><?t "วัดเลย" | "Measure" ?></button>
       <dl class="live-out" id="live-out" hidden></dl>
+      <div class="machine" id="machine" hidden
+        data-os="<?t "ระบบ" | "System" ?>"
+        data-browser="<?t "เบราว์เซอร์" | "Browser" ?>"
+        data-cpu="CPU"
+        data-threads="<?t "thread" | "threads" ?>"
+        data-ram="<?t "หน่วยความจำ" | "Memory" ?>"
+        data-ram-more="<?t "8 GB ขึ้นไป" | "8 GB or more" ?>"
+        data-ram-about="<?t "ราว" | "about" ?>"
+        data-screen="<?t "หน้าจอ" | "Screen" ?>"
+        data-net="<?t "เครือข่าย" | "Network" ?>"
+        data-unknown="<?t "เบราว์เซอร์นี้ไม่บอก" | "this browser does not say" ?>">
+        <h3><?t "เครื่องของคุณ" | "Your machine" ?></h3>
+        <dl class="live-out" id="machine-out"></dl>
+        <p class="came-note"><?t "อ่านจากเบราว์เซอร์ในเครื่องของคุณเอง ไม่ส่งไปที่ไหน รุ่นของ CPU และขนาดหน่วยความจำจริง เบราว์เซอร์ไม่ให้เว็บใดรู้" | "Read from the browser on your own machine and sent nowhere. The CPU's model and the real size of the memory no browser tells a website." ?></p>
+      </div>
     </div>
 
     <h2><?t "หน้า 100 แถว" | "A page of 100 rows" ?></h2>
