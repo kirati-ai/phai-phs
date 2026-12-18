@@ -1074,7 +1074,7 @@ fn new_form_site(dir: &Path, name: Option<&str>) -> Result<(), String> {
 fn new_site(dir: &Path, name: Option<&str>, db: bool) -> Result<(), String> {
     let db_crate = if db { phs_db_crate() } else { None };
     if db && db_crate.is_none() {
-        eprintln!("phs: ไม่พบ phs-db (ต้องมี phai-studio อยู่ข้าง phai-phs) จึงสร้างเว็บที่ไม่มีฐานข้อมูล / phs-db not found (it needs phai-studio beside phai-phs): the site has no database");
+        eprintln!("phs: phs ชุดนี้ยังไม่มีส่วนฐานข้อมูล (phs-db) จึงสร้างเว็บที่ไม่มีฐานข้อมูล / this phs has no database part (phs-db) yet: the site has none");
     }
     if dir.join("Cargo.toml").exists() || dir.join("pages").exists() {
         return Err(format!("phs: {} มีเว็บอยู่แล้ว / already holds a site", dir.display()));

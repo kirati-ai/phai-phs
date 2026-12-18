@@ -32,6 +32,9 @@ done
 [ -f "$R/usr/local/share/phs/src/crates/phs/Cargo.toml" ] || fail "the source is not in /usr/local/share/phs/src"
 grep -q 'ExecStart=/usr/local/bin/phs serve' "$R/etc/systemd/system/phs.service" || fail "the service does not start /usr/local/bin/phs"
 grep -q 'command="/usr/local/bin/phs"' "$R/etc/init.d/phs" || fail "OpenRC does not start /usr/local/bin/phs"
+# OpenRC makes the folders again on every start: with install.sh's modes, never wider
+grep -q 'checkpath -d -m 0711 /var/lib/phs/run' "$R/etc/init.d/phs" && grep -q 'checkpath -d -m 0750 /var/lib/phs/sites /var/log/phs' "$R/etc/init.d/phs" || fail "OpenRC's folder modes"
+! grep -Eq 'checkpath -d -m 07[0-9]5 .*(/run|/var/log/phs)' "$R/etc/init.d/phs" || fail "OpenRC opens run or the logs"
 case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*) ;;
     *)

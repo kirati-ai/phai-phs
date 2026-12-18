@@ -19,7 +19,10 @@ depend() {
 }
 
 start_pre() {
-    checkpath -d -m 0755 /var/lib/phs /var/lib/phs/sites /var/lib/phs/run /var/lib/phs/data /var/log/phs
+    # the modes install.sh gives (docs/release.md step 8): every start made them 0755 until 0.3.1
+    checkpath -d -m 0755 /var/lib/phs /var/lib/phs/data
+    checkpath -d -m 0750 /var/lib/phs/sites /var/log/phs
+    checkpath -d -m 0711 /var/lib/phs/run
 }
 
 # the sites finish the answers they are sending before phs ends
