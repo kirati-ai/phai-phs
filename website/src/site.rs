@@ -229,6 +229,7 @@ pub struct Kin {
 }
 
 pub const FAMILY: &[Kin] = &[
+    Kin { href: "https://phai-os.monrak.net/", name: "ระบบปฏิบัติการไผ่ · Phai OS", about: "ระบบปฏิบัติการของตระกูลไผ่ ทั้งเซิร์ฟเวอร์และเดสก์ท็อป", logo: "/family/phai-os.svg" },
     Kin { href: "https://phai-sql.monrak.net/", name: "ฐานข้อมูลไผ่ · Phai SQL", about: "ฐานข้อมูลที่เว็บภาษาไผ่ใช้ในตัว เข้ารหัสได้ทั้งไฟล์", logo: "/family/phai-sql.png" },
     Kin { href: "https://phai-studio.monrak.net/", name: "สตูดิโอไผ่ · Phai Studio", about: "ออกแบบหน้าจอและเขียนโปรแกรมด้วย Rust สร้างเว็บภาษาไผ่ได้", logo: "/family/phai-studio.svg" },
     Kin { href: "https://phai-dbstudio.monrak.net/", name: "สตูดิโอฐานข้อมูลไผ่ · Phai DB Studio", about: "ดูและออกแบบฐานข้อมูล หน้าจอภาษาไทย", logo: "/family/phai-dbstudio.png" },
