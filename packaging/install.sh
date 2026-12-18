@@ -4,6 +4,7 @@
 #   sh install.sh                 install, or upgrade in place (run again with a newer package)
 #   sh install.sh --uninstall     take away what this script put; sites, data, logs and settings stay
 #   sh install.sh --uninstall --purge   ... and /etc/phs, /var/lib/phs, /var/log/phs and the user phs too
+#                                 (--purge alone is the same: it never installs)
 #
 # As root: phs goes to /usr/local/bin (or where an earlier install put it, /usr/bin on the first
 # servers), the user phs (no login, no home of its own) is made, /etc/phs (phs.toml, sites/),
@@ -16,8 +17,10 @@
 # and tests).
 #
 # Upgrading: the new phs is written beside the old and renamed over it (a running phs keeps its own
-# copy), then the service restarts; phs serve starts each site's new version before the old one
-# stops, so no visitor is dropped (docs/start.md).
+# copy), then the service restarts: phs serve stops every site and starts it again, so a visitor in
+# that moment may be refused (7 of 4,734 requests on Alpine-Phai, 2026-12-18). A site's own new
+# .phsa is different: its new version starts before the old one stops, and no one is dropped
+# (docs/start.md).
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -27,8 +30,8 @@ purge=0
 for a in "$@"; do
     case "$a" in
         --uninstall) uninstall=1 ;;
-        --purge) purge=1 ;;
-        -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
+        --purge) purge=1; uninstall=1 ;;
+        -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
         *) echo "phs: ไม่รู้จัก $a / unknown option $a (--uninstall, --purge)"; exit 2 ;;
     esac
 done

@@ -4,6 +4,9 @@
 
 1. **เทสต์ทั้งหมด:** `cargo test --offline` บน Windows และบน Alpine-Phai
    (`cargo test --offline -p phs --target x86_64-unknown-linux-musl --no-run` แล้วรันตัวเทสต์ใน VM รวม `tests/wall.rs`)
+   เทสต์ที่อ่านไฟล์ข้อมูล (more, preg, sapi, no_unsafe, openssl ใน lib) ใช้ที่อยู่ของ Windows ที่ compile ติดมา: ใน VM วางต้นฉบับ
+   (`git ls-files crates apps` ของ phai-phs, crate phai-http/phai-tar/phai-crypto ของ phai-os, phai-gzip ของ Studio) ที่ `/w/<repo>`
+   แล้วรันจาก `/w/run` ที่มี link ชื่อ `D:\Project.Rust\phai-phs\crates\phs` ชี้ไป `/w/phai-phs/crates/phs`
 2. **fuzz:** `cargo build --offline --release -p phs-fuzz` แล้ว `target/release/phs-fuzz all --minutes 10`
    ต้อง `0 found` ทุกตัว; ถ้าเจอ ไฟล์ใน `fuzz-found/` ย้ายเข้า `apps/phs-fuzz/found/` เป็นเทสต์ถาวร แก้ แล้วรันใหม่
 3. **ชุดโจมตีที่รู้จัก:** `tests/server.rs` (`known_attacks`, `slow_heads_do_not_hold_the_threads`,

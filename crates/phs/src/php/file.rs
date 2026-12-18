@@ -354,7 +354,9 @@ pub fn glob(a: &[Value]) -> Value {
             next.extend(names.iter().map(|n| join(n)));
         }
         if !last {
-            next.retain(|f| Path::new(&if abs { f.clone() } else { format!("{base}/{f}") }).is_dir());
+            // `/tmp/a/*`'s first part is empty: the root, kept (it was dropped as no folder, and
+            // every absolute pattern on Linux found nothing; Windows' first part is `C:`)
+            next.retain(|f| Path::new(&if !abs { format!("{base}/{f}") } else if f.is_empty() { "/".to_string() } else { f.clone() }).is_dir());
         }
         found = next;
     }

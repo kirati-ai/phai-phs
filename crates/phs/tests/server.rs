@@ -1436,6 +1436,10 @@ fn fastcgi_only_from_the_web_server_named() {
 /// mid-upload are swept by their age.
 #[test]
 fn a_get_keeps_no_upload_and_old_ones_are_swept() {
+    // it writes files of its own into the folder: without the lock, a test beside it counted them
+    // in its `before`, and once they were gone its count never matched again (the upload tests
+    // that failed now and then under load, 2026-12-18)
+    let _one = FOLDER.lock().unwrap_or_else(|e| e.into_inner());
     let (s, a) = start(Config::default());
     let body = multipart(&[("Content-Disposition: form-data; name=\"note\"", b"x"), (&file_part("pic"), &[7u8; 300_000])]);
     let head = format!("GET /upload HTTP/1.1\r\nHost: t\r\nContent-Type: multipart/form-data; boundary=B0und\r\nContent-Length: {}\r\n\r\n", body.len());

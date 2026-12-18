@@ -373,6 +373,20 @@ fn build(root: &Path, release: bool, no_window: bool) -> Result<Built, String> {
     Ok(built)
 }
 
+/// The linker for a static Linux program (`*-linux-musl`) built on a machine that is not Linux:
+/// Rust's own `rust-lld`, which comes with Rust, as phai-phs's own `.cargo/config.toml` says for
+/// itself. Without it cargo asks for `cc`, which Windows does not have, and a site made with
+/// `phs new` anywhere else could not be packed or deployed for Linux (found 2026-12-18 packing a new
+/// site in an empty folder). On Linux nothing is set (`cc` is the usual linker there); a linker the
+/// person named in `CARGO_TARGET_<TRIPLE>_LINKER` is kept.
+fn musl_linker(target: &str, has_var: &dyn Fn(&str) -> bool, not_linux: bool) -> Option<(String, &'static str)> {
+    if !not_linux || !target.ends_with("-linux-musl") {
+        return None;
+    }
+    let var = format!("CARGO_TARGET_{}_LINKER", target.to_ascii_uppercase().replace(['-', '.'], "_"));
+    (!has_var(&var)).then_some((var, "rust-lld"))
+}
+
 /// The site as one `.phsa`: built for release (for `--target`, e.g. x86_64-unknown-linux-musl),
 /// or the program given with `--program` as it is.
 fn pack(root: &Path, target: Option<String>, program: Option<String>, out: Option<String>, key: Option<String>) -> Result<(), String> {
@@ -400,6 +414,9 @@ fn pack(root: &Path, target: Option<String>, program: Option<String>, out: Optio
             cmd.args(["build", "--offline", "--release", "--color=never"]).current_dir(root).stdout(Stdio::null()).stderr(Stdio::piped());
             if let Some(t) = &target {
                 cmd.args(["--target", t]);
+                if let Some((var, linker)) = musl_linker(t, &|v| std::env::var_os(v).is_some(), !cfg!(target_os = "linux")) {
+                    cmd.env(var, linker);
+                }
             }
             let o = cmd.output().map_err(|e| format!("phs: เรียก cargo ไม่ได้ / cannot run cargo: {e}"))?;
             if !o.status.success() {
@@ -1267,6 +1284,25 @@ mod bench_tests {
             super::read_answer(&mut Endless(a, 0), &mut buf).unwrap();
             assert_eq!(buf, a);
         }
+    }
+}
+
+#[cfg(test)]
+mod musl_linker_tests {
+    use super::musl_linker;
+
+    /// A site made anywhere packs for Linux from a machine that is not Linux.
+    #[test]
+    fn rust_lld_for_linux_off_linux() {
+        let none = |_: &str| false;
+        let x86 = "x86_64-unknown-linux-musl";
+        assert_eq!(musl_linker(x86, &none, true), Some(("CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER".to_string(), "rust-lld")));
+        assert_eq!(musl_linker("aarch64-unknown-linux-musl", &none, true).unwrap().0, "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER");
+        // on Linux, for other targets, or with the person's own variable: nothing
+        assert_eq!(musl_linker(x86, &none, false), None);
+        assert_eq!(musl_linker("x86_64-unknown-linux-gnu", &none, true), None);
+        assert_eq!(musl_linker("x86_64-pc-windows-msvc", &none, true), None);
+        assert_eq!(musl_linker(x86, &|v| v == "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER", true), None);
     }
 }
 

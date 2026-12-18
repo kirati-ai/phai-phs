@@ -78,6 +78,10 @@ DESTDIR="$R" sh "$work/pkg/install.sh" --uninstall > /dev/null
 # purge: all gone
 DESTDIR="$R" sh "$work/pkg/install.sh" --uninstall --purge > /dev/null
 [ ! -e "$R/etc/phs" ] && [ ! -e "$R/var/lib/phs" ] && [ ! -e "$R/var/log/phs" ] || fail "purge left something"
+# --purge alone is the same, never an install (it installed again before, found 2026-12-18)
+DESTDIR="$R" sh "$work/pkg/install.sh" > /dev/null
+DESTDIR="$R" sh "$work/pkg/install.sh" --purge > /dev/null
+[ ! -e "$R/usr/local/bin/phs" ] && [ ! -e "$R/etc/phs" ] && [ ! -e "$R/var/lib/phs" ] || fail "--purge alone did not take it all"
 
 # a person without root: ~/.local/bin only
 HOME="$work/home" sh -c 'unset DESTDIR; [ "$(id -u)" = 0 ] && exit 0; sh "$1/pkg/install.sh" > "$1/out3.txt"; [ -x "$HOME/.local/bin/phs" ] && [ -f "$HOME/.local/share/phs/src/crates/phs/Cargo.toml" ] || exit 1; sh "$1/pkg/install.sh" --uninstall > /dev/null; [ ! -f "$HOME/.local/bin/phs" ] && [ ! -e "$HOME/.local/share/phs" ]' _ "$work" || fail "the install for one person"
