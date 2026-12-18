@@ -6,7 +6,13 @@
 #     phs-<version>-linux-x86_64.tar.gz    static phs (musl), install.sh, services, examples, LICENSE...
 #     phs-<version>-linux-aarch64.tar.gz   the same for ARM64
 #     phs-<version>-windows-x86_64.zip     phs.exe (C runtime inside), LICENSE, NOTICE, README
+#     phai-phs-<version>-src.tar.gz        the source (tools/package.sh, from what is committed)
 #     SHA256SUMS
+#
+# Every package carries the source in src/ (the source package's files): `phs new` writes it into a
+# new site's Cargo.toml (apps/phs main.rs, src_root), so a `phs` downloaded alone can make sites on a
+# machine that never had phai-phs. Without it the path of the machine that built phs went into every
+# new site and nothing built (found 2026-12-18, before 0.3.1 went out).
 #
 # Nothing is downloaded (cargo --offline): a target whose standard library is missing is skipped and
 # said. CARGO_TARGET_DIR is honoured (default: out/release-target, so a running `phs dev` keeps
@@ -31,9 +37,22 @@ for t in x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-pc-windows-
     built="$built $t"
 done
 
+# the source, as committed: into every package's src/, and offered alone
+sh tools/package.sh "$OUT"
+
 python - "$VERSION" "$OUT" "$CARGO_TARGET_DIR" $built <<'EOF'
 import hashlib, io, os, sys, tarfile, zipfile
 version, out, target, built = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
+src_pkg = os.path.join(out, f"phai-phs-{version}-src.tar.gz")
+source = []  # (path under src/, bytes, mode), files only, in the order of the source package
+with tarfile.open(src_pkg, "r:gz") as t:
+    for m in t.getmembers():
+        if not m.isfile():
+            continue
+        rel = m.name.split("/", 1)[1] if "/" in m.name else ""
+        if not rel:
+            continue
+        source.append((rel, t.extractfile(m).read(), 0o755 if m.mode & 0o111 else 0o644))
 when = 1797465600  # 2026-12-17 00:00 UTC: one time for every file, the same bytes each build
 docs = ["LICENSE", "NOTICE", "README.md", "README.en.md"]
 made = []
@@ -65,6 +84,17 @@ for t in built:
             tar.addfile(info)
         for name, data, mode in files:
             add(tar, f"{top}/{name}", data, mode)
+        dirs = set()
+        for rel, data, mode in source:
+            parts = rel.split("/")[:-1]
+            for i in range(len(parts) + 1):
+                d = "/".join(["src"] + parts[:i])
+                if d not in dirs:
+                    dirs.add(d)
+                    info = tarfile.TarInfo(f"{top}/{d}")
+                    info.type, info.mode, info.mtime = tarfile.DIRTYPE, 0o755, when
+                    tar.addfile(info)
+            add(tar, f"{top}/src/{rel}", data, mode)
     import gzip
     with open(path, "wb") as f:
         f.write(gzip.compress(raw.getvalue(), compresslevel=9, mtime=when))
@@ -79,7 +109,13 @@ if "x86_64-pc-windows-msvc" in built:
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o644 << 16
             z.writestr(info, open(src, "rb").read())
+        for rel, data, mode in source:
+            info = zipfile.ZipInfo(f"{top}/src/{rel}", date_time=(2026, 12, 17, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = mode << 16
+            z.writestr(info, data)
     made.append(path)
+made.append(src_pkg)
 
 with open(os.path.join(out, "SHA256SUMS"), "w", newline="\n") as s:
     for p in made:

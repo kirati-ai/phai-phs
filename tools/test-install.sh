@@ -17,6 +17,9 @@ done
 cp LICENSE NOTICE "$work/pkg/"
 printf '#!/bin/sh\necho "phs 9.9.1"\n' > "$work/pkg/phs"
 chmod 0755 "$work/pkg/phs"
+# the source new sites build on (a stand-in)
+mkdir -p "$work/pkg/src/crates/phs"
+echo '[package]' > "$work/pkg/src/crates/phs/Cargo.toml"
 
 R="$work/root"
 DESTDIR="$R" sh "$work/pkg/install.sh" > "$work/out1.txt"
@@ -26,6 +29,7 @@ for d in etc/phs/sites var/lib/phs/sites var/lib/phs/run var/lib/phs/data var/lo
 for f in etc/phs/phs.toml etc/phs/sites/example.toml.off etc/phs/examples/nginx-phs.conf etc/phs/examples/LICENSE etc/systemd/system/phs.service etc/init.d/phs var/lib/phs/.installed; do
     [ -f "$R/$f" ] || fail "no $f"
 done
+[ -f "$R/usr/local/share/phs/src/crates/phs/Cargo.toml" ] || fail "the source is not in /usr/local/share/phs/src"
 grep -q 'ExecStart=/usr/local/bin/phs serve' "$R/etc/systemd/system/phs.service" || fail "the service does not start /usr/local/bin/phs"
 grep -q 'command="/usr/local/bin/phs"' "$R/etc/init.d/phs" || fail "OpenRC does not start /usr/local/bin/phs"
 case "$(uname -s)" in
@@ -48,6 +52,10 @@ grep -q '# mine' "$R/etc/phs/phs.toml" || fail "the settings were written over"
 [ -f "$R/etc/phs/phs.toml.new" ] || fail "no phs.toml.new beside the changed settings"
 "$R/usr/local/bin/phs" | grep -q 9.9.2 || fail "phs was not upgraded"
 [ ! -f "$R/usr/local/bin/phs.new" ] || fail "phs.new left behind"
+# the newer source replaces the older in full: nothing of the old one stays
+echo old > "$R/usr/local/share/phs/src/stale.txt"
+DESTDIR="$R" sh "$work/pkg/install.sh" > /dev/null
+[ ! -e "$R/usr/local/share/phs/src/stale.txt" ] && [ ! -e "$R/usr/local/share/phs/src.new" ] || fail "the old source mixed with the new"
 
 # an earlier server's /usr/bin/phs is upgraded where it is
 R2="$work/root2"
@@ -61,6 +69,7 @@ DESTDIR="$R" sh "$work/pkg/install.sh" --uninstall > /dev/null
 [ ! -f "$R/usr/local/bin/phs" ] || fail "phs left after uninstall"
 [ ! -f "$R/etc/systemd/system/phs.service" ] && [ ! -f "$R/etc/init.d/phs" ] || fail "a service left"
 [ ! -f "$R/etc/phs/examples/nginx-phs.conf" ] || fail "an example left"
+[ ! -e "$R/usr/local/share/phs" ] || fail "the source left after uninstall"
 [ -f "$R/etc/phs/phs.toml" ] && [ -f "$R/var/lib/phs/sites/shop.phsa" ] || fail "settings or sites were taken"
 
 # purge: all gone
@@ -68,6 +77,6 @@ DESTDIR="$R" sh "$work/pkg/install.sh" --uninstall --purge > /dev/null
 [ ! -e "$R/etc/phs" ] && [ ! -e "$R/var/lib/phs" ] && [ ! -e "$R/var/log/phs" ] || fail "purge left something"
 
 # a person without root: ~/.local/bin only
-HOME="$work/home" sh -c 'unset DESTDIR; [ "$(id -u)" = 0 ] && exit 0; sh "$1/pkg/install.sh" > "$1/out3.txt"; [ -x "$HOME/.local/bin/phs" ] || exit 1; sh "$1/pkg/install.sh" --uninstall > /dev/null; [ ! -f "$HOME/.local/bin/phs" ]' _ "$work" || fail "the install for one person"
+HOME="$work/home" sh -c 'unset DESTDIR; [ "$(id -u)" = 0 ] && exit 0; sh "$1/pkg/install.sh" > "$1/out3.txt"; [ -x "$HOME/.local/bin/phs" ] && [ -f "$HOME/.local/share/phs/src/crates/phs/Cargo.toml" ] || exit 1; sh "$1/pkg/install.sh" --uninstall > /dev/null; [ ! -f "$HOME/.local/bin/phs" ] && [ ! -e "$HOME/.local/share/phs" ]' _ "$work" || fail "the install for one person"
 
-echo "install.sh: ok (install, upgrade, /usr/bin kept, uninstall, purge, one person)"
+echo "install.sh: ok (install, upgrade, the source replaced whole, /usr/bin kept, uninstall, purge, one person)"

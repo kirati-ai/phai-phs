@@ -908,37 +908,63 @@ fn copy_tree(from: &Path, to: &Path) -> Result<usize, String> {
     Ok(n)
 }
 
-/// Where this program's own `phs` crate is, for a new site's Cargo.toml (until phs is on crates.io).
-fn phs_crate() -> String {
-    let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/phs");
-    let p = here.canonicalize().unwrap_or(here);
+/// The source of PHS a new site builds on (its `crates/phs`), until phs is on crates.io. A `phs`
+/// people download carries it (tools/installers.sh): `src/` beside `phs.exe` in the Windows zip,
+/// `share/phs/src` beside the `bin/` that install.sh put `phs` in on Linux. Before those, `PHS_SRC`
+/// names one; after them, the folder this program was built from (a clone of phai-phs). What if:
+/// the program was built on another machine and none of these is here (the built-in path is
+/// written anyway, and `phs build` says it is missing); a folder that lacks `crates/phs` (skipped).
+fn src_root() -> PathBuf {
+    let exe = std::env::current_exe().ok().and_then(|e| e.canonicalize().ok().or(Some(e)));
+    let built = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    src_root_of(std::env::var_os("PHS_SRC").map(PathBuf::from), exe.as_deref().and_then(Path::parent), &built)
+}
+
+/// [`src_root`] from what it reads: `PHS_SRC`, the program's folder, the folder it was built from.
+fn src_root_of(named: Option<PathBuf>, exe_dir: Option<&Path>, built: &Path) -> PathBuf {
+    let has = |d: &Path| d.join("crates/phs/Cargo.toml").is_file();
+    let candidates = named
+        .into_iter()
+        .chain(exe_dir.map(|d| d.join("src")))
+        .chain(exe_dir.and_then(Path::parent).map(|d| d.join("share/phs/src")));
+    for c in candidates {
+        if has(&c) {
+            return c.canonicalize().unwrap_or(c);
+        }
+    }
+    built.canonicalize().unwrap_or_else(|_| built.to_path_buf())
+}
+
+/// A path for a site's Cargo.toml: forward slashes, no `\\?\` of Windows.
+fn toml_path(p: &Path) -> String {
     let s = p.to_string_lossy().replace('\\', "/");
     s.strip_prefix("//?/").unwrap_or(&s).to_string()
+}
+
+/// Where this program's own `phs` crate is, for a new site's Cargo.toml ([`src_root`]).
+fn phs_crate() -> String {
+    toml_path(&src_root().join("crates/phs"))
 }
 
 /// phs-db beside phs, when Phai Studio's phai-data is beside phai-phs too (phs-db needs it):
 /// a new site's database. None: a site without one.
 fn phs_db_crate() -> Option<String> {
-    let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/phs-db");
-    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../phai-studio/crates/phai-data/Cargo.toml");
-    if !here.join("Cargo.toml").is_file() || !data.is_file() {
+    let root = src_root();
+    let here = root.join("crates/phs-db");
+    if !here.join("Cargo.toml").is_file() || !root.join("../phai-studio/crates/phai-data/Cargo.toml").is_file() {
         return None;
     }
-    let p = here.canonicalize().unwrap_or(here);
-    let s = p.to_string_lossy().replace('\\', "/");
-    Some(s.strip_prefix("//?/").unwrap_or(&s).to_string())
+    Some(toml_path(&here.canonicalize().unwrap_or(here)))
 }
 
 /// phs-form beside phs (เว็บฟอร์มไผ่), when Phai Studio is beside phai-phs (it needs phai-surface).
 fn phs_form_crate() -> Option<String> {
     phs_db_crate()?;
-    let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/phs-form");
+    let here = src_root().join("crates/phs-form");
     if !here.join("Cargo.toml").is_file() {
         return None;
     }
-    let p = here.canonicalize().unwrap_or(here);
-    let s = p.to_string_lossy().replace('\\', "/");
-    Some(s.strip_prefix("//?/").unwrap_or(&s).to_string())
+    Some(toml_path(&here.canonicalize().unwrap_or(here)))
 }
 
 /// The first form of a new web-form site (Studio's docs/phs_blueprint.md พ3): a name to type, a
@@ -1116,6 +1142,39 @@ mod new_site_tests {
 
     /// A new site says its language for Phai Studio, and has its database unless asked not to
     /// (when phs-db can be found: phai-studio beside phai-phs).
+    #[test]
+    fn a_downloaded_phs_finds_the_source_beside_it() {
+        let root = std::env::temp_dir().join(format!("phs-src-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mk = |d: &Path| {
+            std::fs::create_dir_all(d.join("crates/phs")).unwrap();
+            std::fs::write(d.join("crates/phs/Cargo.toml"), "").unwrap();
+        };
+        let built = root.join("built");
+        mk(&built);
+        let found = |named: Option<PathBuf>, exe: &Path| src_root_of(named, Some(exe), &built);
+        let same = |a: PathBuf, b: PathBuf| assert_eq!(a.canonicalize().unwrap(), b.canonicalize().unwrap());
+        // nothing beside it: the folder it was built from
+        let bare = root.join("bare");
+        std::fs::create_dir_all(&bare).unwrap();
+        same(found(None, &bare), built.clone());
+        // the Windows zip: src/ beside phs.exe
+        let zip = root.join("phs-0.3.1-windows-x86_64");
+        mk(&zip.join("src"));
+        same(found(None, &zip), zip.join("src"));
+        // install.sh: /usr/local/bin/phs and /usr/local/share/phs/src
+        let usr = root.join("usr/local");
+        std::fs::create_dir_all(usr.join("bin")).unwrap();
+        mk(&usr.join("share/phs/src"));
+        same(found(None, &usr.join("bin")), usr.join("share/phs/src"));
+        // PHS_SRC first; one without crates/phs is passed over
+        let mine = root.join("mine");
+        mk(&mine);
+        same(found(Some(mine.clone()), &zip), mine);
+        same(found(Some(root.join("nothing")), &zip), zip.join("src"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn a_new_site_with_its_database_and_without() {
         let root = std::env::temp_dir().join(format!("phs-new-{}", std::process::id()));

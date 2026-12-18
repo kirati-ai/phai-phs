@@ -6,7 +6,7 @@ pub mod site;
 pub type Db = ();
 
 /// Which build of the site this is (phs build writes it from what the site is made of).
-pub const BUILD: phs::Build = phs::Build { id: "a0dcf6b2b274", at: 1797599652 };
+pub const BUILD: phs::Build = phs::Build { id: "6d051bb7eab4", at: 1797599712 };
 
 /// What every page and `.rs` of this site sees.
 pub mod prelude {

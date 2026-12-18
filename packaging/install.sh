@@ -9,6 +9,8 @@
 # servers), the user phs (no login, no home of its own) is made, /etc/phs (phs.toml, sites/),
 # /var/lib/phs and /var/log/phs are made, and the service for systemd or OpenRC, whichever the
 # machine runs. Without root: phs goes to ~/.local/bin, for `phs new` and `phs dev`; no service.
+# The source in src/ goes to share/phs/src beside phs's bin/ (/usr/local/share/phs/src,
+# ~/.local/share/phs/src): `phs new` builds new sites on it.
 # Settings are never written over: a newer example is put beside them as *.new.
 # DESTDIR=/some/root: the files only, under that root, no user, no service started (for packages
 # and tests).
@@ -76,6 +78,8 @@ if [ "$uninstall" = 1 ]; then
             sed -n 's/^file //p' "$manifest" | while IFS= read -r f; do rm -f "$dest$f"; done
         fi
         rm -f "$dest/etc/systemd/system/phs.service" "$dest/etc/init.d/phs" "$bin"
+        rm -rf "$(dirname "$(dirname "$bin")")/share/phs/src"
+        rmdir "$(dirname "$(dirname "$bin")")/share/phs" 2>/dev/null || true
         if has_systemd; then systemctl daemon-reload || true; fi
         rm -f "$manifest"
         if [ "$purge" = 1 ]; then
@@ -91,6 +95,8 @@ if [ "$uninstall" = 1 ]; then
         fi
     else
         rm -f "$bin"
+        rm -rf "$HOME/.local/share/phs/src"
+        rmdir "$HOME/.local/share/phs" 2>/dev/null || true
         say "phs: เอา $bin ออกแล้ว / removed $bin"
     fi
     exit 0
@@ -107,6 +113,17 @@ mkdir -p "$(dirname "$bin")"
 cp "$src" "$bin.new"
 chmod 0755 "$bin.new"
 mv -f "$bin.new" "$bin"
+
+# the source a new site builds on (`phs new` finds it at ../share/phs/src from phs's folder): a new
+# one in full each time, an older one never mixed in
+share="$(dirname "$(dirname "$bin")")/share/phs"
+if [ -d "$here/src/crates/phs" ]; then
+    mkdir -p "$share"
+    rm -rf "$share/src.new"
+    cp -R "$here/src" "$share/src.new"
+    rm -rf "$share/src"
+    mv "$share/src.new" "$share/src"
+fi
 
 if [ "$system" = 0 ]; then
     say "phs $("$bin" --version 2>/dev/null | cut -d' ' -f2) ติดตั้งที่ $bin / installed at $bin"
