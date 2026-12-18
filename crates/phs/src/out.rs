@@ -193,6 +193,13 @@ impl PutFast for Put<'_, i128> {
     }
 }
 
+/// Sent beside `Server-Timing` (W3C Resource Timing, `Timing-Allow-Origin`): PHS's speed page,
+/// reached from the signature at the end of every page, may read this site's `Server-Timing` and
+/// the round trip's parts when it measures this site from the visitor's machine (the owner,
+/// 2026-12-18: "แสดงการคำนวนของ เครื่องนั้นๆ กับเว็บนั้นๆ"). One origin only, never `*`; the time is
+/// already in every answer's head for anyone who asks, and that page asks with no cookies.
+pub const TIMING_ORIGIN: &str = "https://phai-phs.monrak.net";
+
 /// The `Server-Timing` value of an answer that took `took` (W3C Server Timing): `phs;dur=0.213`,
 /// milliseconds with three decimals. Every answer carries it, so a page can show how long it took
 /// (the browser gives it to scripts of the same site: `performance.getEntriesByType("navigation")

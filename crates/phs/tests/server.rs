@@ -386,6 +386,8 @@ fn fastcgi_behind_a_web_server() {
     assert_eq!(status, 200);
     assert!(fields.iter().any(|(n, v)| n == "Content-Type" && v.starts_with("text/html")));
     assert!(fields.iter().any(|(n, v)| n == "Server-Timing" && timing_ok(v)), "{fields:?}");
+    // PHS's speed page, one origin, may read it (never `*`)
+    assert!(fields.iter().any(|(n, v)| n == "Timing-Allow-Origin" && v == "https://phai-phs.monrak.net"), "{fields:?}");
     assert_eq!(String::from_utf8(body).unwrap(), "<p>ไผ่ &amp; &lt;b&gt;</p>");
 
     w.write_all(&request_bytes(2, true, &params("GET", "/big"), b"")).unwrap();
@@ -1508,6 +1510,7 @@ fn files_not_sent_again_when_unchanged() {
     for path in ["/", "/nosuch"] {
         let got = raw(format!("GET {path} HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n").as_bytes());
         assert!(field(&got, "server-timing").is_some_and(|v| timing_ok(&v)), "{got}");
+        assert_eq!(field(&got, "timing-allow-origin").as_deref(), Some("https://phai-phs.monrak.net"), "{got}");
     }
     let tag = field(&first, "etag").expect("an ETag");
     assert_eq!(field(&first, "cache-control").as_deref(), Some("no-cache"));

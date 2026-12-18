@@ -53,6 +53,33 @@ pub struct Came {
     pub ms: String,
     /// The site the page was on (`phai-os.monrak.net`), or empty when the browser did not say.
     pub site: String,
+    /// It came over https: only then can this page (https) ask it from the visitor's machine.
+    pub https: bool,
+}
+
+impl Came {
+    /// Where the visitor's browser asks to measure: that site's home page, or this site's own when
+    /// the site is not known or is this one.
+    pub fn target(&self, req: &Request) -> String {
+        let own = req.header("host").map(|h| h.split(':').next().unwrap_or(h).to_ascii_lowercase()).unwrap_or_default();
+        if self.site.is_empty() || self.site == own {
+            "/".to_string()
+        } else if self.https {
+            format!("https://{}/", self.site)
+        } else {
+            String::new()
+        }
+    }
+}
+
+/// This page's Content-Security-Policy when it measures another site: PHS's own (crates/phs
+/// server.rs, page_fields) with `connect-src` opened to https sites, so the visitor's browser may
+/// ask that site (no cookies, nothing read but the time). Scripts stay only this site's and the nonce's.
+pub fn speed_csp(nonce: &str) -> String {
+    format!(
+        "default-src 'self'; script-src 'self' 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; \
+         font-src 'self' data:; connect-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self' https:; frame-ancestors 'self'"
+    )
 }
 
 /// What if: no `ms`, or a word, a sign, NaN, inf, a huge or negative number in it (not shown: the
@@ -71,8 +98,9 @@ pub fn came_from(req: &Request) -> Option<Came> {
     } else {
         format!("{}", v.round() as u64)
     };
-    let site = req.header("referer").and_then(site_of).unwrap_or_default();
-    Some(Came { ms, site })
+    let referer = req.header("referer").unwrap_or("");
+    let site = site_of(referer).unwrap_or_default();
+    Some(Came { ms, https: referer.starts_with("https://"), site })
 }
 
 /// The host of an `http(s)://` address, in lower case: letters, digits, dots and dashes only.
@@ -261,6 +289,18 @@ mod tests {
         }
         let none = [Round { th: "", en: "", per_sec: 0, p50: "" }];
         assert_eq!(bar(&none[0], &none), 1);
+    }
+
+    #[test]
+    fn what_the_button_measures() {
+        let req = Request::get("/speed?ms=1");
+        let c = |site: &str, https: bool| Came { ms: "1".into(), site: site.into(), https };
+        assert_eq!(c("phai-os.monrak.net", true).target(&req), "https://phai-os.monrak.net/");
+        assert_eq!(c("phai-os.monrak.net", false).target(&req), "", "an https page cannot ask an http site");
+        assert_eq!(c("", true).target(&req), "/");
+        assert_eq!(c("localhost", false).target(&req), "/", "this site itself");
+        let csp = speed_csp("abc");
+        assert!(csp.contains("connect-src 'self' https:;") && csp.contains("script-src 'self' 'nonce-abc';"), "{csp}");
     }
 
     #[test]

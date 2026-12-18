@@ -26,43 +26,110 @@
     var nodes = document.querySelectorAll(".took-n");
     for (var i = 0; i < nodes.length; i++) nodes[i].textContent = ms(d);
   }
+  // The button: the site in data-target (another site's home page when the visitor came from its
+  // signature, else this site's) asked 20 times from the visitor's machine; then the internet's
+  // speed, down and up, with this site (/speed-bytes). What if: the other site is not https or
+  // refuses (said, and the speed test still runs); it lets no time be read (no Timing-Allow-Origin:
+  // its own time is not shown, the round trip is); a slow line (the download stops growing at
+  // 8 MiB or past 2 s, the upload sends at most 4 pieces under 1 MiB); a fast click (one run at a
+  // time, a rest after). Another site is asked with no cookies and nothing of it is read but time.
   function measure() {
     var live = document.getElementById("live"), btn = document.getElementById("measure"), out = document.getElementById("live-out");
     if (!live || !btn || !out) return;
+    var d = live.dataset, target = d.target || "", place = d.place || "";
+    var away = /^https:\/\//.test(target);
     btn.addEventListener("click", function () {
       if (btn.disabled) return;
       btn.disabled = true;
       out.hidden = false;
-      out.textContent = live.dataset.wait;
-      var server = [], total = [], n = 0, N = 20;
-      function one() {
-        if (n >= N) return done();
-        n++;
-        var t0 = performance.now();
-        fetch("/?speed=" + n + "-" + Date.now(), { cache: "no-store", credentials: "same-origin" })
-          .then(function (r) {
-            return r.arrayBuffer().then(function () {
-              total.push(performance.now() - t0);
-              var d = fromHeader(r.headers.get("server-timing"));
-              if (d !== null) server.push(d);
-              one();
-            });
-          })
-          .catch(function () { out.textContent = live.dataset.fail; again(); });
-      }
+      out.textContent = d.wait;
+      var server = [], total = [], n = 0, N = 20, down = null, up = null;
+      try { performance.clearResourceTimings(); } catch (e) {}
       function row(label, value) {
         var dt = document.createElement("dt"), dd = document.createElement("dd");
         dt.textContent = label; dd.textContent = value;
         out.appendChild(dt); out.appendChild(dd);
       }
+      function entry(url) {
+        var e = performance.getEntriesByName(new URL(url, location.href).href);
+        return e.length ? e[e.length - 1] : null;
+      }
+      function timingOf(e) {
+        var t = e && e.serverTiming && e.serverTiming.filter(function (s) { return s.name === "phs"; })[0];
+        return t ? t.duration : null;
+      }
+      function one() {
+        if (!target) return net();
+        if (n >= N) return net();
+        n++;
+        var url = target + "?phs-speed=" + n + "-" + Date.now(), t0 = performance.now();
+        var ask = away
+          ? fetch(url, { mode: "no-cors", credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer" })
+          : fetch(url, { cache: "no-store", credentials: "same-origin" }).then(function (r) {
+              return r.arrayBuffer().then(function () {
+                var v = fromHeader(r.headers.get("server-timing"));
+                if (v !== null) server.push(v);
+              });
+            });
+        ask.then(function () {
+          // the browser writes the entry when the body is in: wait for it a little
+          var tries = 0;
+          (function look() {
+            var e = entry(url);
+            if (!e && tries++ < 40) return setTimeout(look, 25);
+            total.push(e && e.duration > 0 ? e.duration : performance.now() - t0);
+            if (away) { var v = timingOf(e); if (v !== null) server.push(v); }
+            one();
+          })();
+        }, function () { target = ""; total = []; net(); });
+      }
+      // the download: bigger pieces until one takes 2 s or reaches 8 MiB; the fastest is the speed
+      function net() {
+        var size = 256 << 10;
+        (function get() {
+          var t0 = performance.now();
+          fetch("/speed-bytes?n=" + size + "&t=" + Date.now(), { cache: "no-store", credentials: "same-origin" })
+            .then(function (r) { return r.arrayBuffer(); })
+            .then(function (b) {
+              var s = (performance.now() - t0) / 1000;
+              if (s > 0) { var v = b.byteLength * 8 / s / 1e6; if (down === null || v > down) down = v; }
+              if (s < 2 && size < (8 << 20)) { size = Math.min(size * 4, 8 << 20); get(); } else upload();
+            }, function () { upload(); });
+        })();
+      }
+      // the upload: up to 4 pieces just under 1 MiB (phs's and nginx's body limit), stopping past 3 s
+      function upload() {
+        var piece = new Uint8Array(1000 * 1000), x = 2463534242;
+        for (var i = 0; i < piece.length; i++) { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; piece[i] = x & 255; }
+        var sent = 0, k = 0, t0 = performance.now();
+        (function put() {
+          fetch("/speed-bytes", { method: "POST", body: piece, cache: "no-store", credentials: "same-origin",
+            headers: { "Content-Type": "application/octet-stream", "X-CSRF-Token": d.csrf || "" } })
+            .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.text(); })
+            .then(function () {
+              sent += piece.length; k++;
+              var s = (performance.now() - t0) / 1000;
+              if (k < 4 && s < 3) return put();
+              if (s > 0) up = sent * 8 / s / 1e6;
+              done();
+            }, function () { done(); });
+        })();
+      }
+      function mbps(v) { return v === null ? "–" : (v < 10 ? v.toFixed(2) : v < 100 ? v.toFixed(1) : Math.round(v).toString()) + " Mbps"; }
       function done() {
         out.textContent = "";
-        if (server.length) row(live.dataset.server, ms(median(server)) + " ms");
-        row(live.dataset.total, ms(median(total)) + " ms");
-        row(live.dataset.times, String(total.length));
+        if (!d.target) row(place, d.cant);
+        else if (!total.length) row(place, d.fail);
+        else {
+          row(place + " " + d.server, server.length ? ms(median(server)) + " ms" : d.noServer);
+          row(d.total, ms(median(total)) + " ms");
+          row(d.times, String(total.length));
+        }
+        row(d.down + " " + d.netNote, mbps(down));
+        row(d.up + " " + d.netNote, mbps(up));
         again();
       }
-      // one run at a time, then a rest: the button is no way to load the server
+      // one run at a time, then a rest: the button is no way to load a server
       function again() { setTimeout(function () { btn.disabled = false; }, 5000); }
       one();
     });

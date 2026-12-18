@@ -514,7 +514,10 @@ fn head_of(status: u16, fields: &[(String, String)], timing: Option<&str>, now: 
         .filter(|(n, _)| !n.eq_ignore_ascii_case("status") && !n.eq_ignore_ascii_case("connection"))
         .map(|(n, v)| (n.as_str(), v.as_str()));
     let server = (!page.clone().any(|(n, _)| n.eq_ignore_ascii_case("Server"))).then_some(("Server", "phs"));
-    let all = page.chain(server).chain(timing.map(|t| ("Server-Timing", t)));
+    let all = page
+        .chain(server)
+        .chain(timing.map(|t| ("Server-Timing", t)))
+        .chain(timing.map(|_| ("Timing-Allow-Origin", crate::out::TIMING_ORIGIN)));
     phai_http::head_fields_into(status, all, now, framing, keep, out);
 }
 
@@ -531,6 +534,7 @@ mod head_tests {
         }
         if let Some(t) = timing {
             r.headers.push(("Server-Timing".into(), t.into()));
+            r.headers.push(("Timing-Allow-Origin".into(), crate::out::TIMING_ORIGIN.into()));
         }
         let mut out = Vec::new();
         r.head_framed_kept_into(now, framing, keep, &mut out);

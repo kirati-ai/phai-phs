@@ -6,7 +6,7 @@ pub mod site;
 pub type Db = ();
 
 /// Which build of the site this is (phs build writes it from what the site is made of).
-pub const BUILD: phs::Build = phs::Build { id: "87bb1aec32a5", at: 1797596423 };
+pub const BUILD: phs::Build = phs::Build { id: "81cd5039c3e2", at: 1797598392 };
 
 /// What every page and `.rs` of this site sees.
 pub mod prelude {
@@ -88,8 +88,12 @@ pub mod page_25_tutorial;
 pub mod page_25_tutorial_page;
 #[path = "../pages/manual/windows_page.rs"]
 pub mod page_26_windows_page;
+#[path = "../pages/speed.rs"]
+pub mod page_27_speed;
 #[path = "../pages/speed_page.rs"]
 pub mod page_27_speed_page;
+#[path = "../pages/speed-bytes.rs"]
+pub mod page_28_speed_bytes;
 
 pub static ROUTES: &[phs::Route] = &[
     phs::Route { segs: &[], file: "pages/index.phs", open: false },
@@ -119,6 +123,7 @@ pub static ROUTES: &[phs::Route] = &[
     phs::Route { segs: &[phs::Seg::Lit("manual"), phs::Seg::Lit("tutorial")], file: "pages/manual/tutorial.phs", open: false },
     phs::Route { segs: &[phs::Seg::Lit("manual"), phs::Seg::Lit("windows")], file: "pages/manual/windows.phs", open: false },
     phs::Route { segs: &[phs::Seg::Lit("speed")], file: "pages/speed.phs", open: false },
+    phs::Route { segs: &[phs::Seg::Lit("speed-bytes")], file: "pages/speed-bytes.rs", open: false },
 ];
 
 fn open_db() -> phs::Result<Db> {
@@ -154,6 +159,7 @@ fn call(i: usize, req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs
         24 => page_25(req, db, ans),
         25 => page_26(req, db, ans),
         26 => page_27(req, db, ans),
+        27 => page_28(req, db, ans),
         _ => Err(phs::not_found()),
     }
 }
@@ -321,8 +327,16 @@ fn page_26(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Resul
 }
 fn page_27(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
     match req.method() {
-        "GET" | "HEAD" => { ans.page(200, |out| page_27_speed_page::render(req, out)) }
+        "GET" | "HEAD" => { let page = page_27_speed::load(req, db)?;
+ans.page(200, |out| page_27_speed_page::render(&page, req, out)) }
         _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, HEAD")),
+    }
+}
+fn page_28(req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {
+    match req.method() {
+        "GET" | "HEAD" => { let r = page_28_speed_bytes::get(req, db)?; ans.reply(r) }
+        "POST" => { let r = page_28_speed_bytes::post(req, db)?; ans.reply(r) }
+        _ => ans.reply(phs::Reply::status(405).with("Allow", "GET, POST")),
     }
 }
 

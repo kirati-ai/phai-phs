@@ -365,6 +365,7 @@ impl<W: Write> crate::out::Wire for FcgiWire<'_, W> {
         }
         if let Some(t) = self.began {
             h.push_str(&format!("Server-Timing: {}\r\n", crate::out::server_timing(t.elapsed())));
+            h.push_str(&format!("Timing-Allow-Origin: {}\r\n", crate::out::TIMING_ORIGIN));
         }
         h.push_str("\r\n");
         self.buf.extend_from_slice(h.as_bytes());

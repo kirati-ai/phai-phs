@@ -1,8 +1,10 @@
 // Written by phs from pages/speed.phs and layouts/main.phs: do not edit here; change the .phs (docs/phs.md).
 #![allow(unused_variables, unused_imports, unused_parens, unreachable_code, clippy::all)]
+use crate::phs_site::page_27_speed::*;
 use crate::phs_site::prelude::*;
 
-pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
+pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
+    let Page { came, target, place, .. } = page;
      let title = req.tr("ความเร็ว · ภาษาไผ่ · PHS", "Speed · PHS"); 
     out.text("<!doctype html>\n<html lang=\"")?;
     phs_put!(out, ( req.lang() ))?;
@@ -31,18 +33,34 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     } else if req.lang() == "en" {
     out.text("    <p class=\"sub\">Every number on this page was measured on a real machine, with the machine, the date and the command written down, so anyone can measure again. Every page of this site also shows its own time at the bottom.</p>\n")?;
     }
-    out.text("\n    <div class=\"live\" id=\"live\"\n      data-wait=\"")?;
+    out.text("\n    <div class=\"live\" id=\"live\"\n      data-target=\"")?;
+    phs_put!(out, ( target ))?;
+    out.text("\"\n      data-place=\"")?;
+    phs_put!(out, ( place ))?;
+    out.text("\"\n      data-csrf=\"")?;
+    phs_put!(out, ( req.csrf() ))?;
+    out.text("\"\n      data-wait=\"")?;
     phs_put!(out, (req.tr("กำลังวัด…", "Measuring…")))?;
     out.text("\"\n      data-fail=\"")?;
     phs_put!(out, (req.tr("วัดไม่ได้ ลองใหม่อีกครั้ง", "Could not measure, try again")))?;
+    out.text("\"\n      data-cant=\"")?;
+    phs_put!(out, (req.tr("วัดเว็บนั้นจากหน้านี้ไม่ได้ (ไม่ใช่ https)", "That site cannot be measured from this page (not https)")))?;
     out.text("\"\n      data-server=\"")?;
-    phs_put!(out, (req.tr("phs ใช้เวลาสร้างหน้า (ค่ากลาง)", "phs took to make the page (median)")))?;
+    phs_put!(out, (req.tr("ใช้เวลาสร้างหน้า (ค่ากลาง)", "took to make the page (median)")))?;
+    out.text("\"\n      data-no-server=\"")?;
+    phs_put!(out, (req.tr("เว็บนั้นยังไม่ให้อ่านเวลาสร้างหน้า (phs รุ่นก่อน 2026-12-18)", "that site does not let its page time be read yet (phs before 2026-12-18)")))?;
     out.text("\"\n      data-total=\"")?;
-    phs_put!(out, (req.tr("ไปกลับถึงเครื่องคุณ (ค่ากลาง)", "the round trip to your machine (median)")))?;
+    phs_put!(out, (req.tr("ไปกลับจากเครื่องคุณ (ค่ากลาง)", "round trip from your machine (median)")))?;
     out.text("\"\n      data-times=\"")?;
     phs_put!(out, (req.tr("ครั้ง", "requests")))?;
+    out.text("\"\n      data-down=\"")?;
+    phs_put!(out, (req.tr("ดาวน์โหลด", "Download")))?;
+    out.text("\"\n      data-up=\"")?;
+    phs_put!(out, (req.tr("อัปโหลด", "Upload")))?;
+    out.text("\"\n      data-net-note=\"")?;
+    phs_put!(out, (req.tr("(กับ phai-phs.monrak.net)", "(with phai-phs.monrak.net)")))?;
     out.text("\">\n")?;
-     if let Some(c) = came_from(req) { 
+     if let Some(c) = &came { 
     out.text("      <div class=\"live-now came\">\n        <span>")?;
     phs_put!(out, (req.tr("หน้าที่คุณเพิ่งเปิด", "The page you just opened")))?;
      if !c.site.is_empty() { 
@@ -59,16 +77,24 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     out.text("</b>\n        <span>")?;
     phs_put!(out, (req.tr("มิลลิวินาที", "ms")))?;
     out.text("</span>\n      </div>\n      <p class=\"came-note\">")?;
-    phs_put!(out, (req.tr("เวลานี้วัดบนเครื่องที่เว็บนั้นรันอยู่ ตั้งแต่คำขอมาถึงจนหน้าทั้งหน้าเขียนเสร็จ ไม่รวมเวลาเดินทางของเครือข่าย", "This time was taken on the machine that site runs on, from the moment the request arrived until the whole page was written, without the network's travel time.")))?;
+    phs_put!(out, (req.tr("เวลานี้วัดบนเซิร์ฟเวอร์ของเว็บนั้น ตั้งแต่คำขอมาถึงจนหน้าทั้งหน้าเขียนเสร็จ ไม่รวมเวลาเดินทางของเครือข่าย", "This time was taken on that site's server, from the moment the request arrived until the whole page was written, without the network's travel time.")))?;
+    out.text("</p>\n      <p>")?;
+    phs_put!(out, (req.tr("กดปุ่ม เครื่องของคุณจะขอหน้าแรกของ", "Press the button: your machine asks for the home page of")))?;
+    out.text(" <i>")?;
+    phs_put!(out, ( place ))?;
+    out.text("</i> ")?;
+    phs_put!(out, (req.tr("20 ครั้ง แล้ววัดความเร็วอินเทอร์เน็ตของคุณ ทั้งดาวน์โหลดและอัปโหลด", "20 times, then measures your internet's speed, download and upload.")))?;
     out.text("</p>\n")?;
-     } 
+     } else { 
     out.text("      <div class=\"live-now\">\n        <span>")?;
     phs_put!(out, (req.tr("หน้านี้ phs สร้างใน", "phs made this page in")))?;
     out.text("</span>\n        <b class=\"took-n\">–</b>\n        <span>")?;
     phs_put!(out, (req.tr("มิลลิวินาที", "ms")))?;
     out.text("</span>\n      </div>\n      <p>")?;
-    phs_put!(out, (req.tr("กดปุ่ม เบราว์เซอร์ของคุณจะขอหน้าแรกของเว็บนี้ 20 ครั้ง แล้วบอกว่า phs ใช้เวลาเท่าไร และทางไปกลับใช้เวลาเท่าไร", "Press the button: your browser asks for this site's home page 20 times and shows how long phs took, and how long the round trip took.")))?;
-    out.text("</p>\n      <button type=\"button\" class=\"btn sm\" id=\"measure\">")?;
+    phs_put!(out, (req.tr("กดปุ่ม เครื่องของคุณจะขอหน้าแรกของเว็บนี้ 20 ครั้ง แล้ววัดความเร็วอินเทอร์เน็ตของคุณ ทั้งดาวน์โหลดและอัปโหลด", "Press the button: your machine asks for this site's home page 20 times, then measures your internet's speed, download and upload.")))?;
+    out.text("</p>\n")?;
+     } 
+    out.text("      <button type=\"button\" class=\"btn sm\" id=\"measure\">")?;
     phs_put!(out, (req.tr("วัดเลย", "Measure")))?;
     out.text("</button>\n      <dl class=\"live-out\" id=\"live-out\" hidden></dl>\n      <div class=\"machine\" id=\"machine\" hidden\n        data-os=\"")?;
     phs_put!(out, (req.tr("ระบบ", "System")))?;
@@ -92,7 +118,9 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     phs_put!(out, (req.tr("เครื่องของคุณ", "Your machine")))?;
     out.text("</h3>\n        <dl class=\"live-out\" id=\"machine-out\"></dl>\n        <p class=\"came-note\">")?;
     phs_put!(out, (req.tr("อ่านจากเบราว์เซอร์ในเครื่องของคุณเอง ไม่ส่งไปที่ไหน รุ่นของ CPU และขนาดหน่วยความจำจริง เบราว์เซอร์ไม่ให้เว็บใดรู้", "Read from the browser on your own machine and sent nowhere. The CPU's model and the real size of the memory no browser tells a website.")))?;
-    out.text("</p>\n      </div>\n    </div>\n\n    <h2>")?;
+    out.text("</p>\n      </div>\n\n")?;
+     if came.is_none() { 
+    out.text("    <h2>")?;
     phs_put!(out, (req.tr("หน้า 100 แถว", "A page of 100 rows")))?;
     out.text("</h2>\n    <p class=\"sub\">")?;
     phs_put!(out, (req.tr("ตารางสินค้า 100 แถว ขนาด 19 KB ราคาเป็นบาททุกแถว ทุกคำขอสร้างหน้าใหม่ทั้งหน้า", "A table of 100 products, 19 KB, a price in baht on every row; every request makes the whole page again.")))?;
@@ -154,7 +182,9 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     phs_put!(out, (req.tr("13 ธันวาคม 2569", "13 December 2026")))?;
     out.text("</td></tr>\n    </table>\n    <p>")?;
     phs_put!(out, (req.tr("วัดเว็บของคุณเองด้วยคำสั่งเดียวกัน:", "Measure your own site with the same command:")))?;
-    out.text("</p>\n    <pre><code>phs bench http://127.0.0.1:8080/ --conns 8 --seconds 4 --keep</code></pre>\n\n    <h2>")?;
+    out.text("</p>\n    <pre><code>phs bench http://127.0.0.1:8080/ --conns 8 --seconds 4 --keep</code></pre>\n")?;
+     } 
+    out.text("\n    <h2>")?;
     phs_put!(out, (req.tr("ทำไมเร็ว", "Why it is fast")))?;
     out.text("</h2>\n    <ul class=\"why\">\n      <li>")?;
     phs_put!(out, (req.tr("หน้า .phs ถูกแปลเป็นโปรแกรม Rust ตั้งแต่ตอน build ตอนมีคนเปิดหน้าจึงไม่มีอะไรต้องแปลอีก", "A .phs page becomes Rust when the site is built, so nothing is interpreted when someone opens it.")))?;

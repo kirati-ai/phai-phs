@@ -11,25 +11,35 @@
     <?/lang ?>
 
     <div class="live" id="live"
+      data-target="<?= target ?>"
+      data-place="<?= place ?>"
+      data-csrf="<?= req.csrf() ?>"
       data-wait="<?t "กำลังวัด…" | "Measuring…" ?>"
       data-fail="<?t "วัดไม่ได้ ลองใหม่อีกครั้ง" | "Could not measure, try again" ?>"
-      data-server="<?t "phs ใช้เวลาสร้างหน้า (ค่ากลาง)" | "phs took to make the page (median)" ?>"
-      data-total="<?t "ไปกลับถึงเครื่องคุณ (ค่ากลาง)" | "the round trip to your machine (median)" ?>"
-      data-times="<?t "ครั้ง" | "requests" ?>">
-      <?phs if let Some(c) = came_from(req) { ?>
+      data-cant="<?t "วัดเว็บนั้นจากหน้านี้ไม่ได้ (ไม่ใช่ https)" | "That site cannot be measured from this page (not https)" ?>"
+      data-server="<?t "ใช้เวลาสร้างหน้า (ค่ากลาง)" | "took to make the page (median)" ?>"
+      data-no-server="<?t "เว็บนั้นยังไม่ให้อ่านเวลาสร้างหน้า (phs รุ่นก่อน 2026-12-18)" | "that site does not let its page time be read yet (phs before 2026-12-18)" ?>"
+      data-total="<?t "ไปกลับจากเครื่องคุณ (ค่ากลาง)" | "round trip from your machine (median)" ?>"
+      data-times="<?t "ครั้ง" | "requests" ?>"
+      data-down="<?t "ดาวน์โหลด" | "Download" ?>"
+      data-up="<?t "อัปโหลด" | "Upload" ?>"
+      data-net-note="<?t "(กับ phai-phs.monrak.net)" | "(with phai-phs.monrak.net)" ?>">
+      <?phs if let Some(c) = &came { ?>
       <div class="live-now came">
         <span><?t "หน้าที่คุณเพิ่งเปิด" | "The page you just opened" ?><?phs if !c.site.is_empty() { ?> <?t "บน" | "on" ?> <i><?= c.site ?></i><?phs } ?> <?t "PHS สร้างใน" | "was made by PHS in" ?></span>
         <b><?= c.ms ?></b>
         <span><?t "มิลลิวินาที" | "ms" ?></span>
       </div>
-      <p class="came-note"><?t "เวลานี้วัดบนเครื่องที่เว็บนั้นรันอยู่ ตั้งแต่คำขอมาถึงจนหน้าทั้งหน้าเขียนเสร็จ ไม่รวมเวลาเดินทางของเครือข่าย" | "This time was taken on the machine that site runs on, from the moment the request arrived until the whole page was written, without the network's travel time." ?></p>
-      <?phs } ?>
+      <p class="came-note"><?t "เวลานี้วัดบนเซิร์ฟเวอร์ของเว็บนั้น ตั้งแต่คำขอมาถึงจนหน้าทั้งหน้าเขียนเสร็จ ไม่รวมเวลาเดินทางของเครือข่าย" | "This time was taken on that site's server, from the moment the request arrived until the whole page was written, without the network's travel time." ?></p>
+      <p><?t "กดปุ่ม เครื่องของคุณจะขอหน้าแรกของ" | "Press the button: your machine asks for the home page of" ?> <i><?= place ?></i> <?t "20 ครั้ง แล้ววัดความเร็วอินเทอร์เน็ตของคุณ ทั้งดาวน์โหลดและอัปโหลด" | "20 times, then measures your internet's speed, download and upload." ?></p>
+      <?phs } else { ?>
       <div class="live-now">
         <span><?t "หน้านี้ phs สร้างใน" | "phs made this page in" ?></span>
         <b class="took-n">–</b>
         <span><?t "มิลลิวินาที" | "ms" ?></span>
       </div>
-      <p><?t "กดปุ่ม เบราว์เซอร์ของคุณจะขอหน้าแรกของเว็บนี้ 20 ครั้ง แล้วบอกว่า phs ใช้เวลาเท่าไร และทางไปกลับใช้เวลาเท่าไร" | "Press the button: your browser asks for this site's home page 20 times and shows how long phs took, and how long the round trip took." ?></p>
+      <p><?t "กดปุ่ม เครื่องของคุณจะขอหน้าแรกของเว็บนี้ 20 ครั้ง แล้ววัดความเร็วอินเทอร์เน็ตของคุณ ทั้งดาวน์โหลดและอัปโหลด" | "Press the button: your machine asks for this site's home page 20 times, then measures your internet's speed, download and upload." ?></p>
+      <?phs } ?>
       <button type="button" class="btn sm" id="measure"><?t "วัดเลย" | "Measure" ?></button>
       <dl class="live-out" id="live-out" hidden></dl>
       <div class="machine" id="machine" hidden
@@ -47,8 +57,8 @@
         <dl class="live-out" id="machine-out"></dl>
         <p class="came-note"><?t "อ่านจากเบราว์เซอร์ในเครื่องของคุณเอง ไม่ส่งไปที่ไหน รุ่นของ CPU และขนาดหน่วยความจำจริง เบราว์เซอร์ไม่ให้เว็บใดรู้" | "Read from the browser on your own machine and sent nowhere. The CPU's model and the real size of the memory no browser tells a website." ?></p>
       </div>
-    </div>
 
+    <?phs if came.is_none() { ?>
     <h2><?t "หน้า 100 แถว" | "A page of 100 rows" ?></h2>
     <p class="sub"><?t "ตารางสินค้า 100 แถว ขนาด 19 KB ราคาเป็นบาททุกแถว ทุกคำขอสร้างหน้าใหม่ทั้งหน้า" | "A table of 100 products, 19 KB, a price in baht on every row; every request makes the whole page again." ?></p>
     <div class="bars">
@@ -84,6 +94,7 @@
     </table>
     <p><?t "วัดเว็บของคุณเองด้วยคำสั่งเดียวกัน:" | "Measure your own site with the same command:" ?></p>
     <pre><code>phs bench http://127.0.0.1:8080/ --conns 8 --seconds 4 --keep</code></pre>
+    <?phs } ?>
 
     <h2><?t "ทำไมเร็ว" | "Why it is fast" ?></h2>
     <ul class="why">
