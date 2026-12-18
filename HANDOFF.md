@@ -1425,3 +1425,9 @@ changed: crates/phs's server files (the memory-budget work was under way).
   the old binary kept as `/usr/bin/phs.0.2.0`, the old unit as `phs.service.before-0.3.0`.
 - The website: build dfb3b1d56af6 by `phs deploy` with phs 0.3.0, 27 pages checked before the swap, 148 s.
 - Checked over HTTPS: 28 pages 200, each with exactly one centred signature (12 px, opacity 0.65), `/__phs/sign.css` 200 text/css, Thai and English.
+
+## 2026-12-18: Cargo.toml [profile.dev] debug = "line-tables-only" (Phai Studio's session)
+
+กติกาของ Studio (phai-studio docs/decisions.md 2026-12-18, เจ้านายสั่ง "ทำเลย"): build แบบ debug เก็บเลขบรรทัด ไม่เก็บตัวแปรทุกตัว target เล็กลงราวครึ่ง
+F5 ใน Studio ยัง build โปรแกรมที่รันพร้อมตัวแปร; ต้องการตัวแปรใน debugger อื่น: `cargo build --config 'profile.dev.package."NAME".debug="full"'`
+เปลี่ยน profile แล้ว build ครั้งถัดไป compile ใหม่ทั้งหมดครั้งเดียว; ของเก่า Studio กวาดเองหลังหนึ่งวัน (phai-studio check)
