@@ -241,3 +241,12 @@
 
 เจ้านายให้เว็บและคู่มือแนะนำ Studio: "เว็บแบบลากวาง และเป็น phs", "user จะได้ไม่งง ว่า เขาเขียนได้จากไหน" และบอกว่าตัวแปลง PHP "กำลังอยู่ในช่วงพัฒนา".
 ชุด 0.3.1 ทำ `phs new --form` ไม่ได้ ชุดถัดไปจึงมี phs-db, phs-form, phai-sql และ crate ของ Studio ที่มันอ่าน. ตัว `phs` เองยัง build ได้โดยไม่ต่อเน็ต แต่เว็บที่มีฐานข้อมูลต้องใช้ crate จาก crates.io ตอน build ครั้งแรก
+
+## 2026-12-19: แบบของ PHP framework และ TypeScript (convert-blueprint ข้อ 2.1, 8, 9, 10; Studio's session ตามคำเจ้านาย)
+
+เจ้านาย: "ตัว phs converter เราจะ convert typescript ได้ไหมนะ", "เขียนแบบเลย", "อยากให้ convert php ที่เป็น framework ต่างๆ ด้วย เขียนแบบไว้".
+แทนข้อเดิมที่ว่า framework อื่นนอกจาก Yii "ทำเมื่อมีคนขอ". เจ้านายสั่งให้เขียนแบบ; ข้อเลือกในแบบข้างล่างเป็นข้อเสนอ รอเจ้านายแก้ ยังไม่ได้สั่งให้ลงมือ:
+- ตัว framework ไม่แปลง เขียนของไผ่รับแทน (แกนร่วม + ชั้นบาง): แปลงทั้ง `vendor/` ได้โค้ดใหญ่และพึ่งการทำงานแบบ dynamic ของ framework
+- WordPress, Drupal, Joomla ย้ายเนื้อหา ไม่แปลงโค้ด: plugin เรียกทั้งแกนของ CMS และโค้ดเป็น GPL
+- TypeScript เป็น Rust บนค่าและไลบรารีของ phai-javascript ไม่ฝังตัวรัน JavaScript; thread เดียวต่อเว็บเพราะโค้ด Node เก็บค่าข้ามคำขอ
+- ลำดับ: framework หลัก (Yii 2, Laravel, CodeIgniter) ก่อน TypeScript เพราะต่อจากของ PHP ที่มีแล้ว

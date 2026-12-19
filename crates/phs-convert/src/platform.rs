@@ -1,6 +1,6 @@
 //! Which PHP platform a site is written on: PHP alone (`pure`), or a framework. Each has its own
 //! layer in the converter (its entry, templates, database, request and session as phs's); the
-//! reader and the language's conversion are the same for all. Done now: `pure` and `yii` (the
+//! reader and the language's conversion are the same for all. Done now: `pure`; `yii` is next (the
 //! owner, 2026-12-13: "ลองเอา pure php และ yii ก่อน ส่วนตัวอื่น ค่อยเพิ่มเติมทีหลัง ถ้ามีเสียงเรียกร้อง");
 //! the rest are known by name, said, and converted as `pure` with their framework's parts left
 //! for a person (never left out without a word).
@@ -76,7 +76,7 @@ impl Platform {
 
     /// Whether the converter has this platform's own layer yet.
     pub fn ready(self) -> bool {
-        matches!(self, Platform::Pure | Platform::Yii)
+        matches!(self, Platform::Pure)
     }
 }
 
@@ -133,7 +133,7 @@ mod tests {
         assert_eq!(Platform::from_name("Yii2"), Some(Platform::Yii));
         assert_eq!(Platform::from_name("php"), Some(Platform::Pure));
         assert_eq!(Platform::from_name("cobol"), None);
-        assert!(Platform::Pure.ready() && Platform::Yii.ready() && !Platform::Laravel.ready());
+        assert!(Platform::ALL.iter().all(|p| p.ready() == (*p == Platform::Pure)));
         let dir = std::env::temp_dir().join(format!("phs-convert-platform-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();

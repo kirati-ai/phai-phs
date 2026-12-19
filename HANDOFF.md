@@ -1640,3 +1640,8 @@ F5 ใน Studio ยัง build โปรแกรมที่รันพร�
 - ค้นประวัติ git ทั้งหมดหา private key และ token: มีแค่กุญแจเทสต์ใน crates/phs/tests/data และโค้ดที่อ่าน/เขียนรูปแบบกุญแจ
 - ช่อง Report a vulnerability บน GitHub (README และ SECURITY.md ชี้ไป) เปิดใช้แล้ว (เจ้านาย: "เปิดเลย")
 - เปิดอยู่: Dependabot 5 เรื่องเป็นเรื่องเดียวกัน: crate `rsa` (Marvin Attack, medium) มากับ phai-data, phai-sql, rustls-rustcrypto ของเว็บที่มีฐานข้อมูล
+
+## 2026-12-19: แบบของ PHP framework และ TypeScript (session ของ Studio; เจ้านาย: "เขียนแบบเลย")
+
+- docs/convert-blueprint.md ข้อ 9 (PHP framework, PHS-ฟ1 ถึง ฟ6) และข้อ 10 (TypeScript/Node, PHS-ท1 ถึง ท7) ใหม่ ลำดับงานในข้อ 8. เป็นแบบอย่างเดียว **ยังไม่มีโค้ดของทั้งสองเรื่อง** รอเจ้านายแก้แบบก่อนลงมือ
+- พบและแก้: `Platform::ready()` บอกว่า Yii มีชั้นแล้ว ทั้งที่ตัวแปลงไม่มีโค้ดของ Yii เลย (แปลงแบบ pure) `phs convert` และหน้าต่างจึงไม่เตือนคนที่แปลงเว็บ Yii; ตอนนี้จริงเฉพาะ `pure`

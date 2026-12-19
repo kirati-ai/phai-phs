@@ -485,7 +485,7 @@ keep-alive และส่งทีละส่วนใน phai-http, **Publish
 
 ## 5.3 แปลงทุกภาษาเป็น phs: แปลงโค้ดไผ่ · Phai Converter
 
-**แผนเต็มของตัวแปลงอยู่ที่ [convert-blueprint.md](convert-blueprint.md):** ทางเดินของการแปลง, ขั้น PHS-ก1 ถึง PHS-ก5, pattern JSON, runtime ของ PHP, การวัด และงานถัดไป
+**แผนเต็มของตัวแปลงอยู่ที่ [convert-blueprint.md](convert-blueprint.md):** ทางเดินของการแปลง, ขั้น PHS-ก1 ถึง PHS-ก5, PHP framework (PHS-ฟ), TypeScript (PHS-ท), pattern JSON, runtime ของ PHP, การวัด และงานถัดไป
 ย่อหน้าข้างล่างคือภาพรวม
 
 คนที่อยากออกจาก PHP, Node, Python ไม่ต้องเขียนเว็บใหม่: แปลงแล้วได้เว็บ phs (Rust) ที่ขึ้น Phai Server ได้เลย

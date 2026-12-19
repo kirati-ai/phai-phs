@@ -55,8 +55,7 @@ docs/blueprint.md ข้อ 5.3 ชี้มาที่นี่. การต�
   **แต่ละแพลตฟอร์มเป็นชั้นของตัวเอง** (`platform/pure.rs`, `platform/laravel.rs`...): ทางเข้าเว็บ (router, `.htaccess`),
   แม่แบบ (PHP ล้วน, Blade, Twig), การคุยกับฐานข้อมูล (PDO/mysqli, Eloquent, Query Builder, `$wpdb`), request/session ของมัน
   เป็นของ phs; แพลตฟอร์มที่ยังไม่มีชั้นของมัน แปลงแบบ `pure` แล้วรายงานส่วนของ framework เป็นจุดต้องดู ไม่เงียบ
-- **ลำดับ:** `pure` (บัญชีไผ่คือตัวพิสูจน์) และ `yii` (Yii 2: controller/action, view, ActiveRecord, `Yii::$app->request`) ก่อน;
-  Laravel, CodeIgniter, Symfony, WordPress และตัวอื่น ทำเมื่อมีคนขอ (ตัวดูเองบอกชื่อได้ทุกตัว แล้วบอกว่ายังไม่มีชั้นของมัน)
+- **ลำดับ:** `pure` ก่อน (บัญชีไผ่คือตัวพิสูจน์) แล้ว framework ตามข้อ 9; `Platform::ready()` เป็นจริงเฉพาะแพลตฟอร์มที่ชั้นของมันผ่านเงื่อนไข "เสร็จเมื่อ" แล้ว
 
 ### 2.2 ขั้น PHS-ก1 ถึง PHS-ก5 (PHP)
 
@@ -138,7 +137,7 @@ docs/blueprint.md ข้อ 5.3 ชี้มาที่นี่. การต�
 
 ทำไม: ทุกครั้งที่เจอรูปแบบใหม่ เราแก้ใน `code.rs` ซึ่งคนอื่นอ่านยาก; TypeScript จะมาอีก. เก็บความรู้เป็นข้อมูลที่ทุกภาษาใช้รูปเดียวกัน:
 
-- `crates/phs-convert/patterns/php.json` (ต่อไป `typescript.json`), รายการละ:
+- `crates/phs-convert/patterns/php.json` และ `typescript.json`, รายการละ:
   `id`, `when` (โค้ดต้นทางมีช่อง เช่น `curl_init($url)`), `then` (แปลงเป็น: โค้ดต้นทางที่ตัวแปลงรู้แล้ว หรือ Rust บน runtime),
   `why` (ไทยก่อน แล้วอังกฤษ), `example` (ต้นทาง + ผลที่ต้องได้).
 - เทสต์แปลง `example` ของทุกรายการแล้วเทียบ; รายการที่ผิดทำให้เทสต์ไม่ผ่าน.
@@ -186,4 +185,166 @@ Rust ไม่มี HTTP หรือ TLS ในไลบรารีมาต�
 
 1. Pattern JSON (ข้อ 4).
 2. หน้าจอที่ยังไม่เป็น `.phs` (รันได้ผ่านโค้ด Rust) ให้เป็น `.phs` เพื่อให้ Studio แก้หน้าตาได้.
-3. TypeScript/Node (blueprint.md 5.3): ตัวอ่าน TS จากสเปกของภาษา, runtime `phs::js`, ใช้รายงานและ pattern รูปเดียวกัน.
+3. PHP framework: แกนร่วม, Yii 2, Laravel, CodeIgniter (ข้อ 9, PHS-ฟ1 ถึง PHS-ฟ4).
+4. TypeScript/Node ฝั่ง server: ตัวอ่าน, ตัวเขียน, `phs::js`, Node, Express (ข้อ 10, PHS-ท1 ถึง PHS-ท5).
+5. Symfony, Slim, CakePHP, Laminas (PHS-ฟ5), NestJS และ ORM ของ TypeScript (PHS-ท6).
+6. WordPress, Drupal, Joomla (PHS-ฟ6) และหน้าจอ React (PHS-ท7).
+
+## 9. PHP framework
+
+### 9.1 หลัก
+
+- **โค้ดของเว็บแปลง ตัว framework ไม่แปลง:** โค้ดที่คนทำเว็บเขียน (`app/`, `controllers/`, `models/`, `views/`, `routes/`) เป็น Rust และ `.phs`
+  ด้วยตัวแปลงเดียวกับ PHP ล้วน; ชื่อของ framework ที่โค้ดนั้นเรียก (`Illuminate\...`, `yii\...`, `CI_Controller`) มีของไผ่รับ
+  เขียนจากคู่มือของ framework และเทียบผลกับตัวจริง ไม่คัดลอกโค้ดของใคร
+- **แกนเดียว ชั้นบาง:** สิ่งที่ทุก framework มีเหมือนกันเขียนครั้งเดียวในแกนร่วม (9.2); ชั้นของแต่ละตัวมีแค่ชื่อ ค่าเริ่ม และกฎที่ต่างกัน
+- **package ใน `vendor/` ที่ไม่ใช่ตัว framework:** ตัวที่เว็บเรียกถึงและเป็น PHP ล้วน แปลงด้วยตัวแปลงเดียวกัน (เฉพาะ class ที่เรียกถึง)
+  ใบอนุญาตของมันไปอยู่ใน NOTICE ของเว็บ; ตัวที่แปลงไม่ได้บอกชื่อ package พร้อมทุกบรรทัดที่เรียก
+- **ไม่รู้จักก็บอก:** class หรือ method ของ framework ที่ชั้นยังไม่มี เป็นจุดแปลงไม่ได้พร้อมบรรทัด ไม่แทนด้วยค่าว่าง
+- ชั้นเหล่านี้เป็นส่วนของชั้นเข้ากันได้ (`phs::php`) เปิดรายเว็บ; เว็บ PHS ธรรมดาไม่มีอยู่ในโปรแกรม
+
+### 9.2 แกนร่วม (`crates/phs/src/php/fw/`)
+
+| ส่วน | ทำอะไร |
+|---|---|
+| route | ตารางที่อยู่ + method + พารามิเตอร์ + ชื่อ (สร้างที่อยู่กลับได้) + กลุ่ม + middleware/filter ตามลำดับ |
+| container | สร้าง object จากชนิดของพารามิเตอร์ constructor (ตาราง class ที่ตัวแปลงเขียน), singleton อยู่หนึ่งคำขอ |
+| request / response | บน SAPI ของ PHS-ก4.3: input, ไฟล์, header, cookie, redirect, JSON, ดาวน์โหลด, flash |
+| query builder | ต่อคำสั่งพร้อมช่องรับค่าเสมอ; ชื่อคอลัมน์ที่มาจากคำขอต้องอยู่ในรายชื่อของตาราง; ลงที่ phs-db |
+| ORM | model, ความสัมพันธ์ (has one/many, belongs to, many to many, polymorphic), eager load, event, soft delete, transaction |
+| แม่แบบ | ตัวอ่านหนึ่งตัวต่อภาษา (Blade, Twig, PHP ล้วน) ออกเป็น `.phs` ตามกฎ escape ของ PHS-ก3 |
+| ตรวจข้อมูล | กฎชื่อเดียวกันใช้โค้ดเดียวกัน; ข้อความเป็นไฟล์ภาษาของเว็บ |
+| ผู้ใช้ | session, CSRF, login, รหัสผ่าน bcrypt/argon2 เดิมใช้ได้ต่อ, สิทธิ์ (gate, policy, RBAC) |
+| งานเบื้องหลัง | event, คิวในฐานข้อมูล, ตารางเวลา, คำสั่ง console |
+| อื่นๆ | cache, log, ภาษา (i18n), migration และ seed (รันกับ phai-sql), ส่งเมล (ค่าตั้งเป็นของคนทำเว็บ) |
+
+### 9.3 ชั้นของแต่ละ framework
+
+| framework | ทางเข้าและ route | แม่แบบ | ฐานข้อมูล | จุดที่ต้องระวัง |
+|---|---|---|---|---|
+| Yii 2 | `web/index.php`, `controllers/XxxController::actionYyy`, module, `urlManager` | view PHP, layout, widget (`GridView`, `ActiveForm`), asset bundle | ActiveRecord, `yii\db\Query` | behavior และ property จาก getter/setter, ค่าตั้งเป็น array ซ้อน |
+| Laravel | `routes/web.php`, `routes/api.php`, middleware, controller แบบ resource | Blade: `@if @foreach @extends @section @component`, `<x-...>` | Eloquent, `DB::`, migration | facade และ helper (`request()`, `route()`), `__call` ของ model, scope, accessor, Livewire บอกว่าแปลงไม่ได้ |
+| CodeIgniter 3 | `application/config/routes.php`, `controllers/`, ที่อยู่ตรงกับ class/method | view PHP | Query Builder (`$this->db->`) | `$this->load->model()` ใส่ property ตอนรัน; เว็บเก่าต่อ SQL ด้วยข้อความ |
+| CodeIgniter 4 | `app/Config/Routes.php`, filter | view PHP, `extend/section` | `CodeIgniter\Model`, Query Builder | `service()`, entity |
+| Symfony | attribute หรือ annotation `#[Route]`, YAML | Twig | Doctrine (entity, DQL, repository) | container ตาม `services.yaml`, form, security |
+| Slim | `$app->get(...)`, middleware PSR-15 | Twig หรือ PHP | ของเว็บเอง | PSR-7 เปลี่ยนค่าไม่ได้ คืนตัวใหม่ |
+| CakePHP | `config/routes.php`, ตามชื่อ | view PHP, helper, element | Table/Entity | ชื่อเดาจากกฎพหูพจน์ภาษาอังกฤษ |
+| Laminas | `module.config.php` | `.phtml` | `Laminas\Db` | service manager, event ของ MVC |
+| WordPress, Drupal, Joomla | **ย้ายเนื้อหา ไม่แปลงโค้ด:** หน้า บทความ หมวด เมนู รูป ผู้ใช้ และที่อยู่เดิมทุกหน้า | หน้าตาทำใหม่จากแม่แบบเว็บของ Studio | อ่านตารางของ CMS ผ่าน `phs convert-db` | plugin และ theme เรียกทั้งแกนของ CMS และเป็น GPL: บอกรายชื่อ plugin ที่เว็บใช้ ให้คนเลือกของแทน |
+
+รุ่นที่รับ: รุ่นหลักล่าสุดของแต่ละตัวก่อน ตัวดูแพลตฟอร์มอ่านรุ่นจาก `composer.lock`; กฎที่เปลี่ยนตามรุ่นเลือกตามรุ่นที่อ่านได้ รุ่นที่ไม่เคยเทียบบอกไว้ในรายงาน
+
+### 9.4 ขั้น
+
+1. **PHS-ฟ1 แกนร่วม:** route, container, request/response, query builder, ตรวจข้อมูล, ผู้ใช้.
+   **เสร็จเมื่อ:** เทสต์ของแต่ละส่วนผ่าน และเว็บ PHP ล้วนเดิมแปลงได้เหมือนเดิมทุกไฟล์
+2. **PHS-ฟ2 Yii 2**: ใช้ ORM ชุดแรกและ widget ที่เว็บจริงใช้
+3. **PHS-ฟ3 Laravel**: Blade เป็น `.phs`, Eloquent, migration, คิวและตารางเวลา
+4. **PHS-ฟ4 CodeIgniter 3 และ 4**
+5. **PHS-ฟ5 Symfony (Twig, Doctrine), Slim, CakePHP, Laminas**: ทีละตัว แต่ละตัวส่งได้เอง
+6. **PHS-ฟ6 ย้ายเนื้อหาจาก WordPress แล้ว Drupal, Joomla**
+
+**PHS-ฟ2 ถึง ฟ5 แต่ละตัวเสร็จเมื่อ:** เว็บจริงหนึ่งเว็บของ framework นั้น แปลงแล้ว `phs build` ผ่าน; ทุก route ตอบเหมือน PHP บนข้อมูลชุดเดียวกัน
+(สถานะ, header, ตัวหน้า ยกเว้น token และเวลา); login, เพิ่ม แก้ ลบ และส่งฟอร์มที่ผิดได้ผลเหมือนกัน; ค่าที่รับจากคนไม่มีทางไปเป็น SQL หรือ HTML ดิบเพิ่มจากของเดิม.
+**PHS-ฟ6 เสร็จเมื่อ:** ทุกที่อยู่เดิมของเว็บจริงหนึ่งเว็บเปิดได้หรือ redirect ถาวร เนื้อหาและรูปครบเมื่อนับเทียบ
+
+## 10. TypeScript และ JavaScript ฝั่ง server
+
+### 10.1 หลักและขอบเขต
+
+- **รับ:** `.ts` `.mts` `.cts` `.js` `.mjs` `.cjs` ที่รันบน Node: Express ก่อน; JavaScript คือ TypeScript ที่ไม่มีชนิด ใช้ตัวแปลงเดียวกัน
+- **ได้ Rust** บน runtime `phs::js` ไม่ใช่การฝังเครื่องรัน JavaScript ไว้ในเว็บ; ไม่มี Node หรือ `node_modules` บนเครื่องที่รัน
+- **ชนิดข้อมูลเป็นคำบอก ไม่ใช่หลักฐาน:** TypeScript ไม่ตรวจชนิดตอนรัน ค่าจาก JSON, ฐานข้อมูล และ `as` ผิดชนิดได้. ตัวแปลงใช้ชนิดของ Rust
+  (`f64`, `bool`, ข้อความ) เฉพาะที่ **พิสูจน์ได้จากโค้ดเอง** ที่เหลือเป็น `phs::js::Value`; ชนิดที่เขียนไว้ไปอยู่ในคอมเมนต์ของโค้ดที่ได้
+- **โค้ดที่รันในเบราว์เซอร์ไม่แปลง:** ไฟล์ที่ build แล้ว (`dist/`, `build/`) ส่งจาก `public/` เหมือนเดิม จนถึง PHS-ท7
+
+### 10.2 ชิ้นส่วน
+
+| ส่วน | ที่ | หน้าที่ |
+|---|---|---|
+| ตัวอ่าน | phai-studio `crates/phai-javascript` | ตัวอ่าน ECMAScript เดิมเพิ่มโหมด TypeScript และ JSX ใน `ParseOptions` ปิดไว้เป็นค่าเริ่ม: เบราว์เซอร์และ Test262 ได้ผลเท่าเดิม |
+| ตัวดูโปรเจกต์ | `crates/phs-convert/src/ts/project.rs` | `package.json` (type, exports, scripts), `tsconfig.json` (paths, target, decorators), framework และไฟล์แรกที่รัน |
+| ตัวตรวจ | `ts/look.rs` | จุดที่แปลงไม่ได้ (10.6) รายงานรูปเดียวกับ PHP |
+| ตัวเขียน | `ts/code.rs` | TypeScript เป็น Rust |
+| แม่แบบ | `ts/view.rs` | EJS, Handlebars, Pug เป็น `.phs` |
+| runtime ของภาษา | `crates/phs-js` (ออกชื่อ `phs::js`) | ค่า, ฟังก์ชัน, `Promise`, event loop |
+| ของ Node | `phs-js/src/node/` | 10.4 |
+| Express และ package ที่แทน | `phs-js/src/npm/` | 10.5 |
+
+- TypeScript ไม่มีสเปกทางการที่เป็นปัจจุบัน ตัวอ่านเขียนจาก ECMA-262 และคู่มือ TypeScript แล้วเทียบกับไฟล์ทดสอบของมัน ซึ่งขออนุญาตก่อนดาวน์โหลด
+- `phs-js` เป็น crate แยก มีเฉพาะในเว็บที่แปลงจาก TypeScript; `phs` เองไม่พึ่งมัน
+
+### 10.3 ภาษาเป็น Rust อย่างไร
+
+| TypeScript | ใน Rust |
+|---|---|
+| ค่า, object, prototype, `Array` `Map` `Set` `Date` `RegExp` `JSON` `Intl` | ของ phai-javascript (ค่า, heap และไลบรารีมาตรฐานที่ผ่าน Test262) ใช้ชุดเดียว ไม่เขียนซ้ำ; ตัวรัน bytecode ของมันไม่ใช้ |
+| number, string | `f64` และ UTF-16 ตามสเปก; `+`, `==`, `===`, ค่าจริงเท็จ ใช้กฎของ ECMA-262 |
+| ฟังก์ชัน, closure, `this` | ฟังก์ชัน Rust; ตัวแปรที่ closure จับอยู่ในช่องร่วม ตัวอื่นเป็น `let mut`; ตัวแปรของ `for (let ...)` เป็นช่องใหม่ทุกรอบ |
+| `throw` / `try` | `Result<Value, Throw>` แบบเดียวกับ PHP |
+| `async` / `await`, generator | future ของ Rust บน event loop ของ `phs::js` ลำดับ microtask ตามสเปก |
+| class, accessor, `#private`, `static`, mixin | class ของ heap เดียวกัน |
+| `enum`, `namespace`, parameter property | object และโค้ดตามที่ TypeScript ปล่อยออกมา |
+| decorator | ทั้งแบบมาตรฐานและ `experimentalDecorators` + `emitDecoratorMetadata` ตาม `tsconfig.json` |
+| `interface`, `type`, generics, `as`, `satisfies`, `!` | หายไปตอนรันเหมือนของเดิม |
+| `import` / `export`, `require` | module ของ Rust หนึ่งไฟล์ต่อหนึ่งไฟล์ ลำดับเริ่มทำงานตามสเปก รวมกรณี import วน |
+
+- **หน่วยความจำ:** ค่าที่โค้ด Rust ถืออยู่ลงทะเบียนกับ heap เป็นชั้นตามฟังก์ชัน; เก็บขยะระหว่างรอบของ event loop และที่ปลาย loop เมื่อ heap โตเกินเกณฑ์
+- **หลายคำขอพร้อมกัน:** Node มี thread เดียวและตัวแปรระดับ module อยู่ข้ามคำขอ (cache, ตัวนับ, การเชื่อมต่อ) โค้ดที่แปลงแล้วจึงรันบน thread เดียวต่อเว็บ
+  พร้อม event loop ของตัวเอง; HTTP, ไฟล์ และฐานข้อมูลอยู่บน thread อื่นแล้วส่งผลกลับเข้า loop.
+  เว็บที่ไม่เก็บอะไรข้ามคำขอเปิดหลายตัวได้ด้วย `[package.metadata.phs] js-agents = N` เหมือน `cluster` ของ Node
+- **คำขอหนึ่งค้าง loop:** เกินเวลาที่ phs ให้ต่อหน้า คำขอที่รออยู่ได้ 503 และเริ่ม loop ใหม่ บันทึกบรรทัดที่ค้าง; ตัวแปรข้ามคำขอเริ่มใหม่เหมือน Node ที่ถูกเริ่มใหม่
+
+### 10.4 ของ Node
+
+- **ทำ:** `http` (ฝั่งรับบน phs ฝั่งขอบน phai-http/phai-tls), `https`, `fetch`, `fs` และ `fs/promises` (ในโฟลเดอร์ข้อมูลของเว็บ), `path`, `url`, `querystring`,
+  `crypto` (บน phai-crypto), `Buffer`, `stream`, `events`, `util`, `timers`, `zlib`, `process.env`, `AsyncLocalStorage`, `node:sqlite` (บน phai-sql)
+- **บอกเป็นจุดที่ต้องดู:** `child_process`, `worker_threads`, `vm`, `net`/`dgram` ที่เปิดพอร์ตเอง, native addon (`.node`)
+- `.env` ไม่แปลงและไม่คัดลอก (มีรหัสผ่าน) อ่านตอนรัน
+
+### 10.5 Express และ package
+
+- **Express 4 และ 5:** `app.get/post/use`, `Router`, พารามิเตอร์ในที่อยู่, ลำดับ middleware และ `next(err)`, `req`/`res` ทั้งชุดที่คู่มือบอก, `express.json/urlencoded/static`, `res.render`
+- **package ที่ไผ่มีของแทน** (รายชื่อใน `patterns/npm.json` พร้อมรุ่นที่เทียบแล้ว): cookie-parser, express-session, cors, helmet, multer, dotenv, jsonwebtoken,
+  bcrypt/bcryptjs, uuid, axios, mysql2, pg, better-sqlite3 แล้ว Knex, Drizzle, TypeORM, Prisma (`schema.prisma`)
+- **package อื่นที่เป็น JavaScript ล้วน:** แปลงด้วยตัวแปลงเดียวกัน เฉพาะที่เรียกถึง ใบอนุญาตไปอยู่ใน NOTICE ของเว็บ
+- **ที่เหลือ:** บอกชื่อ package และทุกบรรทัดที่เรียก พร้อมร่าง pattern (ข้อ 4)
+- **ฐานข้อมูล:** MySQL และ SQLite ย้ายเข้า Phai SQL ได้ หรือใช้ MySQL ต่อ; PostgreSQL ใช้ฐานเดิมต่อผ่าน phs-db; MongoDB และฐานอื่นเป็นจุดที่แปลงไม่ได้
+
+### 10.6 "ถ้า..." ของ TypeScript
+
+| ถ้า | รับอย่างไร |
+|---|---|
+| `eval`, `new Function`, `with`, `import(ชื่อจากค่า)` นอกไฟล์ของเว็บ | จุดที่แปลงไม่ได้; `import()` และ `require()` ที่ชี้ไฟล์ของเว็บใช้ตารางไฟล์ที่ตัวแปลงเขียน |
+| แก้ prototype ของชนิดมาตรฐาน (`Array.prototype.x =`) | ทำงานตามสเปก เพราะใช้ heap เดียวกัน; มีผลเฉพาะใน loop ของเว็บนั้น |
+| ชนิดบอก `number` แต่ค่าจริงเป็นข้อความ | ได้ผลเหมือน Node เพราะไม่เชื่อชนิดที่พิสูจน์ไม่ได้ |
+| `Promise` ที่ reject แล้วไม่มีใครรับ | บันทึกพร้อมไฟล์และบรรทัดต้นทาง คำขอนั้นได้ 500 เว็บไม่ล้ม (ต่างจาก Node ที่จบโปรแกรม บอกไว้ใน CONVERT.md) |
+| คำขอถูกตัดกลางทาง | stream ได้ event `close`/`aborted` และงานที่ค้างยกเลิกได้ |
+| JSON ซ้อนลึกหรือใหญ่, key `__proto__` | เพดานขนาดและความลึก; `__proto__` จาก JSON เป็น property ธรรมดาตามสเปก; ตัวอ่าน query/form ไม่รับ |
+| regex ที่ย้อนไม่จบจากข้อความของผู้ใช้ | เพดานก้าวของตัว regex หยุดแล้วคำขอนั้นได้ 500 ไม่ค้างทั้งเว็บ |
+| ไฟล์ที่ build แล้วหรือย่อแล้ว (`.min.js`, `dist/`) | รู้จากเนื้อไฟล์ ไม่แปลง; ถ้ามีแต่ `dist` บอกให้หาต้นทาง |
+| monorepo (workspaces) | ให้เลือก package ที่เป็น server; package พี่น้องที่มันเรียกแปลงไปด้วย |
+| import วน, โปรเจกต์หลายพันไฟล์ | อ่านแต่ละไฟล์ครั้งเดียว กราฟ module เดินแบบเส้นตรงตามจำนวน import |
+| WebSocket (`ws`, socket.io) | จุดที่แปลงไม่ได้จนกว่า phs มี WebSocket |
+
+### 10.7 ขั้น
+
+1. **PHS-ท1 ตัวอ่าน:** โหมด TypeScript + JSX, ตัวดูโปรเจกต์ และ `phs convert SRC` อ่านอย่างเดียว.
+   **เสร็จเมื่อ:** ไฟล์ทดสอบไวยากรณ์ของ TypeScript อ่านได้หรือปฏิเสธตรงกับที่ควร รายการที่ต่างมีเหตุผลทุกข้อ; ผล Test262 เดิมไม่เปลี่ยน; รันกับไฟล์สุ่มไม่ล้ม
+2. **PHS-ท2 ภาษา:** ตัวเขียนและ `phs::js` (ยังไม่มี async).
+   **เสร็จเมื่อ:** โปรแกรมใน `tests/ts` ที่แปลงแล้วพิมพ์เหมือน Node ทุกตัวอักษร
+3. **PHS-ท3 async:** `Promise`, event loop, timer, generator, stream.
+   **เสร็จเมื่อ:** โปรแกรมทดสอบลำดับ (microtask, timer, I/O) ได้ลำดับเดียวกับ Node; ทดสอบยาวหน่วยความจำไม่โตไปเรื่อยๆ
+4. **PHS-ท4 Node และฐานข้อมูล:** `http`, `fs`, `crypto`, mysql2, pg, better-sqlite3.
+   **เสร็จเมื่อ:** `bench/ts/server.ts` แปลงแล้วตอบเหมือน Node ทุกไบต์ (ยกเว้น Date) และมีตัวเลขความเร็วเทียบบนเครื่องเดียวกัน
+5. **PHS-ท5 Express และแม่แบบ:** ร้านไผ่ฉบับ Express + TypeScript (login, สินค้า, ตะกร้า, อัปโหลด, API) เป็นตัวทดสอบ แล้วเว็บจริงหนึ่งเว็บ.
+   **เสร็จเมื่อ:** ทุก route ของทั้งสองเว็บตอบเหมือน Node บนข้อมูลชุดเดียวกัน; หน้าต่างแปลงโค้ดไผ่รับ TypeScript และเอาคำว่า "กำลังมา" ออก
+6. **PHS-ท6 NestJS, Fastify และ ORM:** decorator + container, TypeORM, Prisma, Drizzle, Knex. **เสร็จเมื่อ:** เว็บจริงตัวละหนึ่งเว็บผ่านแบบ ท5
+7. **PHS-ท7 หน้าจอ React (`.tsx`):** component ที่เป็นหน้าจอเป็นฟอร์มของ Studio ออกเป็น PWA; ส่วนที่แปลงไม่ได้บอกเป็นราย component.
+   **เสร็จเมื่อ:** หน้าจอของเว็บจริงหนึ่งเว็บเปิดแก้ใน Studio ได้ และทำงานครบตามรายการที่เทียบกับของเดิม
+
+### 10.8 วัดอย่างไร
+
+- ตัวตัดสินคือ Node บนเครื่องทดสอบ: โปรแกรมเดียวกันรันสองฝั่ง เทียบผลทุกตัวอักษร; ผลของ Node เก็บเป็นไฟล์ `.out` ข้างโปรแกรม เทสต์จึงรันได้โดยไม่ต้องมี Node
+- นับจุดที่แปลงไม่ได้และ package ที่ไม่มีของแทน ของเว็บจริงทุกเว็บ
+- ความเร็วและหน่วยความจำเทียบ Node เก็บใน bench.md

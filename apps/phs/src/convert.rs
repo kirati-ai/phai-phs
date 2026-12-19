@@ -27,8 +27,8 @@ pub fn convert(src: &Path, platform: Option<&str>, with_vendor: bool, out: Optio
         None => println!("  แพลตฟอร์ม / platform: {} (ไม่เห็น framework / no framework seen)", r.platform.title()),
     }
     if !r.platform.ready() {
-        println!("  {} ยังไม่มีชั้นของมันในตัวแปลง: ตอนนี้ทำได้ pure และ yii (--platform pure เพื่ออ่านแบบ PHP ล้วน)", r.platform.title());
-        println!("  / no layer for it yet: pure and yii are done (--platform pure reads it as plain PHP)");
+        println!("  {} ยังไม่มีชั้นของมันในตัวแปลง: ตอนนี้ทำได้ pure (--platform pure เพื่ออ่านแบบ PHP ล้วน)", r.platform.title());
+        println!("  / no layer for it yet: only pure is done (--platform pure reads it as plain PHP)");
     }
     let tis = r.files.iter().filter(|f| f.tis620).count();
     println!(
