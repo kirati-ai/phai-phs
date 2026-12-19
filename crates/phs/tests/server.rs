@@ -1576,3 +1576,26 @@ fn a_page_that_grows_without_writing_is_frozen_and_replaced() {
     }
     s.stop();
 }
+
+/// A site being replaced by its new version: who is taken already is answered, also one whose
+/// request is still coming; a kept connection with nothing asked is closed.
+#[test]
+fn a_request_half_sent_when_the_stop_comes_is_answered() {
+    use std::io::{Read, Write};
+    let (s, a) = start(Config::default());
+    let mut half = std::net::TcpStream::connect(&a).unwrap();
+    half.write_all(b"GET / HTTP/1.1\r\nHost: x\r\n").unwrap();
+    let mut kept = std::net::TcpStream::connect(&a).unwrap();
+    kept.write_all(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+    let at = std::sync::atomic::Ordering::SeqCst;
+    assert!(soon(|| s.arriving.load(at) == 2), "both in the lobby: {}", s.arriving.load(at));
+    s.stop();
+    assert!(soon(|| s.arriving.load(at) == 1), "the quiet one is closed");
+    std::thread::sleep(Duration::from_millis(150));
+    half.write_all(b"\r\n").unwrap();
+    half.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let mut got = String::new();
+    half.read_to_string(&mut got).unwrap();
+    assert!(got.starts_with("HTTP/1.1 200"), "{got}");
+    assert!(soon(|| s.arriving.load(at) + s.busy.load(at) + s.waiting.load(at) == 0), "nothing left to wait for");
+}

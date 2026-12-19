@@ -734,13 +734,29 @@ pub struct Server {
     pub waiting: Arc<AtomicUsize>,
     /// Connections a thread is answering now.
     pub busy: Arc<AtomicUsize>,
+    /// Connections in the lobby: their request still coming, or kept and quiet.
+    pub arriving: Arc<AtomicUsize>,
+    /// The listening socket is phs serve's, shared with the version after this one.
+    shared: bool,
+    /// The thread that takes connections still may.
+    taking: Arc<AtomicBool>,
 }
 
 impl Server {
     /// Stops taking connections (those under way finish).
     pub fn stop(&self) {
         self.stop.store(true, Ordering::SeqCst);
-        let _ = TcpStream::connect(self.addr);
+        // wakes the thread waiting for one; on a shared socket the next version would get this
+        // connection, and the thread looks at `stop` by itself
+        if !self.shared {
+            let _ = TcpStream::connect(self.addr);
+        }
+    }
+
+    /// Whether anyone taken is still to be answered (after [`Server::stop`]).
+    fn unfinished(&self) -> bool {
+        // in the order a connection goes: taken, waiting, with a thread, in the lobby
+        (self.shared && self.taking.load(Ordering::SeqCst)) || [&self.waiting, &self.busy, &self.arriving, &self.waiting, &self.busy].iter().any(|n| n.load(Ordering::SeqCst) > 0)
     }
 }
 
@@ -759,6 +775,7 @@ struct Shared<D: 'static> {
     uploads: AtomicUsize,
     waiting: Arc<AtomicUsize>,
     busy: Arc<AtomicUsize>,
+    arriving: Arc<AtomicUsize>,
     sessions: Arc<crate::secure::Sessions>,
     router: route::Router,
     backoff: Arc<crate::guard::Backoff>,
@@ -821,7 +838,12 @@ pub fn serve<D: 'static>(site: Site<D>, mut cfg: Config) -> io::Result<Server> {
     crate::upload::sweep_left(UPLOAD_LEFT);
     // a site whose public/ files could never be served does not start silently (F-10)
     crate::files::can_serve(&cfg.root).map_err(|why| io::Error::new(io::ErrorKind::Unsupported, why))?;
-    let listener = bind(&cfg.listen, cfg.backlog, cfg.bind_wait)?;
+    let given = given_listener()?;
+    let is_shared = given.is_some();
+    let listener = match given {
+        Some(l) => l,
+        None => bind(&cfg.listen, cfg.backlog, cfg.bind_wait)?,
+    };
     if let Some(cap) = phai_sys::listen::effective_cap().filter(|&c| c < cfg.backlog) {
         eprintln!("phs: ระบบรับคิวรอเชื่อมต่อได้ {cap} ไม่ถึง {} (ตั้ง sysctl net.core.somaxconn ให้สูงขึ้น) / the system holds {cap} waiting connections, not {} (raise net.core.somaxconn)", cfg.backlog, cfg.backlog);
     }
@@ -835,6 +857,8 @@ pub fn serve<D: 'static>(site: Site<D>, mut cfg: Config) -> io::Result<Server> {
     let router = route::Router::new(site.routes);
     let waiting = Arc::new(AtomicUsize::new(0));
     let busy = Arc::new(AtomicUsize::new(0));
+    let arriving = Arc::new(AtomicUsize::new(0));
+    let taking = Arc::new(AtomicBool::new(true));
     let shared = Arc::new(Shared {
         site,
         cfg: cfg.clone(),
@@ -848,6 +872,7 @@ pub fn serve<D: 'static>(site: Site<D>, mut cfg: Config) -> io::Result<Server> {
         uploads: AtomicUsize::new(0),
         waiting: waiting.clone(),
         busy: busy.clone(),
+        arriving: arriving.clone(),
         sessions: Arc::new(match &cfg.session_dir {
             Some(d) => crate::secure::Sessions::in_dir(d, cfg.session_idle, cfg.session_max),
             None => crate::secure::Sessions::new(cfg.session_idle, cfg.session_max),
@@ -881,9 +906,13 @@ pub fn serve<D: 'static>(site: Site<D>, mut cfg: Config) -> io::Result<Server> {
         let closer = shared.closer.clone();
         let head_timeout = cfg.head_timeout;
         let web_servers = cfg.trust_proxy.clone();
-        std::thread::Builder::new().name("phs-accept".into()).spawn(move || accept(listener, tx, stop, fastcgi, waiting, door, closer, head_timeout, web_servers))?;
+        let taking = taking.clone();
+        std::thread::Builder::new().name("phs-accept".into()).spawn(move || {
+            accept(listener, is_shared, tx, stop, fastcgi, waiting, door, closer, head_timeout, web_servers);
+            taking.store(false, Ordering::SeqCst);
+        })?;
     }
-    Ok(Server { addr, stop, served, replaced, waiting, busy })
+    Ok(Server { addr, stop, served, replaced, waiting, busy, arriving, shared: is_shared, taking })
 }
 
 /// Serves until the process ends: what a site's `main` calls.
@@ -965,7 +994,7 @@ fn run_over<D: 'static>(site: Site<D>, base: Config) {
             }
             s.stop();
             let t = Instant::now();
-            while (s.busy.load(Ordering::SeqCst) > 0 || s.waiting.load(Ordering::SeqCst) > 0) && t.elapsed() < page_limit {
+            while s.unfinished() && t.elapsed() < page_limit {
                 std::thread::sleep(Duration::from_millis(10));
             }
             eprintln!("phs: {} stopped ({} served)", site.name, s.served.load(Ordering::SeqCst));
@@ -988,6 +1017,48 @@ fn open_files_limit() -> Option<usize> {
     let text = std::fs::read_to_string("/proc/self/limits").ok()?;
     let line = text.lines().find(|l| l.starts_with("Max open files"))?;
     line["Max open files".len()..].split_whitespace().next()?.parse().ok()
+}
+
+/// `phs serve` (Linux) holds a site's listening socket itself and gives it to each version as its
+/// standard input, saying so with this in the environment. Old and new take from one queue, so a
+/// visitor who comes while versions change waits in it and is answered by one of them. phs serve
+/// looks for this name in a site's program: one built by an older PHS does not have it, and binds
+/// its address itself as before.
+pub const LISTENER_ENV: &str = "PHS_LISTENER_ON_STDIN";
+
+#[cfg(target_os = "linux")]
+fn given_listener() -> io::Result<Option<TcpListener>> {
+    // black_box: the name stays whole in the program, where phs serve looks for it
+    if std::env::var_os(std::hint::black_box(LISTENER_ENV)).is_none() {
+        return Ok(None);
+    }
+    phs_keep::listener_on_stdin().map(Some)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn given_listener() -> io::Result<Option<TcpListener>> {
+    Ok(None)
+}
+
+/// The next connection on a socket shared with another version; `None` once told to stop, with
+/// none taken after: those still in the queue are the other version's.
+#[cfg(target_os = "linux")]
+fn next_shared(l: &TcpListener, stop: &AtomicBool) -> Option<io::Result<TcpStream>> {
+    while !stop.load(Ordering::SeqCst) {
+        match l.accept() {
+            // none now, or another version took it
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                let _ = phs_keep::wait_ready(l, 50);
+            }
+            other => return Some(other.map(|(c, _)| c)),
+        }
+    }
+    None
+}
+
+#[cfg(not(target_os = "linux"))]
+fn next_shared(_: &TcpListener, _: &AtomicBool) -> Option<io::Result<TcpStream>> {
+    None
 }
 
 /// Binds with `backlog` connections waiting at most ([`phai_sys::listen`]), trying again while
@@ -1139,10 +1210,12 @@ fn turn_away_at_once(conn: TcpStream, status: u16) {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn accept(listener: TcpListener, tx: SyncSender<Visit>, stop: Arc<AtomicBool>, fastcgi: bool, waiting: Arc<AtomicUsize>, door: Arc<crate::guard::Door>, turned_away: SyncSender<(TcpStream, u16)>, head_timeout: Duration, web_servers: Vec<std::net::IpAddr>) {
+fn accept(listener: TcpListener, shared: bool, tx: SyncSender<Visit>, stop: Arc<AtomicBool>, fastcgi: bool, waiting: Arc<AtomicUsize>, door: Arc<crate::guard::Door>, turned_away: SyncSender<(TcpStream, u16)>, head_timeout: Duration, web_servers: Vec<std::net::IpAddr>) {
     let mut nap = Duration::from_millis(1);
-    for conn in listener.incoming() {
-        let stopping = stop.load(Ordering::SeqCst);
+    let mut own = listener.incoming();
+    while let Some(conn) = if shared { next_shared(&listener, &stop) } else { own.next() } {
+        // one taken from a shared socket is answered as any other: the stop is seen before the next
+        let stopping = !shared && stop.load(Ordering::SeqCst);
         let Ok(conn) = conn else {
             if stopping {
                 break;
@@ -1322,6 +1395,9 @@ fn worker<D: 'static>(shared: Arc<Shared<D>>, slot: Arc<Slot>) {
                 None
             }
         };
+        if back.is_some() {
+            shared.arriving.fetch_add(1, Ordering::SeqCst);
+        }
         shared.busy.fetch_sub(1, Ordering::SeqCst);
         *slot.conn.lock().unwrap() = None;
         if shared.cfg.fastcgi {
@@ -1329,7 +1405,9 @@ fn worker<D: 'static>(shared: Arc<Shared<D>>, slot: Arc<Slot>) {
         }
         if let Some(v) = back {
             // its next head is still coming: it waits in the lobby, not on this thread
-            let _ = shared.lobby.send(v);
+            if shared.lobby.send(v).is_err() {
+                shared.arriving.fetch_sub(1, Ordering::SeqCst);
+            }
         }
         if !slot.finish() {
             // another thread took this one's place while it was stuck (or the watch starts one
@@ -1637,7 +1715,8 @@ struct Waiting {
 ///   asked closed gently instead), each holding at most a head's bytes ([`head_most`]); the
 ///   lobby looks at each about every 1-10 ms, more often while bytes are coming;
 /// - the threads' queue is full when a head is ready: 503 and closed, as at the door;
-/// - the server stops: everyone here is let go.
+/// - the server stops: a kept connection with nothing asked is closed; one whose request is still
+///   coming keeps its time and is answered (a site's new version once cut it off, 2026-12-19).
 fn lobby<D: 'static>(shared: Arc<Shared<D>>, rx: Receiver<Visit>, tx: SyncSender<Visit>) {
     let cfg = &shared.cfg;
     let most = cfg.queue.max(1);
@@ -1659,6 +1738,7 @@ fn lobby<D: 'static>(shared: Arc<Shared<D>>, rx: Receiver<Visit>, tx: SyncSender
                 crate::log::refused(503, "the lobby is full", ip, "");
             }
             turn_away(&shared.closer, v.conn, if idle { 0 } else { 503 });
+            shared.arriving.fetch_sub(1, Ordering::SeqCst);
             return;
         }
         let now = Instant::now();
@@ -1680,10 +1760,7 @@ fn lobby<D: 'static>(shared: Arc<Shared<D>>, rx: Receiver<Visit>, tx: SyncSender
         while let Ok(v) = rx.try_recv() {
             come_in(&mut room, v);
         }
-        if shared.stop.load(Ordering::SeqCst) {
-            room.clear();
-            continue;
-        }
+        let stopping = shared.stop.load(Ordering::SeqCst);
         let now = Instant::now();
         let mut moved = false;
         let mut i = 0;
@@ -1705,7 +1782,7 @@ fn lobby<D: 'static>(shared: Arc<Shared<D>>, rx: Receiver<Visit>, tx: SyncSender
             let ready = !gone && (head_ends(&w.visit.pre, w.looked) || w.visit.pre.len() >= head_most);
             w.looked = w.visit.pre.len();
             let late = match w.idle_until {
-                Some(t) => now >= t,
+                Some(t) => stopping || now >= t,
                 None => now >= w.visit.head_until,
             };
             if gone || ready || late {
@@ -1730,6 +1807,7 @@ fn lobby<D: 'static>(shared: Arc<Shared<D>>, rx: Receiver<Visit>, tx: SyncSender
                     crate::log::refused(0, "a broken or slow head", ip, "");
                     let _ = w.visit.conn.shutdown(std::net::Shutdown::Both);
                 }
+                shared.arriving.fetch_sub(1, Ordering::SeqCst);
                 continue;
             }
             i += 1;
@@ -1824,7 +1902,6 @@ fn serve_http<D: 'static>(shared: &Shared<D>, conn: &TcpStream, ticket: &crate::
         match gather(reader.get_mut(), &cfg.limits, wait) {
             Gather::Ready => {}
             Gather::Closed => return None,
-            Gather::Pending if shared.stop.load(Ordering::SeqCst) => return None,
             Gather::Pending => return Some(reader.get_mut().take_rest()),
         }
         // a line ended by LF alone: allowed by RFC 9112 2.2, read differently by proxies in front,

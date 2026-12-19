@@ -14,10 +14,16 @@ fn built() -> PathBuf {
 }
 
 fn get(addr: &str) -> Option<String> {
+    get_slowly(addr, 0)
+}
+
+fn get_slowly(addr: &str, ms: u64) -> Option<String> {
     use std::io::{Read, Write};
     let mut s = std::net::TcpStream::connect(addr).ok()?;
     s.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
-    s.write_all(b"GET /version.txt HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").ok()?;
+    s.write_all(b"GET /version.txt HTTP/1.1\r\n").ok()?;
+    std::thread::sleep(Duration::from_millis(ms));
+    s.write_all(b"Host: x\r\nConnection: close\r\n\r\n").ok()?;
     let mut b = Vec::new();
     s.read_to_end(&mut b).ok()?;
     let t = String::from_utf8_lossy(&b).into_owned();
@@ -90,17 +96,21 @@ fn a_newer_phs_takes_over_and_no_site_stops() {
 
     // replaced three times while asked all the time: every answer comes, the site is the same process
     let (stop, ok, failed) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
-    let askers: Vec<_> = (0..4)
-        .map(|_| {
-            let (stop, ok, failed, addr) = (stop.clone(), ok.clone(), failed.clone(), addr.clone());
-            std::thread::spawn(move || {
-                while !stop.load(Ordering::SeqCst) {
-                    if get(&addr).is_some() { &ok } else { &failed }.fetch_add(1, Ordering::SeqCst);
-                    std::thread::sleep(Duration::from_millis(2));
-                }
+    let ask = |stop: &Arc<AtomicBool>, ok: &Arc<AtomicU64>, failed: &Arc<AtomicU64>| -> Vec<_> {
+        (0..4)
+            .map(|n| {
+                let (stop, ok, failed, addr) = (stop.clone(), ok.clone(), failed.clone(), addr.clone());
+                std::thread::spawn(move || {
+                    while !stop.load(Ordering::SeqCst) {
+                        // one of them is slow to send: its connection is taken, its request not whole yet
+                        if get_slowly(&addr, if n == 0 { 150 } else { 0 }).is_some() { &ok } else { &failed }.fetch_add(1, Ordering::SeqCst);
+                        std::thread::sleep(Duration::from_millis(2));
+                    }
+                })
             })
-        })
-        .collect();
+            .collect()
+    };
+    let askers = ask(&stop, &ok, &failed);
     let fds = || std::fs::read_dir(format!("/proc/{}/fd", engine.0.id())).unwrap().count();
     let mut open = Vec::new();
     for round in 0..3 {
@@ -131,9 +141,27 @@ fn a_newer_phs_takes_over_and_no_site_stops() {
     // the new engine is the site's parent: it sees it die and starts it again
     assert!(Command::new("kill").args(["-9", &first]).status().unwrap().success());
     until("a new process", || !pid().is_empty() && pid() != first && get(&addr).as_deref() == Some("1"));
-    // a new version, and an upgrade right after: the one finishing is handed over too
+    // a new version, and an upgrade right after: the one finishing is handed over too. Then another
+    // version, new settings, and the site killed: no one asking meanwhile goes unanswered
+    let (stop, ok, failed) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
+    let askers = ask(&stop, &ok, &failed);
+    let lost = |what: &str| assert_eq!(failed.load(Ordering::SeqCst), 0, "not answered: {what}");
+    pack("2a");
+    until("version 2a served", || get(&addr).as_deref() == Some("2a"));
+    assert!(upgrade().status.success());
+    lost("a new version and an upgrade");
     pack("2");
     until("version 2 served", || get(&addr).as_deref() == Some("2"));
+    until("one version left", || std::fs::read_dir(state.join("run/t")).unwrap().flatten().filter(|e| e.path().is_dir()).count() == 1);
+    lost("a new version after an upgrade");
+    let was = pid();
+    std::fs::write(&settings, format!("listen = \"{addr}\"\nthreads = 4\n")).unwrap();
+    until("started with new settings", || !pid().is_empty() && pid() != was && get(&addr).is_some());
+    lost("new settings");
+    stop.store(true, Ordering::SeqCst);
+    askers.into_iter().for_each(|a| a.join().unwrap());
+    lost("in the end");
+    eprintln!("versions and settings: {} answered, 0 not", ok.load(Ordering::SeqCst));
     assert!(upgrade().status.success());
     until("one version left", || std::fs::read_dir(state.join("run/t")).unwrap().flatten().filter(|e| e.path().is_dir()).count() == 1);
     assert_eq!(get(&addr).as_deref(), Some("2"));

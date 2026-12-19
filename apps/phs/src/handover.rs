@@ -113,18 +113,21 @@ struct Line {
     up: u64,
     /// Its errors and its output, as this process's descriptors.
     pipes: [i32; 2],
+    /// The site's listening socket, with the version running.
+    listener: Option<i32>,
 }
 
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 impl Line {
     fn text(&self) -> String {
         let stopping = self.stopping.map_or("-".to_string(), |s| s.to_string());
-        format!("{stopping}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n", self.conf, self.conf_version, self.site, self.version, self.pid, self.up, self.pipes[0], self.pipes[1])
+        let listener = self.listener.map_or("-".to_string(), |s| s.to_string());
+        format!("{stopping}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{listener}\n", self.conf, self.conf_version, self.site, self.version, self.pid, self.up, self.pipes[0], self.pipes[1])
     }
 
     fn parse(line: &str) -> Option<Line> {
         let f: Vec<&str> = line.split('\t').collect();
-        let [stopping, conf, conf_version, site, version, pid, up, err, out] = f[..] else { return None };
+        let [stopping, conf, conf_version, site, version, pid, up, err, out, listener] = f[..] else { return None };
         // names of one file or folder: nothing here leads out of sites/ or run/
         let one = |s: &str| !s.is_empty() && s != "." && s != ".." && !s.contains(['/', '\\', '\0']);
         if ![conf, site, version].into_iter().all(one) {
@@ -139,6 +142,7 @@ impl Line {
             pid: pid.parse().ok()?,
             up: up.parse().ok()?,
             pipes: [err.parse().ok()?, out.parse().ok()?],
+            listener: if listener == "-" { None } else { Some(listener.parse().ok()?) },
         })
     }
 }
@@ -169,6 +173,7 @@ mod linux {
             pid: r.child.id(),
             up: r.started.elapsed().as_secs(),
             pipes: [err.as_raw_fd(), out.as_raw_fd()],
+            listener: s.listener.as_ref().filter(|_| stopping.is_none()).map(|(_, l)| l.as_raw_fd()),
         };
         // what would not be read back the same (a tab in a name) is not handed over
         (Line::parse(l.text().trim_end_matches('\n')).as_ref() == Some(&l)).then_some(l)
@@ -178,6 +183,10 @@ mod linux {
     /// asked, or when it cannot (said in the log and to who asked): the engine goes on as it was.
     pub fn upgrade_if_asked(eng: &Engine, me: Option<&Path>, sites: &mut BTreeMap<PathBuf, Site>) {
         if !asked_file(eng).exists() {
+            return;
+        }
+        // a site being started again, its visitors waiting in its socket: the next round
+        if sites.values().any(|s| s.current.is_none() && s.listener.is_some()) {
             return;
         }
         let why = become_new(eng, me, sites);
@@ -209,7 +218,10 @@ mod linux {
             return format!("{}: {e}", file(eng).display());
         }
         let runs = || sites.values().flat_map(|s| s.current.iter().chain(s.stopping.iter().map(|(r, _)| r)));
-        let leave = |stay: bool| runs().flat_map(|r| &r.pipes).try_for_each(|p| phs_keep::leave_open(p, stay));
+        let leave = |stay: bool| {
+            runs().flat_map(|r| &r.pipes).try_for_each(|p| phs_keep::leave_open(p, stay))?;
+            sites.values().flat_map(|s| &s.listener).try_for_each(|(_, l)| phs_keep::leave_open(l, stay))
+        };
         let e = match leave(true) {
             Ok(()) => {
                 eprintln!("phs: serve upgrade: {} รับช่วงต่อ / takes over", me.display());
@@ -224,8 +236,11 @@ mod linux {
         format!("{}: {e}", me.display())
     }
 
-    /// The process and its pipes (a copy of each to read into the log).
-    fn taken(eng: &Engine, l: &Line) -> std::io::Result<(Run, Vec<fs::File>)> {
+    type Taken = (Run, Vec<fs::File>, Option<std::net::TcpListener>);
+
+    /// The process, its pipes (a copy of each to read into the log) and its site's socket.
+    fn taken(eng: &Engine, l: &Line) -> std::io::Result<Taken> {
+        let listener = l.listener.map(phs_keep::take_listener).transpose()?;
         let (mut pipes, mut read) = (Vec::new(), Vec::new());
         for fd in l.pipes {
             let f = phs_keep::take_pipe(fd)?;
@@ -234,7 +249,7 @@ mod linux {
         }
         let child = Proc::Kept(phs_keep::Kept::new(l.pid)?);
         let dir = eng.state.join("run").join(&l.site).join(&l.version);
-        Ok((Run { version: l.version.clone(), dir, child, started: ago(l.up), pipes }, read))
+        Ok((Run::handed(l.version.clone(), dir, child, ago(l.up), pipes), read, listener))
     }
 
     /// The sites the engine handed to this one, by their settings' file; empty after any other start.
@@ -249,7 +264,7 @@ mod linux {
         // every pipe is taken before anything else is opened
         let runs: Vec<_> = lines.filter_map(Line::parse).map(|l| (taken(eng, &l), l)).collect();
         for (got, l) in runs {
-            let (mut run, read) = match got {
+            let (mut run, read, listener) = match got {
                 Ok(r) => r,
                 Err(e) => {
                     // told to stop with the rest of what is left in run/
@@ -286,7 +301,10 @@ mod linux {
                 Some(t) => s.stopping.push((run, ago(t))),
                 None => {
                     s.current = Some(run);
-                    if version_of(&conf_file).as_deref() == Some(l.conf_version.as_str()) {
+                    let same = version_of(&conf_file).as_deref() == Some(l.conf_version.as_str());
+                    // the address it was made for is the settings' own words: not known once they changed
+                    s.listener = listener.filter(|_| same).map(|k| (s.conf.listen.clone(), k));
+                    if same {
                         say(&s.log, &format!("{} {}: phs {} รับช่วงต่อ เว็บไม่หยุด / taken over, not stopped", l.site, l.version, env!("CARGO_PKG_VERSION")));
                     } else {
                         say(&s.log, &format!("{}: ตั้งค่าเปลี่ยน เริ่มใหม่ / settings changed, starting again", l.site));
@@ -305,11 +323,11 @@ mod tests {
 
     #[test]
     fn a_line_is_read_back_the_same_and_leads_nowhere_else() {
-        let l = Line { stopping: None, conf: "ร้าน ไผ่.toml".into(), conf_version: "1-2-3".into(), site: "ร้าน ไผ่".into(), version: "17-0-5".into(), pid: 77, up: 9, pipes: [5, 6] };
+        let l = Line { stopping: None, conf: "ร้าน ไผ่.toml".into(), conf_version: "1-2-3".into(), site: "ร้าน ไผ่".into(), version: "17-0-5".into(), pid: 77, up: 9, pipes: [5, 6], listener: Some(8) };
         assert_eq!(Line::parse(l.text().trim_end()), Some(l.clone()));
-        let old = Line { stopping: Some(3), ..l.clone() };
+        let old = Line { stopping: Some(3), listener: None, ..l.clone() };
         assert_eq!(Line::parse(old.text().trim_end()), Some(old));
-        for bad in ["", "-\ta\tb", "-\t../x.toml\t1\ts\tv\t7\t1\t5\t6", "-\tx.toml\t1\ts\t..\t7\t1\t5\t6", "-\tx.toml\t1\ts\tv\tseven\t1\t5\t6", "-\tx.toml\t1\ts\tv\t7\t1\t5\t6\t7"] {
+        for bad in ["", "-\ta\tb", "-\t../x.toml\t1\ts\tv\t7\t1\t5\t6\t-", "-\tx.toml\t1\ts\t..\t7\t1\t5\t6\t-", "-\tx.toml\t1\ts\tv\tseven\t1\t5\t6\t-", "-\tx.toml\t1\ts\tv\t7\t1\t5\t6", "-\tx.toml\t1\ts\tv\t7\t1\t5\t6\tx"] {
             assert_eq!(Line::parse(bad), None, "{bad:?}");
         }
     }

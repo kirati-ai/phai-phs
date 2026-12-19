@@ -8,8 +8,10 @@
 //! - a new `.phsa` copied over the old: the new version is first started on a port of its own and
 //!   asked for every page it lists (`pages` in its phsa.toml; `/` for an older one); only when
 //!   each answers below 500 is it started on the site's address, and the
-//!   old one is told to finish what it has and end (its stop file); the new one waits for the
-//!   address. A version that does not start is said in the log and the old one goes on.
+//!   old one is told to finish what it has and end (its stop file). On Linux the engine holds the
+//!   site's listening socket and both versions take from it, so no visitor is refused in between
+//!   ([`Site::socket`]); elsewhere, and for a site built by an older PHS, the new one waits for
+//!   the address, and who comes in that moment is refused. A version that does not start is said in the log and the old one goes on.
 //! - a `.phsa` half copied: read only when its size and time have stayed the same for 2 seconds;
 //!   a broken one is refused by its unpacking, not run.
 //! - the engine itself stopped hard and started again: every run folder left gets its stop
@@ -350,12 +352,19 @@ pub(crate) struct Run {
     pub(crate) dir: PathBuf,
     pub(crate) child: Proc,
     pub(crate) started: Instant,
+    /// Hears where it listens, once it does; none for one handed over (it listened).
+    heard: Option<std::sync::mpsc::Receiver<String>>,
     /// Its errors and output (the log's threads read copies of these), to hand to a newer phs.
     #[cfg(target_os = "linux")]
     pub(crate) pipes: Vec<std::os::fd::OwnedFd>,
 }
 
 impl Run {
+    /// One the engine before `phs serve upgrade` started.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn handed(version: String, dir: PathBuf, child: Proc, started: Instant, pipes: Vec<std::os::fd::OwnedFd>) -> Run {
+        Run { version, dir, child, started, heard: None, pipes }
+    }
     fn stop_file(&self) -> PathBuf {
         self.dir.join("stop")
     }
@@ -371,6 +380,10 @@ pub(crate) struct Site {
     pub(crate) stopping: Vec<(Run, Instant)>,
     failures: u32,
     next_try: Instant,
+    /// The site's listening socket and the address it was made for (Linux; [`Site::socket`]).
+    pub(crate) listener: Option<(String, std::net::TcpListener)>,
+    /// A version that ended before it listened on the engine's socket: it binds its own.
+    alone: Option<String>,
     /// The `.phsa` as last seen (size, time) and since when it has stayed so.
     seen: Option<(String, Instant)>,
     /// A version that did not start: not tried again until the `.phsa` changes.
@@ -654,11 +667,47 @@ impl Site {
         if built.is_none() && file.exists() {
             say(&log, &format!("{}: {} อ่านไม่ได้: ไม่รู้รุ่นที่เริ่มล่าสุด / cannot be read: the last version started is not known", conf.name, file.display()));
         }
-        Site { conf, log, current: None, stopping: Vec::new(), failures: 0, next_try: Instant::now(), seen: None, bad: None, said: String::new(), checked: None, built, info: None, state: State::default() }
+        Site { conf, log, current: None, stopping: Vec::new(), failures: 0, next_try: Instant::now(), listener: None, alone: None, seen: None, bad: None, said: String::new(), checked: None, built, info: None, state: State::default() }
     }
 
-    fn start(&mut self, eng: &Engine, version: &str, dir: &Path, listen: &str, probe: bool) -> Result<(Run, Option<std::sync::mpsc::Receiver<String>>), String> {
-        let c = &self.conf;
+    /// The socket the site listens on, for `version` to take as its standard input. The engine
+    /// keeps it, so visitors who come while versions change (or while a site that died is started
+    /// again) wait in its queue and are answered. `None`: the version binds the address itself.
+    /// What if: built by an older PHS, which does not know of this (its program lacks the name of
+    /// [`phs::server::LISTENER_ENV`]): the socket is closed, or the address would never come free;
+    /// the version running holds the address itself (an older build): it is told to stop and the
+    /// address taken as it comes free, the last time anyone is refused; the address cannot be had:
+    /// the version tries itself and its log says why.
+    #[cfg(target_os = "linux")]
+    fn socket(&mut self, version: &str, program: &Path) -> Option<std::net::TcpListener> {
+        let listen = self.conf.listen.clone();
+        if self.alone.as_deref() == Some(version) || !knows_socket(program) {
+            self.listener = None;
+            return None;
+        }
+        if self.listener.as_ref().is_none_or(|(at, _)| *at != listen) {
+            self.listener = None;
+            let t = Instant::now();
+            let l = loop {
+                match phai_sys::listen::bind(listen.as_str(), phs::server::Config::default().backlog) {
+                    Ok(l) => break l,
+                    Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && t.elapsed() < Duration::from_secs(2) => {
+                        if let Some(old) = &self.current {
+                            old.tell_to_stop();
+                        }
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(_) => return None,
+                }
+            };
+            l.set_nonblocking(true).ok()?;
+            self.listener = Some((listen, l));
+        }
+        self.listener.as_ref()?.1.try_clone().ok()
+    }
+
+    fn start(&mut self, eng: &Engine, version: &str, dir: &Path, listen: &str, probe: bool) -> Result<Run, String> {
+        let c = self.conf.clone();
         #[cfg(unix)]
         let as_root = runs_as_root()?;
         #[cfg(unix)]
@@ -746,6 +795,12 @@ impl Site {
             }
         }
         let _ = eng;
+        #[cfg(target_os = "linux")]
+        if !probe {
+            if let Some(l) = self.socket(version, &program) {
+                cmd.stdin(Stdio::from(std::os::fd::OwnedFd::from(l))).env(phs::server::LISTENER_ENV, "1");
+            }
+        }
         let mut child = cmd.spawn().map_err(|e| format!("{}: {e}", program.display()))?;
         if !probe {
             // which process runs this version: for people looking, and for tests
@@ -767,18 +822,19 @@ impl Site {
             dir: dir.to_path_buf(),
             child: Proc::Started(child),
             started: Instant::now(),
+            heard: Some(rx),
             #[cfg(target_os = "linux")]
             pipes,
         };
-        Ok((run, Some(rx)))
+        Ok(run)
     }
 
     /// The new version on a port of its own, asked for each of its pages (`/` when it lists none):
     /// does it start, and does every page answer below 500? At most [`PROBE_TIME`] in all: a site
     /// whose pages take longer is started on those checked, and the log says how many.
     fn probe(&mut self, eng: &Engine, version: &str, dir: &Path, pages: &[String]) -> Result<usize, String> {
-        let (mut run, rx) = self.start(eng, version, dir, "127.0.0.1:0", true)?;
-        let rx = rx.unwrap();
+        let mut run = self.start(eng, version, dir, "127.0.0.1:0", true)?;
+        let rx = run.heard.take().unwrap();
         let result = (|| {
             let t = Instant::now();
             let addr = loop {
@@ -819,6 +875,15 @@ impl Site {
     }
 
     fn tick(&mut self, eng: &Engine) {
+        self.round(eng);
+        // no version runs and none is about to: visitors are refused at once, not kept waiting in
+        // a queue no one takes from (a site that keeps dying, its .phsa gone)
+        if self.current.is_none() && (self.failures > 1 || Instant::now() >= self.next_try) {
+            self.listener = None;
+        }
+    }
+
+    fn round(&mut self, eng: &Engine) {
         // old versions that have finished: their folders go
         self.stopping.retain_mut(|(run, since)| {
             let done = run.child.try_wait().ok().flatten().is_some();
@@ -856,6 +921,9 @@ impl Site {
         if let Some(run) = &mut self.current {
             if let Ok(Some(status)) = run.child.try_wait() {
                 let quick = run.started.elapsed() < Duration::from_secs(10);
+                if quick && run.heard.as_ref().is_some_and(|rx| rx.try_recv().is_err()) {
+                    self.alone = Some(run.version.clone());
+                }
                 self.failures = if quick { self.failures + 1 } else { 1 };
                 let wait = Duration::from_secs((1u64 << self.failures.min(6)).min(60) / 2);
                 say(&self.log, &format!("{} {} จบเอง ({status}) เริ่มใหม่ใน {} วินาที / ended, starting again in {} s", self.conf.name, run.version, wait.as_secs(), wait.as_secs()));
@@ -992,7 +1060,7 @@ impl Site {
         }
         let listen = self.conf.listen.clone();
         match self.start(eng, &version, &dir, &listen, false) {
-            Ok((run, _)) => {
+            Ok(run) => {
                 if let Some(old) = self.current.take() {
                     old.tell_to_stop();
                     say(&self.log, &format!("{}: เปลี่ยนจาก {} เป็น {version} / switching versions", self.conf.name, old.version));
@@ -1064,6 +1132,21 @@ impl Site {
             let _ = fs::remove_dir_all(&r.dir);
         }
     }
+}
+
+/// Whether a site's program takes the engine's socket: the name it would look for is in it.
+#[cfg(target_os = "linux")]
+fn knows_socket(program: &Path) -> bool {
+    use std::io::BufRead;
+    let Ok(whole) = fs::read(program) else { return false };
+    let (first, rest) = phs::server::LISTENER_ENV.as_bytes().split_first().unwrap();
+    let mut left = &whole[..];
+    while left.skip_until(*first).is_ok_and(|n| n > 0) {
+        if left.starts_with(rest) {
+            return true;
+        }
+    }
+    false
 }
 
 /// How long the check of a new version's pages may take in all.
@@ -1141,6 +1224,7 @@ pub fn serve(eng: &Engine, stop: &std::sync::atomic::AtomicBool) -> Result<(), S
         for gone in sites.keys().filter(|k| !files.contains(k)).cloned().collect::<Vec<_>>() {
             let mut s = sites.remove(&gone).unwrap();
             say(&s.log, &format!("{}: ตั้งค่าถูกเอาออก หยุดเว็บ / settings removed, stopping", s.conf.name));
+            s.listener = None;
             s.stop();
         }
         for f in files {
@@ -1155,14 +1239,17 @@ pub fn serve(eng: &Engine, stop: &std::sync::atomic::AtomicBool) -> Result<(), S
                     continue;
                 }
             };
+            // the same address under new settings: its visitors wait in the queue meanwhile
+            let mut listener = None;
             if let Some(s) = sites.get_mut(&f) {
                 if s.conf != conf {
                     say(&s.log, &format!("{}: ตั้งค่าเปลี่ยน เริ่มใหม่ / settings changed, starting again", s.conf.name));
+                    s.listener = s.listener.take().filter(|(at, _)| *at == conf.listen);
                     s.stop();
-                    sites.remove(&f);
+                    listener = sites.remove(&f).and_then(|s| s.listener);
                 }
             }
-            sites.entry(f.clone()).or_insert_with(|| Site::new(eng, conf));
+            sites.entry(f.clone()).or_insert_with(|| Site { listener, ..Site::new(eng, conf) });
         }
         for s in sites.values_mut() {
             s.tick(eng);
@@ -1185,6 +1272,7 @@ pub fn serve(eng: &Engine, stop: &std::sync::atomic::AtomicBool) -> Result<(), S
         std::thread::sleep(Duration::from_millis(500));
     }
     for s in sites.values_mut() {
+        s.listener = None;
         s.stop();
     }
     let _ = fs::remove_file(&stop_file);

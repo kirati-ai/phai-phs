@@ -28,3 +28,5 @@ phai-alloc = { path = "../../crates/phai-alloc" }
 phai-beneath = { path = "../../../phai-os/crates/phai-beneath" }
 # the wall around a site's process: Landlock, seccomp, NO_NEW_PRIVS (p3)
 phai-box = { path = "../../../phai-os/crates/phai-box" }
+# the listening socket phs serve gives each version of a site
+phs-keep = { path = "../phs-keep" }

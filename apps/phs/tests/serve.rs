@@ -151,6 +151,8 @@ fn serve_keeps_a_site_running_through_crashes_and_new_versions() {
     let (ok, failed) = (ok.load(Ordering::SeqCst), failed.load(Ordering::SeqCst));
     eprintln!("swap: {took:?}, {ok} answered, {failed} not answered while swapping");
     assert!(ok > 50);
+    // Linux: both versions take from the engine's socket. Windows: refused between the two
+    assert!(failed == 0 || !cfg!(target_os = "linux"), "{failed} not answered while swapping");
 
     // the version running and the last one put in, as phs status shows them
     let st = Command::new(phs()).arg("status").arg("--config").arg(&conf).arg("--state").arg(&state).arg("--log").arg(&log).output().unwrap();
@@ -280,6 +282,5 @@ fn serve_keeps_a_site_running_through_crashes_and_new_versions() {
     assert!(asked.success(), "phs serve stop");
     until("the engine ended", 20, || engine.0.try_wait().unwrap().is_some());
     drop(engine);
-    eprintln!("swap: {took:?}, {ok} answered, {failed} not answered while swapping");
     let _ = std::fs::remove_dir_all(&root);
 }

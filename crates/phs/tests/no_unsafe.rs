@@ -6,7 +6,8 @@
 //! processor's AES-NI and PCLMULQDQ for AES-GCM; this test fails the day the deny goes or `unsafe` is
 //! allowed in any other file (phai-os's own test checks the same). phai-gzip is Phai Studio's (read by
 //! path from ../phai-studio, or vendor/phai-studio in a source package) and forbids it. phai-beneath, phai-box, phai-sys, phai-fw,
-//! phai-alloc, phai-ssh and phai-tls call the system (random bytes, the machine's roots) and are not
+//! phai-alloc, phai-ssh, phai-tls and phs-keep call the system (random bytes, the machine's roots, the
+//! listening socket) and are not
 //! on the list.
 
 use std::path::{Path, PathBuf};
