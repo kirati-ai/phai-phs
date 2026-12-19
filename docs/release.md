@@ -33,7 +33,9 @@
       `id phs` มี, `ls -ld /etc/phs/sites /var/lib/phs/run /var/log/phs` เป็น 0750 0711 0750
    2. วาง `.phsa` ของร้านไผ่ (`phs pack --sign`) และ `/etc/phs/sites/raan-phai.toml` (จาก example.toml.off, chmod 600) แล้ว curl หน้าแรก:
       มีลายเซ็นท้ายหน้า
-   3. รัน `sh install.sh` อีกครั้งด้วยชุดใหม่ระหว่างวนยิง `phs bench` ไปที่เว็บ: ไม่มีคำขอผิด
+   3. รัน `sh install.sh` อีกครั้งด้วยชุดใหม่ระหว่างวนยิง `phs bench` ไปที่เว็บ: ไม่มีคำขอผิด และ pid ของเว็บ (`/var/lib/phs/run/<เว็บ>/*/pid`) ไม่เปลี่ยน
+      (จาก 0.3.1 หรือเก่ากว่า engine รับช่วงต่อไม่ได้ จึงรีสตาร์ต: มีคำขอผิดได้ครั้งนั้น)
+      เทสต์ `apps/phs/tests/upgrade.rs` และ `serve.rs` รันใน VM ได้ด้วย `PHS_TEST_BIN=<ที่อยู่ phs>` ในนามผู้ใช้ที่ไม่ใช่ root
    4. `sh install.sh --uninstall`: บริการและ `phs` หายไป เว็บและข้อมูลยังอยู่; `--purge`: หมด รวมผู้ใช้ `phs`
    5. ไม่ใช้ root: `sh install.sh` ได้ `~/.local/bin/phs`, `phs new a && cd a && phs dev` เปิดหน้าได้
    **Windows:** แตก zip ในโฟลเดอร์ว่างบนเครื่องที่ไม่มี Rust, `phs.exe --version` และรันตัวอย่างที่ build แล้วด้วย phs.exe ตัวนั้น

@@ -177,7 +177,7 @@ The plan in detail is in [docs/blueprint.md](docs/blueprint.md) section 6.1; how
 2. **Defense in depth:** if one layer fails, the next still limits the damage: language → protocol → browser → operating system.
 3. **Least privilege:** each site runs as its own user, never root, and reaches only its own files.
 4. **Fail closed:** an ambiguous request is refused, not interpreted into passing.
-5. **Memory safety throughout:** every PHS crate and every site `phs new` creates declares `#![forbid(unsafe_code)]`.
+5. **Memory safety throughout:** every PHS crate a visitor's data reaches and every site `phs new` creates declares `#![forbid(unsafe_code)]`.
 6. **Minimal outside dependencies:** no crates from outside; everything builds offline, reducing supply-chain risk.
 7. **No dynamic code execution:** no `eval`, no deserialising data back into objects (unserialize), and no loading libraries at run time.
 

@@ -7,7 +7,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-const PHS: &str = env!("CARGO_BIN_EXE_phs");
+/// `phs`: the one just built, or PHS_TEST_BIN on a test machine it was copied to.
+fn phs() -> &'static str {
+    static AT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    AT.get_or_init(|| std::env::var("PHS_TEST_BIN").unwrap_or_else(|_| env!("CARGO_BIN_EXE_phs").into()))
+}
 
 fn get(addr: &str, path: &str) -> Option<String> {
     use std::io::{Read, Write};
@@ -34,7 +38,7 @@ fn until(what: &str, secs: u64, mut f: impl FnMut() -> bool) {
 fn pack(site: &Path, version: &str, out: &Path) {
     std::fs::write(site.join("public/version.txt"), version).unwrap();
     let tmp = out.with_extension("new");
-    let st = Command::new(PHS).args(["pack"]).arg(site).args(["--program", PHS, "--out"]).arg(&tmp).status().unwrap();
+    let st = Command::new(phs()).args(["pack"]).arg(site).args(["--program", phs(), "--out"]).arg(&tmp).status().unwrap();
     assert!(st.success());
     // copied in as one: a rename
     std::fs::rename(&tmp, out).unwrap();
@@ -78,7 +82,7 @@ fn serve_keeps_a_site_running_through_crashes_and_new_versions() {
     std::fs::write(conf.join("sites/t.toml"), format!("listen = \"{addr}\"\nthreads = 2\n")).unwrap();
 
     let start_engine = || {
-        Command::new(PHS)
+        Command::new(phs())
             .arg("serve")
             .arg("--config")
             .arg(&conf)
@@ -110,10 +114,10 @@ fn serve_keeps_a_site_running_through_crashes_and_new_versions() {
 
     // a second engine on the same folders never takes the first one's sites: refused at once, or
     // (a second piped log of Apache, --until-stdin-closes) waits, and ends with its pipe
-    let again = Command::new(PHS).arg("serve").arg("--config").arg(&conf).arg("--state").arg(&state).arg("--log").arg(&log).stdin(Stdio::null()).output().unwrap();
+    let again = Command::new(phs()).arg("serve").arg("--config").arg(&conf).arg("--state").arg(&state).arg("--log").arg(&log).stdin(Stdio::null()).output().unwrap();
     assert!(!again.status.success() && String::from_utf8_lossy(&again.stderr).contains("another phs serve"), "{again:?}");
     let t = Instant::now();
-    let piped = Command::new(PHS).arg("serve").arg("--config").arg(&conf).arg("--state").arg(&state).arg("--log").arg(&log).arg("--until-stdin-closes").stdin(Stdio::null()).output().unwrap();
+    let piped = Command::new(phs()).arg("serve").arg("--config").arg(&conf).arg("--state").arg(&state).arg("--log").arg(&log).arg("--until-stdin-closes").stdin(Stdio::null()).output().unwrap();
     assert!(piped.status.success() && t.elapsed() < Duration::from_secs(10), "{piped:?}");
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!(get(&addr, "/version.txt").as_deref(), Some("1"), "the first engine's site was stopped");
@@ -149,7 +153,7 @@ fn serve_keeps_a_site_running_through_crashes_and_new_versions() {
     assert!(ok > 50);
 
     // the version running and the last one put in, as phs status shows them
-    let st = Command::new(PHS).arg("status").arg("--config").arg(&conf).arg("--state").arg(&state).arg("--log").arg(&log).output().unwrap();
+    let st = Command::new(phs()).arg("status").arg("--config").arg(&conf).arg("--state").arg(&state).arg("--log").arg(&log).output().unwrap();
     let said = String::from_utf8_lossy(&st.stdout).into_owned();
     assert!(st.status.success() && said.contains("t: รันรุ่นเว็บ") && said.contains("ตรวจ 2 หน้าก่อนเริ่ม") && said.contains("the last one put in is this one"), "{said}");
 
@@ -158,8 +162,8 @@ fn serve_keeps_a_site_running_through_crashes_and_new_versions() {
     let put = |version: &str| {
         std::fs::write(site.join("public/version.txt"), version).unwrap();
         let file = root.join("put.phsa");
-        assert!(Command::new(PHS).args(["pack"]).arg(&site).args(["--program", PHS, "--out"]).arg(&file).status().unwrap().success());
-        let mut c = Command::new(PHS)
+        assert!(Command::new(phs()).args(["pack"]).arg(&site).args(["--program", phs(), "--out"]).arg(&file).status().unwrap().success());
+        let mut c = Command::new(phs())
             .args(["put", "t", "-", "--wait", "60", "--config"])
             .arg(&conf)
             .arg("--state")
@@ -177,11 +181,11 @@ fn serve_keeps_a_site_running_through_crashes_and_new_versions() {
     assert!(ok && said.contains("now running build"), "{said}");
     assert_eq!(get(&addr, "/version.txt").as_deref(), Some("2p"));
     // not the site's own archive, nothing, a site not on this machine: refused before anything moves
-    let not_t = Command::new(PHS).args(["put", "t", "-", "--config"]).arg(&conf).arg("--state").arg(&state).stdin(Stdio::null()).output().unwrap();
+    let not_t = Command::new(phs()).args(["put", "t", "-", "--config"]).arg(&conf).arg("--state").arg(&state).stdin(Stdio::null()).output().unwrap();
     assert!(!not_t.status.success() && String::from_utf8_lossy(&not_t.stderr).contains("nothing came"));
-    let other = Command::new(PHS).args(["put", "nosuch", "-", "--config"]).arg(&conf).arg("--state").arg(&state).stdin(Stdio::null()).output().unwrap();
+    let other = Command::new(phs()).args(["put", "nosuch", "-", "--config"]).arg(&conf).arg("--state").arg(&state).stdin(Stdio::null()).output().unwrap();
     assert!(!other.status.success() && String::from_utf8_lossy(&other.stderr).contains("no such site"));
-    let odd = Command::new(PHS).args(["put", "../t", "-", "--config"]).arg(&conf).arg("--state").arg(&state).stdin(Stdio::null()).output().unwrap();
+    let odd = Command::new(phs()).args(["put", "../t", "-", "--config"]).arg(&conf).arg("--state").arg(&state).stdin(Stdio::null()).output().unwrap();
     assert!(!odd.status.success() && String::from_utf8_lossy(&odd.stderr).contains("bad site name"));
     assert_eq!(get(&addr, "/version.txt").as_deref(), Some("2p"));
 
@@ -192,7 +196,7 @@ fn serve_keeps_a_site_running_through_crashes_and_new_versions() {
     assert!(!ok && said.contains("refused") && said.contains("/boom"), "{said}");
     assert!(std::fs::read_to_string(log.join("t.log")).unwrap_or_default().contains("page /boom answered 500"));
     assert_eq!(get(&addr, "/version.txt").as_deref(), Some("2p"), "a version whose page answers 500 ran");
-    let st = Command::new(PHS).arg("status").arg("--config").arg(&conf).arg("--state").arg(&state).arg("--log").arg(&log).output().unwrap();
+    let st = Command::new(phs()).arg("status").arg("--config").arg(&conf).arg("--state").arg(&state).arg("--log").arg(&log).output().unwrap();
     let said = String::from_utf8_lossy(&st.stdout).into_owned();
     assert!(said.contains("ถูกปฏิเสธ") && said.contains("/boom"), "{said}");
     std::fs::remove_file(site.join("public/boom.txt")).unwrap();
@@ -205,12 +209,12 @@ fn serve_keeps_a_site_running_through_crashes_and_new_versions() {
     assert!(text.contains("phsa"), "{text}");
 
     // keys on the machine: only signed versions run (p4)
-    let keys_made = Command::new(PHS).args(["key", "new", "owner"]).arg(root.join("mykeys")).status().unwrap();
+    let keys_made = Command::new(phs()).args(["key", "new", "owner"]).arg(root.join("mykeys")).status().unwrap();
     assert!(keys_made.success());
     let signed = |version: &str| {
         std::fs::write(site.join("public/version.txt"), version).unwrap();
         let tmp = phsa.with_extension("new");
-        let st = Command::new(PHS).args(["pack"]).arg(&site).args(["--program", PHS, "--out"]).arg(&tmp).arg("--sign").arg(root.join("mykeys/owner.key")).status().unwrap();
+        let st = Command::new(phs()).args(["pack"]).arg(&site).args(["--program", phs(), "--out"]).arg(&tmp).arg("--sign").arg(root.join("mykeys/owner.key")).status().unwrap();
         assert!(st.success());
         tmp
     };
@@ -272,7 +276,7 @@ fn serve_keeps_a_site_running_through_crashes_and_new_versions() {
     std::fs::remove_file(conf.join("sites/t.toml")).unwrap();
     until("stopped", 40, || get(&addr, "/version.txt").is_none());
     // `phs serve stop`: the engine ends by itself
-    let asked = Command::new(PHS).args(["serve", "stop", "--config"]).arg(&conf).arg("--state").arg(&state).arg("--log").arg(&log).status().unwrap();
+    let asked = Command::new(phs()).args(["serve", "stop", "--config"]).arg(&conf).arg("--state").arg(&state).arg("--log").arg(&log).status().unwrap();
     assert!(asked.success(), "phs serve stop");
     until("the engine ended", 20, || engine.0.try_wait().unwrap().is_some());
     drop(engine);

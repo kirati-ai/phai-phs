@@ -1,0 +1,10 @@
+[package]
+name = "phs-keep"
+description = "Children and pipes kept while a program is replaced by its newer self in the same process (phs serve upgrade)"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+authors.workspace = true
+license-file.workspace = true
+
+[dependencies]

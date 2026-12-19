@@ -20,6 +20,7 @@ mod conf;
 mod convert;
 mod deploy;
 mod gate;
+mod handover;
 mod phsa;
 mod serve;
 mod sign;
@@ -46,6 +47,7 @@ const USAGE: &str = "ภาษาไผ่ · PHS (Phai Hypertext Server)
                                  / build, sign, send to the server Cargo.toml names, wait until it runs or is refused
   phs put SITE [FILE | -] [--wait S]   (บนเซิร์ฟเวอร์) วางรุ่นใหม่แล้วรอ phs serve / (on the server) put a version in and wait
   phs serve stop [--config /etc/phs]     ให้ทุกเว็บตอบที่ค้างให้จบแล้วหยุด / every site finishes its answers, then stops
+  phs serve upgrade [--config /etc/phs]  (Linux) phs ตัวใหม่รับช่วงต่อ เว็บไม่หยุด / the new phs takes over, no site stops
   phs status [--config /etc/phs]  แต่ละเว็บรันรุ่นไหน รุ่นล่าสุดที่วางถูกรับหรือไม่ เพราะอะไร แล้วใครถูกปฏิเสธ ใครยิงหนัก
                                   (phs serve status เหมือนกัน) / each site's version running, the last one put in and
                                   what became of it, then refusals, who presses hardest, what is scanned for
@@ -170,6 +172,7 @@ fn main() -> ExitCode {
             None => Err("phs verify FILE.phsa [KEYS_DIR]".into()),
         },
         "serve" if rest.first().map(String::as_str) == Some("stop") => serve::Engine::from_args(rest).and_then(|e| serve::ask_to_stop(&e, Duration::from_secs(30))),
+        "serve" if rest.first().map(String::as_str) == Some("upgrade") => serve::Engine::from_args(rest).and_then(|e| handover::ask(&e, Duration::from_secs(60))),
         "serve" if rest.first().map(String::as_str) == Some("status") => serve::Engine::from_args(rest).and_then(|e| {
             status::versions(&e.state)?;
             status::status(&e.log)

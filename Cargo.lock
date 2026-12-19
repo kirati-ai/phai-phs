@@ -24,7 +24,7 @@ version = "1.0.0"
 
 [[package]]
 name = "phai-gzip"
-version = "0.2.28"
+version = "0.1.0"
 
 [[package]]
 name = "phai-http"
@@ -74,6 +74,7 @@ dependencies = [
  "phs",
  "phs-compile",
  "phs-convert",
+ "phs-keep",
 ]
 
 [[package]]
@@ -87,3 +88,7 @@ dependencies = [
  "phs",
  "phs-compile",
 ]
+
+[[package]]
+name = "phs-keep"
+version = "0.3.1"

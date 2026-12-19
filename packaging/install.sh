@@ -16,11 +16,11 @@
 # DESTDIR=/some/root: the files only, under that root, no user, no service started (for packages
 # and tests).
 #
-# Upgrading: the new phs is written beside the old and renamed over it (a running phs keeps its own
-# copy), then the service restarts: phs serve stops every site and starts it again, so a visitor in
-# that moment may be refused (7 of 4,734 requests on Alpine-Phai, 2026-12-18). A site's own new
-# .phsa is different: its new version starts before the old one stops, and no one is dropped
-# (docs/start.md).
+# Upgrading: the new phs is written beside the old and renamed over it, then the running phs serve
+# becomes the new one in its own process (phs serve upgrade): no site stops. An engine too old to do
+# that (0.3.1 and before), or one that cannot, is restarted as a service: its sites stop and start
+# again, and a visitor in that moment may be refused. Changed limits in the service's own file take
+# effect at its next restart.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -31,7 +31,7 @@ for a in "$@"; do
     case "$a" in
         --uninstall) uninstall=1 ;;
         --purge) purge=1; uninstall=1 ;;
-        -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
         *) echo "phs: ไม่รู้จัก $a / unknown option $a (--uninstall, --purge)"; exit 2 ;;
     esac
 done
@@ -178,6 +178,11 @@ for f in nginx-phs.conf apache-phs.conf LICENSE NOTICE; do
     fi
 done
 
+# the running engine becomes the new phs; no: it is not running, or cannot (phs says why)
+take_over() {
+    "$bin" serve upgrade --config /etc/phs
+}
+
 how="$shown_bin serve --config /etc/phs"
 if [ -n "$dest" ]; then
     # packages and tests: both services laid out, nothing started
@@ -191,13 +196,13 @@ elif has_systemd; then
     chmod 0644 /etc/systemd/system/phs.service
     systemctl daemon-reload
     systemctl enable phs >/dev/null
-    systemctl restart phs
+    take_over || systemctl restart phs
     how="systemctl status phs"
 elif has_openrc; then
     sed "s#/usr/bin/phs#$shown_bin#g" "$here/phs.openrc" > /etc/init.d/phs
     chmod 0755 /etc/init.d/phs
     rc-update add phs default >/dev/null
-    rc-service phs restart
+    take_over || rc-service phs restart
     how="rc-service phs status"
 else
     say "phs: ไม่พบ systemd หรือ OpenRC: เริ่มเองด้วย / no systemd or OpenRC: start it with"

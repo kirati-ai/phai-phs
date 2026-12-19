@@ -6,7 +6,7 @@
 # A source package that builds alone carries them in vendor/ (tools/package.sh).
 [workspace]
 resolver = "2"
-members = ["crates/phs", "crates/phs-compile", "apps/phs", "crates/phs-convert", "crates/phai-alloc"]
+members = ["crates/phs", "crates/phs-compile", "apps/phs", "crates/phs-convert", "crates/phai-alloc", "crates/phs-keep"]
 # the fuzzer needs phai-os's phai-fuzz beside this folder, phs-db Phai Studio's phai-data: workspaces of
 # their own, so a clone of phai-phs alone builds and tests everything else
 exclude = ["apps/phs-fuzz", "crates/phs-db", "crates/phs-form", "crates/phs-convert-db"]

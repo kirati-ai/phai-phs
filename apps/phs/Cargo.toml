@@ -22,6 +22,8 @@ phai-crypto = { path = "../../../phai-os/crates/phai-crypto" }
 phai-sys = { path = "../../../phai-os/crates/phai-sys" }
 # phs convert: PHP read by our own reader (phs_blueprint พ4)
 phs-convert = { path = "../../crates/phs-convert" }
+# phs serve upgrade: the sites kept while the engine is replaced (Linux)
+phs-keep = { path = "../../crates/phs-keep" }
 
 [dev-dependencies]
 # the firewall lines are checked by phai-fw's own reader

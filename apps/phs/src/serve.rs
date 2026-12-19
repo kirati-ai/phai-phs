@@ -14,6 +14,9 @@
 //!   a broken one is refused by its unpacking, not run.
 //! - the engine itself stopped hard and started again: every run folder left gets its stop
 //!   file, so a site still running from before finishes and frees its address for the new one.
+//! - phs itself replaced by a newer one (`phs serve upgrade`, what install.sh asks; Linux): the
+//!   engine becomes the new program in the same process (execve), so every site goes on answering,
+//!   is still its child, and still writes to its log (handover.rs).
 //! - a site's settings removed: the site is stopped; changed: started again with the new ones.
 //! - logs that would grow for months: each site's output goes through the engine into
 //!   `/var/log/phs/<name>.log`, which is turned to `.log.1` past `log_max_mb` (10).
@@ -23,7 +26,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -219,7 +222,7 @@ pub fn site_conf(file: &Path, state: &Path) -> Result<SiteConf, String> {
 }
 
 /// A site's log: the engine writes it, so it can turn it over while the site runs.
-struct Log {
+pub(crate) struct Log {
     path: PathBuf,
     file: Option<fs::File>,
     size: u64,
@@ -272,16 +275,16 @@ fn stamp() -> String {
     format!("{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02}", rem / 3600, rem % 3600 / 60, rem % 60)
 }
 
-type SharedLog = Arc<Mutex<Log>>;
+pub(crate) type SharedLog = Arc<Mutex<Log>>;
 
-fn say(log: &SharedLog, text: &str) {
+pub(crate) fn say(log: &SharedLog, text: &str) {
     eprintln!("phs: {text}");
     log.lock().unwrap_or_else(|e| e.into_inner()).line(&format!("[phs] {text}"));
 }
 
 /// Sends a child's output into the log, a line at a time; `addr` hears the line that says where
 /// it listens.
-fn pipe_to_log(r: impl std::io::Read + Send + 'static, log: SharedLog, tag: String, addr: Option<std::sync::mpsc::Sender<String>>) {
+pub(crate) fn pipe_to_log(r: impl std::io::Read + Send + 'static, log: SharedLog, tag: String, addr: Option<std::sync::mpsc::Sender<String>>) {
     std::thread::spawn(move || {
         let mut r = BufReader::new(r);
         let mut buf = Vec::new();
@@ -304,27 +307,68 @@ fn pipe_to_log(r: impl std::io::Read + Send + 'static, log: SharedLog, tag: Stri
     });
 }
 
-struct Run {
-    version: String,
-    dir: PathBuf,
-    child: Child,
-    started: Instant,
+/// A site's process: started by this engine, or by the one it was before `phs serve upgrade`.
+pub(crate) enum Proc {
+    Started(Child),
+    #[cfg(target_os = "linux")]
+    Kept(phs_keep::Kept),
+}
+
+impl Proc {
+    #[cfg(target_os = "linux")]
+    pub(crate) fn id(&self) -> u32 {
+        match self {
+            Proc::Started(c) => c.id(),
+            Proc::Kept(k) => k.id(),
+        }
+    }
+    fn try_wait(&mut self) -> std::io::Result<Option<ExitStatus>> {
+        match self {
+            Proc::Started(c) => c.try_wait(),
+            #[cfg(target_os = "linux")]
+            Proc::Kept(k) => k.try_wait(),
+        }
+    }
+    pub(crate) fn wait(&mut self) -> std::io::Result<ExitStatus> {
+        match self {
+            Proc::Started(c) => c.wait(),
+            #[cfg(target_os = "linux")]
+            Proc::Kept(k) => k.wait(),
+        }
+    }
+    fn kill(&mut self) -> std::io::Result<()> {
+        match self {
+            Proc::Started(c) => c.kill(),
+            #[cfg(target_os = "linux")]
+            Proc::Kept(k) => k.kill(),
+        }
+    }
+}
+
+pub(crate) struct Run {
+    pub(crate) version: String,
+    pub(crate) dir: PathBuf,
+    pub(crate) child: Proc,
+    pub(crate) started: Instant,
+    /// Its errors and output (the log's threads read copies of these), to hand to a newer phs.
+    #[cfg(target_os = "linux")]
+    pub(crate) pipes: Vec<std::os::fd::OwnedFd>,
 }
 
 impl Run {
     fn stop_file(&self) -> PathBuf {
         self.dir.join("stop")
     }
-    fn tell_to_stop(&self) {
+    pub(crate) fn tell_to_stop(&self) {
         let _ = fs::write(self.stop_file(), b"stop\n");
     }
 }
 
-struct Site {
-    conf: SiteConf,
-    log: SharedLog,
-    current: Option<Run>,
-    stopping: Vec<(Run, Instant)>,
+pub(crate) struct Site {
+    pub(crate) conf: SiteConf,
+    pub(crate) log: SharedLog,
+    pub(crate) current: Option<Run>,
+    pub(crate) stopping: Vec<(Run, Instant)>,
     failures: u32,
     next_try: Instant,
     /// The `.phsa` as last seen (size, time) and since when it has stayed so.
@@ -341,7 +385,7 @@ struct Site {
     info: Option<(String, phsa::Info)>,
     /// What `phs serve status` shows: the version running, and the last one put in and what
     /// became of it.
-    state: State,
+    pub(crate) state: State,
 }
 
 /// A site's versions as `phs serve status` shows them (`run/<site>/.status`).
@@ -394,7 +438,7 @@ fn unix_now() -> i64 {
 /// Which `.phsa` this is: its time to the nanosecond, its size and (on Unix) its inode, so a new
 /// file of the same size copied in within the same second is still seen as new (PHS-MED-03). A
 /// file made to look the same in all of them is still checked before it runs: at the next start.
-fn version_of(phsa: &Path) -> Option<String> {
+pub(crate) fn version_of(phsa: &Path) -> Option<String> {
     let m = fs::metadata(phsa).ok()?;
     let t = m.modified().ok()?.duration_since(SystemTime::UNIX_EPOCH).ok()?;
     #[cfg(unix)]
@@ -447,7 +491,7 @@ fn write_built(f: &Path, built: i64) -> std::io::Result<()> {
 }
 
 /// Written beside and renamed into place, root's alone (0600).
-fn write_whole(f: &Path, text: &str) -> std::io::Result<()> {
+pub(crate) fn write_whole(f: &Path, text: &str) -> std::io::Result<()> {
     let tmp = f.with_extension("tmp");
     let mut o = fs::OpenOptions::new();
     o.write(true).create(true).truncate(true);
@@ -603,6 +647,16 @@ fn site_env(cmd: &mut Command, data: &Path, wall: &str, test_site: Option<String
 }
 
 impl Site {
+    pub(crate) fn new(eng: &Engine, conf: SiteConf) -> Site {
+        let log = Arc::new(Mutex::new(Log::new(eng.log.join(format!("{}.log", conf.name)), eng.log_max)));
+        let file = built_file(&eng.state, &conf.name);
+        let built = read_built(&file);
+        if built.is_none() && file.exists() {
+            say(&log, &format!("{}: {} อ่านไม่ได้: ไม่รู้รุ่นที่เริ่มล่าสุด / cannot be read: the last version started is not known", conf.name, file.display()));
+        }
+        Site { conf, log, current: None, stopping: Vec::new(), failures: 0, next_try: Instant::now(), seen: None, bad: None, said: String::new(), checked: None, built, info: None, state: State::default() }
+    }
+
     fn start(&mut self, eng: &Engine, version: &str, dir: &Path, listen: &str, probe: bool) -> Result<(Run, Option<std::sync::mpsc::Receiver<String>>), String> {
         let c = &self.conf;
         #[cfg(unix)]
@@ -699,9 +753,24 @@ impl Site {
         }
         let tag = if probe { format!("{} {version} ลอง", c.name) } else { format!("{} {version}", c.name) };
         let (tx, rx) = std::sync::mpsc::channel();
-        pipe_to_log(child.stderr.take().unwrap(), self.log.clone(), tag.clone(), Some(tx));
-        pipe_to_log(child.stdout.take().unwrap(), self.log.clone(), tag, None);
-        Ok((Run { version: version.to_string(), dir: dir.to_path_buf(), child, started: Instant::now() }, Some(rx)))
+        let (err, out) = (child.stderr.take().unwrap(), child.stdout.take().unwrap());
+        // no copy (too many files open): this site runs, and an upgrade restarts the service
+        #[cfg(target_os = "linux")]
+        let pipes = {
+            use std::os::fd::AsFd;
+            [err.as_fd().try_clone_to_owned(), out.as_fd().try_clone_to_owned()].into_iter().flatten().collect()
+        };
+        pipe_to_log(err, self.log.clone(), tag.clone(), Some(tx));
+        pipe_to_log(out, self.log.clone(), tag, None);
+        let run = Run {
+            version: version.to_string(),
+            dir: dir.to_path_buf(),
+            child: Proc::Started(child),
+            started: Instant::now(),
+            #[cfg(target_os = "linux")]
+            pipes,
+        };
+        Ok((run, Some(rx)))
     }
 
     /// The new version on a port of its own, asked for each of its pages (`/` when it lists none):
@@ -979,7 +1048,7 @@ impl Site {
     }
 
     /// Stops it: told to finish, then ended if it will not.
-    fn stop(&mut self) {
+    pub(crate) fn stop(&mut self) {
         let mut runs: Vec<Run> = self.stopping.drain(..).map(|(r, _)| r).collect();
         runs.extend(self.current.take());
         for r in &runs {
@@ -1029,6 +1098,12 @@ pub fn engine_lock(eng: &Engine) -> Result<Option<fs::File>, String> {
 }
 
 pub fn serve(eng: &Engine, stop: &std::sync::atomic::AtomicBool) -> Result<(), String> {
+    // which program this is, now: once a newer one is renamed over it the system only knows the
+    // old one, "(deleted)"
+    let me = std::env::current_exe().ok();
+    // the sites of the engine this process was before `phs serve upgrade`: kept as they run
+    let mut sites: BTreeMap<PathBuf, Site> = crate::handover::take(eng);
+    let mine: Vec<PathBuf> = sites.values().flat_map(|s| s.current.iter().map(|r| r.dir.clone())).collect();
     for d in [eng.state.join("run"), eng.state.join("sites"), eng.state.join("data"), eng.log.clone()] {
         fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;
     }
@@ -1036,20 +1111,23 @@ pub fn serve(eng: &Engine, stop: &std::sync::atomic::AtomicBool) -> Result<(), S
     if let Ok(sites) = fs::read_dir(eng.state.join("run")) {
         for s in sites.flatten() {
             for v in fs::read_dir(s.path()).into_iter().flatten().flatten() {
-                if v.path().is_dir() {
+                if v.path().is_dir() && !mine.contains(&v.path()) {
                     let _ = fs::write(v.path().join("stop"), b"stop\n");
                 }
             }
         }
     }
     let left_from_before = Instant::now();
-    let mut sites: BTreeMap<PathBuf, Site> = BTreeMap::new();
+    crate::handover::say_ready(eng);
     eprintln!("phs: serve {} (state {}, log {})", eng.config.display(), eng.state.display(), eng.log.display());
     // `phs serve stop` leaves this file: every site is told to finish what it is answering and
     // end, then phs ends (the service's stop; the audit of 2026-12-12: a plain kill gave the
     // sites no time). SIGTERM and SIGINT do the same (phai_sys::signal; Fable's review F-21)
     let stop_file = eng.state.join("stop");
-    let _ = fs::remove_file(&stop_file);
+    // one left from before this start; one that came while phs was being replaced is obeyed
+    if mine.is_empty() {
+        let _ = fs::remove_file(&stop_file);
+    }
     while !stop.load(std::sync::atomic::Ordering::SeqCst) {
         if stop_file.exists() || phai_sys::signal::term_asked() {
             eprintln!("phs: serve stop: หยุดทุกเว็บ / stopping every site");
@@ -1084,15 +1162,7 @@ pub fn serve(eng: &Engine, stop: &std::sync::atomic::AtomicBool) -> Result<(), S
                     sites.remove(&f);
                 }
             }
-            sites.entry(f.clone()).or_insert_with(|| {
-                let log = Arc::new(Mutex::new(Log::new(eng.log.join(format!("{}.log", conf.name)), eng.log_max)));
-                let file = built_file(&eng.state, &conf.name);
-                let built = read_built(&file);
-                if built.is_none() && file.exists() {
-                    say(&log, &format!("{}: {} อ่านไม่ได้: ไม่รู้รุ่นที่เริ่มล่าสุด / cannot be read: the last version started is not known", conf.name, file.display()));
-                }
-                Site { conf, log, current: None, stopping: Vec::new(), failures: 0, next_try: Instant::now(), seen: None, bad: None, said: String::new(), checked: None, built, info: None, state: State::default() }
-            });
+            sites.entry(f.clone()).or_insert_with(|| Site::new(eng, conf));
         }
         for s in sites.values_mut() {
             s.tick(eng);
@@ -1110,6 +1180,8 @@ pub fn serve(eng: &Engine, stop: &std::sync::atomic::AtomicBool) -> Result<(), S
                 }
             }
         }
+        // a newer phs was put in this one's place: become it (returns only when it cannot)
+        crate::handover::upgrade_if_asked(eng, me.as_deref(), &mut sites);
         std::thread::sleep(Duration::from_millis(500));
     }
     for s in sites.values_mut() {
