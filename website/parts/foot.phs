@@ -4,11 +4,11 @@
       <img src="<?= BUILD.asset("/logo-3d.svg") ?>" alt="<?t "ภาษาไผ่ · PHS" | "PHS" ?>" width="180" height="97">
       <div>
         <?th ?>
-        <p class="foot-lead">ภาษาไผ่ · PHS เป็นวิทยาทาน: ใช้ฟรีทุกงาน ซอร์สโค้ดเปิดให้อ่านและเรียน (ใบอนุญาตไผ่ 1.1: ของที่สร้างด้วย PHS ขายได้ฟรี ทุกหน้าที่เว็บส่งออกไปมีลายเซ็นของ PHS) พัฒนาโดยครอบครัวไผ่ของ <a href="https://www.monrak.net/">Monrak Net</a>
+        <p class="foot-lead">ภาษาไผ่ · PHS เป็นวิทยาทาน: ใช้ฟรีทุกงาน ซอร์สโค้ดเปิดให้อ่านและเรียน พัฒนาโดยครอบครัวไผ่ของ <a href="https://www.monrak.net/">Monrak Net</a>
         เราได้เรียนรู้มากมายจากซอฟต์แวร์ของคนอื่น จึงให้ซอฟต์แวร์ตระกูลไผ่คืนกลับไป</p>
         <p class="foot-note">ตอนนี้เป็น<b>รุ่นทดสอบ <?= version().0 ?></b> ยังไม่ออกรุ่นจริง ทุกการเปลี่ยนแปลงและการแก้บั๊กบันทึกพร้อมวันที่ใน <a href="/changes">ความเปลี่ยนแปลง</a></p>
         <?en ?>
-        <p class="foot-lead">PHS is given as a gift: free for any work, its source open to read and to learn from (the Phai License 1.1: what you make with PHS you may sell, and every page a site sends carries PHS's signature), made by the Phai family of <a href="https://www.monrak.net/">Monrak Net</a>.
+        <p class="foot-lead">PHS is given as a gift: free for any work, its source open to read and to learn from, made by the Phai family of <a href="https://www.monrak.net/">Monrak Net</a>.
         We have learned so much from other people's software; the Phai family of software is our way of giving back.</p>
         <p class="foot-note">This is <b>test version <?= version().0 ?></b>, not released yet. Every change and every fix is written down with its date in <a href="/changes">Changes</a>.</p>
         <?/lang ?>
@@ -28,6 +28,7 @@
         <h4><?t "เรียน" | "Learn" ?></h4>
         <a href="/manual/start"><?t "ภาษาไผ่คืออะไร" | "What PHS is" ?></a>
         <a href="/manual/install"><?t "ติดตั้ง" | "Install" ?></a>
+        <a href="/manual/studio"><?t "ลากวางด้วยสตูดิโอไผ่" | "Drag and drop in Phai Studio" ?></a>
         <a href="/manual/tutorial"><?t "ร้านแรก ทีละขั้น" | "A first shop" ?></a>
         <a href="/manual/rust-01"><?t "เรียน Rust 11 บท" | "Rust in 11 lessons" ?></a>
       </div>
@@ -39,7 +40,8 @@
       </div>
       <div>
         <h4><?t "สิทธิ์" | "Rights" ?></h4>
-        <span><?t "ใบอนุญาตไผ่ 1.1 (ใช้ฟรี ลายเซ็นท้ายหน้า)" | "Phai License 1.1 (free to use, the signature at the end of each page)" ?></span>
+        <span><?t "ใบอนุญาตไผ่ 1.1: ใช้ฟรี ของที่สร้างขายได้ ลายเซ็นท้ายหน้าคงอยู่" | "Phai License 1.1: free to use, what you make is yours to sell, the signature at the end of each page stays" ?></span>
+        <span><?t "ชุดที่ดาวน์โหลดแจกต่อได้โดยไม่แก้ แก้ตัว PHS แล้วแจกต้องได้รับอนุญาต" | "The downloads may be passed on unchanged; giving out a changed PHS needs permission" ?></span>
         <span><?t "ชื่อและโลโก้ภาษาไผ่ เป็นของ Monrak Net" | "The PHS name and logo belong to Monrak Net" ?></span>
       </div>
     </div>

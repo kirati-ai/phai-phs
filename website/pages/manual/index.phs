@@ -16,6 +16,7 @@
 <div class="cards">
   <a class="card" href="/manual/start"><b><?t "ภาษาไผ่คืออะไร" | "What is PHS" ?></b><span><?t "ทำอะไรได้ ต่างจากภาษาเว็บอื่นตรงไหน และเร็วแค่ไหน" | "What it does, how it differs from other web languages, and how fast it is" ?></span></a>
   <a class="card" href="/manual/install"><b><?t "ติดตั้ง" | "Install" ?></b><span><?t "เครื่องที่เขียนต้องมีอะไร และเซิร์ฟเวอร์ต้องมีอะไร (แทบไม่มีเลย)" | "What your own machine needs, and what the server needs (next to nothing)" ?></span></a>
+  <a class="card" href="/manual/studio"><b><?t "เขียนจากไหน: สตูดิโอไผ่" | "Where to write: Phai Studio" ?></b><span><?t "ลากปุ่มและตารางลงหน้า ได้ออกมาเป็น PHS หรือพิมพ์เองก็ได้" | "Drag buttons and tables onto a page and get PHS, or type it yourself" ?></span></a>
   <a class="card" href="/manual/tutorial"><b><?t "ร้านแรก ทีละขั้น" | "A first shop, step by step" ?></b><span><?t "ทำร้านค้าเล็ก ๆ มีหน้ารายการ หน้าสินค้า และฟอร์มสั่งซื้อ" | "Make a small shop: a list, a product page and an order form" ?></span></a>
   <a class="card" href="/manual/db"><b><?t "ต่อฐานข้อมูล" | "Databases" ?></b><span><?t "ฐานข้อมูลไผ่ในตัวเว็บ หรือ MySQL, PostgreSQL, SQL Server, Firebird ด้วยโค้ดชุดเดียวกัน" | "Phai SQL inside the site, or MySQL, PostgreSQL, SQL Server, Firebird, with the same code" ?></span></a>
   <a class="card" href="/manual/rust-01"><b><?t "เรียน Rust ตั้งแต่ศูนย์" | "Rust from zero" ?></b><span><?t "11 บท ตั้งแต่ตัวแปรไปจนถึงเธรด พร้อมแบบฝึกหัด ชุดเดียวกับในคู่มือของสตูดิโอไผ่" | "11 chapters, from variables to threads, with exercises; the same set as in Phai Studio's guide" ?></span></a>
@@ -36,6 +37,7 @@ The logic, such as fetching data or taking a form, lives in a <code>.rs</code> f
 <p>ไม่เป็นไรครับ หน้า <code>.phs</code> ใช้ Rust แค่นิดเดียว (<code>if</code>, <code>for</code>, เรียกฟังก์ชัน) แนะนำให้ทำตามลำดับนี้:</p>
 <ol>
   <li>อ่าน <a href="/manual/start">ภาษาไผ่คืออะไร</a> และ <a href="/manual/install">ติดตั้ง</a></li>
+  <li>เลือกว่าจะ<a href="/manual/studio">เขียนจากไหน</a>: ลากวางในสตูดิโอไผ่ หรือพิมพ์เอง</li>
   <li>ทำ <a href="/manual/tutorial">ร้านแรก ทีละขั้น</a> พิมพ์เองทีละขั้น อย่าคัดลอกทั้งก้อน</li>
   <li>ย้ายร้านไปเก็บข้อมูลใน <a href="/manual/database">ฐานข้อมูลไผ่</a></li>
   <li>อยากเข้าใจ Rust มากขึ้น อ่าน <a href="/manual/rust-01">เรียน Rust ตั้งแต่ศูนย์</a> 11 บท (ชุดเดียวกับในคู่มือของสตูดิโอไผ่)</li>
@@ -44,6 +46,7 @@ The logic, such as fetching data or taking a form, lives in a <code>.rs</code> f
 <p>That's fine. A <code>.phs</code> page uses only a little Rust (<code>if</code>, <code>for</code>, calling a function). We suggest this order:</p>
 <ol>
   <li>Read <a href="/manual/start">What is PHS</a> and <a href="/manual/install">Install</a></li>
+  <li>Choose <a href="/manual/studio">where to write</a>: drag and drop in Phai Studio, or type it yourself</li>
   <li>Do <a href="/manual/tutorial">A first shop, step by step</a>, typing each step yourself rather than copying it all at once</li>
   <li>Move the shop's data into <a href="/manual/database">Phai SQL</a></li>
   <li>To understand Rust better, read <a href="/manual/rust-01">Rust from zero</a>, 11 chapters (the same set as in Phai Studio's guide)</li>

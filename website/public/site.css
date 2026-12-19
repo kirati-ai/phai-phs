@@ -136,6 +136,45 @@ main, .foot, .top { position: relative; z-index: 2; }
 
 .what { display: grid; grid-template-columns: 1fr 1.1fr; gap: 36px; align-items: center; margin-bottom: 8px; }
 .what .btn { margin-top: 14px; }
+/* Phai Studio: the page laid out, and the same page served */
+.studio .what { align-items: start; }
+.ticks { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 8px; }
+.ticks li { position: relative; padding-left: 26px; color: var(--muted); }
+.ticks li::before { content: ""; position: absolute; left: 6px; top: .35em; width: 5px; height: 10px; border: solid var(--green); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.ticks b { color: var(--ink); }
+.card.php { margin-top: 26px; border-left: 4px solid var(--green); }
+.card.php .k { margin-left: 6px; vertical-align: 2px; }
+/* the sliding pictures (parts/shots.phs, shots.js): small in a row, large in a window when clicked */
+.shots { min-width: 0; max-width: 100%; margin: 14px 0; }
+.slides { position: relative; display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; padding: 4px 2px 10px; }
+.slides::-webkit-scrollbar { display: none; }
+.slide { flex: 0 0 min(78%, 320px); margin: 0; scroll-snap-align: start; cursor: zoom-in; border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden; background: var(--surface); transition: box-shadow .18s, border-color .18s; }
+.slide:hover, .slide:focus-visible { border-color: var(--green); box-shadow: 0 6px 18px rgb(0 0 0 / .10); }
+.slide img { display: block; width: 100%; height: auto; aspect-ratio: 1280 / 760; border-bottom: 1px solid var(--line); }
+.slide figcaption { padding: 10px 14px 12px; color: var(--muted); font-size: .92rem; }
+.slide figcaption b { display: block; color: var(--ink); font-size: 1rem; }
+.shots-bar { display: flex; align-items: center; justify-content: center; gap: 14px; min-height: 28px; }
+.shots .dots { display: flex; gap: 4px; }
+.shots .dots button { width: 24px; height: 24px; padding: 0; border: 0; background: none; cursor: pointer; display: grid; place-items: center; }
+.shots .dots button::before { content: ""; width: 8px; height: 8px; border-radius: 4px; background: rgb(0 0 0 / .22); transition: width .3s, background .3s; }
+.shots .dots button[aria-current="true"]::before { width: 22px; background: var(--green); }
+.shots .pause { width: 28px; height: 28px; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--muted); font-size: .65rem; cursor: pointer; }
+.shots .pause[hidden] { display: none; }
+.shot-win { width: fit-content; max-width: 96vw; max-height: 96vh; margin: auto; padding: 0; border: 0; border-radius: 16px; overflow: hidden; background: var(--night); color: #c5d1c9; }
+.shot-win::backdrop { background: rgb(6 12 9 / .82); backdrop-filter: blur(8px); }
+.shot-win img { display: block; width: auto; height: auto; max-width: min(96vw, 1280px); max-height: 80vh; touch-action: pan-y pinch-zoom; }
+.shot-words { display: flex; gap: 14px; align-items: baseline; padding: 14px 20px 16px; }
+.shot-words p { margin: 0; }
+.shot-words b { color: #fff; }
+.shot-win .count { flex: none; font: 600 .8rem var(--mono); color: #7fd69a; }
+.shot-win button { position: fixed; display: grid; place-items: center; width: 46px; height: 46px; padding: 0; border-radius: 50%; border: 1px solid rgb(255 255 255 / .25); background: rgb(15 26 20 / .8); color: #fff; font-size: 1.5rem; line-height: 1; cursor: pointer; }
+.shot-win button:hover { background: var(--green-dark); }
+.shot-win button[hidden] { display: none; }
+.shot-win .shut { top: 16px; right: 16px; font-size: 1.05rem; }
+.shot-win .step { top: calc(50% - 23px); }
+.shot-win .prev { left: 16px; }
+.shot-win .next { right: 16px; }
+@media (max-width: 600px) { .shot-win .step { top: auto; bottom: 16px; } }
 /* install: right under the hero, Windows and Linux side by side */
 .install { background: linear-gradient(180deg, rgb(var(--red-rgb) / .05), transparent 60%); border-top: 3px solid var(--red); }
 .os { align-items: stretch; margin-top: 18px; }

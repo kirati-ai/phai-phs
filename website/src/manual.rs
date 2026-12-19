@@ -51,6 +51,7 @@ pub const MENU: &[Group] = &[
         items: &[
             Item { href: "/manual/start", title: "ภาษาไผ่คืออะไร", icon: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9", num: "" },
             Item { href: "/manual/install", title: "ติดตั้ง", icon: "M12 4v11M7.5 10.5 12 15l4.5-4.5M4 19h16", num: "" },
+            Item { href: "/manual/studio", title: "เขียนจากไหน: สตูดิโอไผ่", icon: "M4 5h16v14H4zM4 9h16M8 13h4v3H8zM15 13h2", num: "" },
             Item { href: "/manual/windows", title: "Windows กับ XAMPP, DesktopServer", icon: "M3 5.5 10.5 4.5v7H3zM12 4.3 21 3v8.5h-9zM3 12.5h7.5v7L3 18.5zM12 12.5h9V21l-9-1.3z", num: "" },
             Item { href: "/manual/tutorial", title: "ร้านแรก ทีละขั้น", icon: "M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14", num: "" },
         ],
@@ -106,6 +107,7 @@ pub fn title_in(it: &Item, lang: &str) -> &'static str {
         "/manual" => "Manual home",
         "/manual/start" => "What PHS is",
         "/manual/install" => "Install",
+        "/manual/studio" => "Where to write: Phai Studio",
         "/manual/windows" => "Windows with XAMPP, DesktopServer",
         "/manual/tutorial" => "A first shop, step by step",
         "/manual/db" => "Choose a database",

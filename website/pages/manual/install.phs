@@ -63,6 +63,8 @@
 <?/lang ?>
 <p><?t "อยาก build เองจากต้นฉบับ: แตก" | "To build it yourself from the source: unpack" ?> <code>phai-phs-<?= version().0 ?>-src.tar.gz</code> <?t "แล้ว" | "and run" ?> <code>cargo build --release -p phs-cli</code> <?t "(ไม่ต้องต่อเน็ต)" | "(no network needed)" ?></p>
 
+<div class="try"><?t "อยากลากวางแทนพิมพ์: โหลดสตูดิโอไผ่ แล้วอ่าน" | "Rather drag and drop than type? Get Phai Studio and read" ?> <a href="/manual/studio"><?t "เขียนจากไหน" | "Where to write" ?></a></div>
+
 <h2><?t "3. ทำให้เครื่องที่เขียน build ให้ Linux ได้" | "3. Let your machine build for Linux" ?></h2>
 <?th ?>
 <p>เซิร์ฟเวอร์ส่วนใหญ่เป็น Linux ถ้าคุณเขียนบน Windows หรือ macOS ให้เพิ่มเป้าหมายนี้ครั้งเดียว:</p>

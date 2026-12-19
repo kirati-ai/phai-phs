@@ -20,7 +20,7 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     out.text("\" defer")?;
     out.text(&req.nonce_attr())?;
     out.text("></script>\n</head>\n<body>\n<div id=\"grid-bg\" aria-hidden=\"true\"></div>\n")?;
-    { let part: &crate::phs_site::part_3_top::Part = &( "main" ); crate::phs_site::part_3_top_part::render(part, req, out)?; }
+    { let part: &crate::phs_site::part_4_top::Part = &( "main" ); crate::phs_site::part_4_top_part::render(part, req, out)?; }
     out.text("\n<main>\n")?;
     out.text("<section class=\"band\">\n  <div class=\"wrap narrow\">\n    <span class=\"label\">")?;
     phs_put!(out, (req.tr("ดาวน์โหลด", "Download")))?;
@@ -97,14 +97,6 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     out.text("    <p>ไม่ใช้ root (<code>sh install.sh</code>) ได้ <code>~/.local/bin/phs</code> ไว้เขียนเว็บบน Linux ด้วย <code>phs new</code> และ <code>phs dev</code>;\n    ถอนด้วย <code>sh install.sh --uninstall</code> (เว็บและข้อมูลยังอยู่) หรือ <code>--uninstall --purge</code> (เอาออกหมด)\n    ต่อจากนี้: <a href=\"/manual/install\">หน้าติดตั้งของคู่มือ</a> บอกการห่อเว็บขึ้นเซิร์ฟเวอร์ และ nginx หรือ Apache ด้านหน้า (HTTPS)</p>\n")?;
     } else if req.lang() == "en" {
     out.text("    <p>Without root (<code>sh install.sh</code>) you get <code>~/.local/bin/phs</code>, to write sites on Linux with <code>phs new</code> and <code>phs dev</code>.\n    Remove it with <code>sh install.sh --uninstall</code> (sites and data stay) or <code>--uninstall --purge</code> (all gone).\n    Next: the <a href=\"/manual/install\">manual's install page</a> tells how to pack a site for the server, with nginx or Apache in front (HTTPS).</p>\n")?;
-    }
-    out.text("\n    <h2>")?;
-    phs_put!(out, (req.tr("ใบอนุญาต", "Licence")))?;
-    out.text("</h2>\n")?;
-    if req.lang() == "th" {
-    out.text("    <p>ใบอนุญาตไผ่ 1.1: ใช้ฟรี ของที่คุณสร้างด้วย PHS เป็นของคุณ ขายได้ ไฟล์ที่ดาวน์โหลดจากหน้านี้แจกต่อได้โดยไม่แก้ ต้นฉบับเปิดให้อ่านและเรียน\n    การแก้ตัว PHS เองแล้วแจกต้องได้รับอนุญาต ลายเซ็นท้ายหน้าของ PHS คงอยู่ทุกหน้า (อ่านทั้งฉบับใน <code>LICENSE</code> ที่มากับทุกชุด)</p>\n")?;
-    } else if req.lang() == "en" {
-    out.text("    <p>The Phai License 1.1: free to use; what you make with PHS is yours, to sell too. The files on this page may be passed on unchanged; the source is open to read and learn from.\n    Changing PHS itself and giving it out needs permission. PHS's signature stays at the end of every page (read it all in the <code>LICENSE</code> in every package).</p>\n")?;
     }
     out.text("  </div>\n</section>\n")?;
     out.text("</main>\n")?;

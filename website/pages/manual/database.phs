@@ -30,9 +30,11 @@
 <h2><?t "1. เพิ่ม phai-sql ใน" | "1. Add phai-sql to" ?> <code>Cargo.toml</code></h2>
 <pre><code><?= CARGO ?></code></pre>
 <?th ?>
-<p>(ที่อยู่ <code>path</code> คือที่ที่คุณวางต้นฉบับ phai-sql ไว้ ตามหน้า <a href="/manual/install">ติดตั้ง</a> ข้อ 2)</p>
+<p>เว็บที่ <code>phs new</code> สร้างต่อฐานข้อมูลไว้ให้แล้ว (ผ่าน <code>phs-db</code>) หน้านี้สอนการใช้ phai-sql ตรง ๆ
+ที่อยู่ <code>path</code> ให้ชี้ไปที่ต้นฉบับในชุดที่ดาวน์โหลด: <code>src/crates/phs</code> และ <code>src/vendor/phai-sql</code></p>
 <?en ?>
-<p>(<code>path</code> is where you put phai-sql's source, as in step 2 of <a href="/manual/install">Install</a>)</p>
+<p>A site made by <code>phs new</code> already has its database (through <code>phs-db</code>); this page shows how to use phai-sql directly.
+Point each <code>path</code> at the source in the package you downloaded: <code>src/crates/phs</code> and <code>src/vendor/phai-sql</code>.</p>
 <?/lang ?>
 
 <h2>2. <code>Db</code> <?t "และ" | "and" ?> <code>open_db</code> <?t "ใน" | "in" ?> <code>src/site.rs</code></h2>

@@ -29,7 +29,7 @@ pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
     out.text("\" defer")?;
     out.text(&req.nonce_attr())?;
     out.text("></script>\n</head>\n<body>\n<div id=\"grid-bg\" aria-hidden=\"true\"></div>\n")?;
-    { let part: &crate::phs_site::part_3_top::Part = &( "manual" ); crate::phs_site::part_3_top_part::render(part, req, out)?; }
+    { let part: &crate::phs_site::part_4_top::Part = &( "manual" ); crate::phs_site::part_4_top_part::render(part, req, out)?; }
     out.text("\n<div class=\"doc\">\n<nav id=\"nav\">\n<div class=\"nav-head\"><a class=\"brand\" href=\"/manual\">")?;
     phs_put!(out, ( manual_name_in(req.lang()) ))?;
     out.text("</a><button class=\"nav-close\" type=\"button\" title=\"")?;
@@ -108,6 +108,10 @@ pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
     phs_put!(out, (req.tr("ติดตั้ง", "Install")))?;
     out.text("</b><span>")?;
     phs_put!(out, (req.tr("เครื่องที่เขียนต้องมีอะไร และเซิร์ฟเวอร์ต้องมีอะไร (แทบไม่มีเลย)", "What your own machine needs, and what the server needs (next to nothing)")))?;
+    out.text("</span></a>\n  <a class=\"card\" href=\"/manual/studio\"><b>")?;
+    phs_put!(out, (req.tr("เขียนจากไหน: สตูดิโอไผ่", "Where to write: Phai Studio")))?;
+    out.text("</b><span>")?;
+    phs_put!(out, (req.tr("ลากปุ่มและตารางลงหน้า ได้ออกมาเป็น PHS หรือพิมพ์เองก็ได้", "Drag buttons and tables onto a page and get PHS, or type it yourself")))?;
     out.text("</span></a>\n  <a class=\"card\" href=\"/manual/tutorial\"><b>")?;
     phs_put!(out, (req.tr("ร้านแรก ทีละขั้น", "A first shop, step by step")))?;
     out.text("</b><span>")?;
@@ -134,9 +138,9 @@ pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
     phs_put!(out, (req.tr("ถ้าคุณไม่เคยเขียน Rust เลย", "If you have never written Rust")))?;
     out.text("</h2>\n")?;
     if req.lang() == "th" {
-    out.text("<p>ไม่เป็นไรครับ หน้า <code>.phs</code> ใช้ Rust แค่นิดเดียว (<code>if</code>, <code>for</code>, เรียกฟังก์ชัน) แนะนำให้ทำตามลำดับนี้:</p>\n<ol>\n  <li>อ่าน <a href=\"/manual/start\">ภาษาไผ่คืออะไร</a> และ <a href=\"/manual/install\">ติดตั้ง</a></li>\n  <li>ทำ <a href=\"/manual/tutorial\">ร้านแรก ทีละขั้น</a> พิมพ์เองทีละขั้น อย่าคัดลอกทั้งก้อน</li>\n  <li>ย้ายร้านไปเก็บข้อมูลใน <a href=\"/manual/database\">ฐานข้อมูลไผ่</a></li>\n  <li>อยากเข้าใจ Rust มากขึ้น อ่าน <a href=\"/manual/rust-01\">เรียน Rust ตั้งแต่ศูนย์</a> 11 บท (ชุดเดียวกับในคู่มือของสตูดิโอไผ่)</li>\n</ol>\n")?;
+    out.text("<p>ไม่เป็นไรครับ หน้า <code>.phs</code> ใช้ Rust แค่นิดเดียว (<code>if</code>, <code>for</code>, เรียกฟังก์ชัน) แนะนำให้ทำตามลำดับนี้:</p>\n<ol>\n  <li>อ่าน <a href=\"/manual/start\">ภาษาไผ่คืออะไร</a> และ <a href=\"/manual/install\">ติดตั้ง</a></li>\n  <li>เลือกว่าจะ<a href=\"/manual/studio\">เขียนจากไหน</a>: ลากวางในสตูดิโอไผ่ หรือพิมพ์เอง</li>\n  <li>ทำ <a href=\"/manual/tutorial\">ร้านแรก ทีละขั้น</a> พิมพ์เองทีละขั้น อย่าคัดลอกทั้งก้อน</li>\n  <li>ย้ายร้านไปเก็บข้อมูลใน <a href=\"/manual/database\">ฐานข้อมูลไผ่</a></li>\n  <li>อยากเข้าใจ Rust มากขึ้น อ่าน <a href=\"/manual/rust-01\">เรียน Rust ตั้งแต่ศูนย์</a> 11 บท (ชุดเดียวกับในคู่มือของสตูดิโอไผ่)</li>\n</ol>\n")?;
     } else if req.lang() == "en" {
-    out.text("<p>That's fine. A <code>.phs</code> page uses only a little Rust (<code>if</code>, <code>for</code>, calling a function). We suggest this order:</p>\n<ol>\n  <li>Read <a href=\"/manual/start\">What is PHS</a> and <a href=\"/manual/install\">Install</a></li>\n  <li>Do <a href=\"/manual/tutorial\">A first shop, step by step</a>, typing each step yourself rather than copying it all at once</li>\n  <li>Move the shop's data into <a href=\"/manual/database\">Phai SQL</a></li>\n  <li>To understand Rust better, read <a href=\"/manual/rust-01\">Rust from zero</a>, 11 chapters (the same set as in Phai Studio's guide)</li>\n</ol>\n")?;
+    out.text("<p>That's fine. A <code>.phs</code> page uses only a little Rust (<code>if</code>, <code>for</code>, calling a function). We suggest this order:</p>\n<ol>\n  <li>Read <a href=\"/manual/start\">What is PHS</a> and <a href=\"/manual/install\">Install</a></li>\n  <li>Choose <a href=\"/manual/studio\">where to write</a>: drag and drop in Phai Studio, or type it yourself</li>\n  <li>Do <a href=\"/manual/tutorial\">A first shop, step by step</a>, typing each step yourself rather than copying it all at once</li>\n  <li>Move the shop's data into <a href=\"/manual/database\">Phai SQL</a></li>\n  <li>To understand Rust better, read <a href=\"/manual/rust-01\">Rust from zero</a>, 11 chapters (the same set as in Phai Studio's guide)</li>\n</ol>\n")?;
     }
     out.text("\n<div class=\"note\">")?;
     phs_put!(out, (req.tr("ภาษาไผ่ยังเป็นรุ่นทดลอง (2026-12) ทุกอย่างในคู่มือนี้ลองรันจริงแล้ว ส่วนที่ยังไม่พร้อมเขียนบอกไว้ตรง ๆ ในหน้านั้น ๆ", "PHS is still a preview (2026-12). Everything in this manual has been run for real; what is not ready yet is said plainly on its page.")))?;

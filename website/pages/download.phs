@@ -59,14 +59,5 @@ sudo sh install.sh</code></pre>
     Remove it with <code>sh install.sh --uninstall</code> (sites and data stay) or <code>--uninstall --purge</code> (all gone).
     Next: the <a href="/manual/install">manual's install page</a> tells how to pack a site for the server, with nginx or Apache in front (HTTPS).</p>
     <?/lang ?>
-
-    <h2><?t "ใบอนุญาต" | "Licence" ?></h2>
-    <?th ?>
-    <p>ใบอนุญาตไผ่ 1.1: ใช้ฟรี ของที่คุณสร้างด้วย PHS เป็นของคุณ ขายได้ ไฟล์ที่ดาวน์โหลดจากหน้านี้แจกต่อได้โดยไม่แก้ ต้นฉบับเปิดให้อ่านและเรียน
-    การแก้ตัว PHS เองแล้วแจกต้องได้รับอนุญาต ลายเซ็นท้ายหน้าของ PHS คงอยู่ทุกหน้า (อ่านทั้งฉบับใน <code>LICENSE</code> ที่มากับทุกชุด)</p>
-    <?en ?>
-    <p>The Phai License 1.1: free to use; what you make with PHS is yours, to sell too. The files on this page may be passed on unchanged; the source is open to read and learn from.
-    Changing PHS itself and giving it out needs permission. PHS's signature stays at the end of every page (read it all in the <code>LICENSE</code> in every package).</p>
-    <?/lang ?>
   </div>
 </section>

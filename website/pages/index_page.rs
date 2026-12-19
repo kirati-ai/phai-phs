@@ -19,7 +19,7 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     out.text("\" defer")?;
     out.text(&req.nonce_attr())?;
     out.text("></script>\n</head>\n<body>\n<div id=\"grid-bg\" aria-hidden=\"true\"></div>\n")?;
-    { let part: &crate::phs_site::part_3_top::Part = &( "main" ); crate::phs_site::part_3_top_part::render(part, req, out)?; }
+    { let part: &crate::phs_site::part_4_top::Part = &( "main" ); crate::phs_site::part_4_top_part::render(part, req, out)?; }
     out.text("\n<main>\n")?;
     out.text("<section class=\"hero\">\n  <div class=\"wrap hero-grid\">\n    <div>\n      <span class=\"label\">")?;
     phs_put!(out, (req.tr("วิทยาทาน · ฟรี · ภาษาไทยก่อน", "A gift · free · Thai first")))?;
@@ -123,7 +123,35 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     } else if req.lang() == "en" {
     out.text("      <div class=\"card\"><span class=\"ic red\">1</span><b>Mistakes found at build time</b><span>A name mistyped, a case with no data forgotten, a wrong type passed: the compiler will not make the program, and it names the line in the .phs file you wrote. People never meet a page that breaks halfway.</span></div>\n      <div class=\"card\"><span class=\"ic green\">2</span><b>Fast and light</b><span>Nothing is interpreted when someone opens a page. On a 4-core Linux server a page of 100 products answers about 16,000 times a second, and a page that reads its database on every request about 37,000; half of them in under a millisecond, in 2 to 6 MB of memory.</span></div>\n      <div class=\"card\"><span class=\"ic red\">3</span><b>Safe without remembering</b><span>Every value is escaped for the place it is in, every form carries a CSRF guard, and on Linux each site lives behind its own wall.</span></div>\n")?;
     }
-    out.text("    </div>\n  </div>\n</section>\n\n<section class=\"band tint\">\n  <div class=\"wrap\">\n    <span class=\"label\">")?;
+    out.text("    </div>\n  </div>\n</section>\n\n<section id=\"studio\" class=\"band studio\">\n  <div class=\"wrap\">\n    <span class=\"label\">")?;
+    phs_put!(out, (req.tr("สตูดิโอไผ่", "Phai Studio")))?;
+    out.text("</span>\n    <h2>")?;
+    phs_put!(out, (req.tr("ลากวางเป็นหน้าเว็บ ได้ออกมาเป็น PHS", "Drag and drop a web page, get PHS")))?;
+    out.text("</h2>\n    <div class=\"what\">\n      <div>\n")?;
+    if req.lang() == "th" {
+    out.text("        <p class=\"sub\">ไม่อยากเริ่มจาก HTML ก็ได้ เปิดสตูดิโอไผ่ · Phai Studio แล้วลากปุ่ม ช่องกรอก และตารางลงบนหน้า แบบเดียวกับทำโปรแกรม Windows\n        กดบันทึก Studio เขียนหน้า <code>.phs</code> ให้เอง คุณเขียนแค่ว่าปุ่มไหนทำอะไร</p>\n        <ul class=\"ticks\">\n          <li><b>เริ่มมาก็ใช้ได้</b> เว็บใหม่มีปุ่ม ตาราง และฐานข้อมูลพร้อมแล้ว กด F5 เปิดดูได้เลย</li>\n          <li><b>ตารางผูกฐานข้อมูล</b> แบ่งหน้า เพิ่ม แก้ ลบแถวบนหน้าเว็บได้โดยไม่ต้องเขียนเอง</li>\n          <li><b>หน้าที่ได้เป็น HTML ธรรมดา</b> ใช้ได้บนมือถือ และไม่ต้องมี JavaScript</li>\n          <li><b>ฟรี</b> มีทั้ง Windows และ Linux</li>\n        </ul>\n")?;
+    } else if req.lang() == "en" {
+    out.text("        <p class=\"sub\">You need not start from HTML. Open Phai Studio and drag buttons, text boxes and tables onto the page, the way you would make a Windows program.\n        Press save and Studio writes the <code>.phs</code> page for you; you write only what each button does.</p>\n        <ul class=\"ticks\">\n          <li><b>Works from the start</b> A new site already has a button, a table and a database: press F5 to open it.</li>\n          <li><b>Tables bound to the database</b> Shown a page at a time, with rows added, changed and deleted on the web page, and no code for it.</li>\n          <li><b>Plain HTML pages</b> They work on a phone and need no JavaScript.</li>\n          <li><b>Free</b> For Windows and Linux.</li>\n        </ul>\n")?;
+    }
+    out.text("        <div class=\"cta\">\n          <a class=\"btn\" href=\"https://phai-studio.monrak.net/\">")?;
+    phs_put!(out, (req.tr("โหลดสตูดิโอไผ่", "Get Phai Studio")))?;
+    out.text("</a>\n          <a class=\"btn ghost\" href=\"/manual/studio\">")?;
+    phs_put!(out, (req.tr("ทำหน้าแรก", "Make a first page")))?;
+    out.text("</a>\n        </div>\n    <p class=\"sub\">")?;
+    phs_put!(out, (req.tr("ชอบพิมพ์เองก็ได้เหมือนกัน: ใช้ Studio เป็นตัวแก้โค้ด หรือใช้ตัวแก้ตัวไหนก็ได้คู่กับ", "Prefer to type? Use Studio as a code editor, or any editor you like with")))?;
+    out.text(" <code>phs dev</code> ")?;
+    phs_put!(out, (req.tr("ทั้งสองแบบอยู่ในเว็บเดียวกันได้", "Both kinds of page live in one site.")))?;
+    out.text("</p>\n    <div class=\"card php\">\n      <b>")?;
+    phs_put!(out, (req.tr("มีเว็บ PHP อยู่แล้ว", "Already have a PHP site?")))?;
+    out.text(" <span class=\"k fix\">")?;
+    phs_put!(out, (req.tr("กำลังพัฒนา", "In development")))?;
+    out.text("</span></b>\n      <span>")?;
+    phs_put!(out, (req.tr("สตูดิโอไผ่มีตัวแปลงเว็บ PHP เป็น PHS ในเมนูเครื่องมือ มันอ่านเว็บเดิมอย่างเดียว ไม่แก้ แล้วเขียนเว็บใหม่พร้อมรายงานว่าจุดไหนต้องดูเอง ลองได้แล้ว แต่ยังไม่ครบทุกเว็บ", "Phai Studio has a converter from PHP to PHS in its Tools menu. It only reads your old site, never changes it, and writes a new one with a report of the places you need to look at. You can try it now; it does not handle every site yet.")))?;
+    out.text("\n      <a href=\"/manual/studio#php\">")?;
+    phs_put!(out, (req.tr("ดูวิธีแปลง", "How to convert")))?;
+    out.text("</a></span>\n    </div>\n      </div>\n      ")?;
+    crate::phs_site::part_3_shots_part::render(req, out)?;
+    out.text("\n    </div>\n  </div>\n</section>\n\n<section class=\"band tint\">\n  <div class=\"wrap\">\n    <span class=\"label\">")?;
     phs_put!(out, (req.tr("ทำงานอย่างไร", "How it works")))?;
     out.text("</span>\n    <h2>")?;
     phs_put!(out, (req.tr("จากเครื่องที่เขียน ถึงเซิร์ฟเวอร์", "From where you write to the server")))?;

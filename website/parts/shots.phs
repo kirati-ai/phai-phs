@@ -1,0 +1,10 @@
+<div class="shots" data-shots>
+  <div class="slides">
+    <figure class="slide"><img src="<?= BUILD.asset("/studio/design.webp") ?>" width="1280" height="760" loading="lazy" alt="<?t "สตูดิโอไผ่เปิดฟอร์มของหน้าเว็บ มีกล่องเครื่องมืออยู่ทางซ้าย" | "Phai Studio with a web page's form open, the toolbox on the left" ?>"><figcaption><b><?t "1. ลากวาง" | "1. Lay it out" ?></b> <?t "หยิบปุ่ม ช่อง และตารางจากกล่องเครื่องมือทางซ้าย" | "Take buttons, boxes and tables from the toolbox on the left" ?></figcaption></figure>
+    <figure class="slide"><img src="<?= BUILD.asset("/studio/code.webp") ?>" width="1280" height="760" loading="lazy" alt="<?t "โค้ดของปุ่มในสตูดิโอไผ่" | "The button's code in Phai Studio" ?>"><figcaption><b><?t "2. บอกว่าปุ่มทำอะไร" | "2. Say what the button does" ?></b> <?t "เขียน Rust ไม่กี่บรรทัดในไฟล์ของหน้า" | "A few lines of Rust in the page's own file" ?></figcaption></figure>
+    <figure class="slide"><img src="<?= BUILD.asset("/studio/phs.webp") ?>" width="1280" height="760" loading="lazy" alt="<?t "หน้า .phs ที่สตูดิโอไผ่เขียนจากฟอร์ม" | "The .phs page Phai Studio wrote from the form" ?>"><figcaption><b><?t "3. ได้หน้า .phs" | "3. Get a .phs page" ?></b> <?t "Studio เขียนให้ทุกครั้งที่บันทึก" | "Studio writes it on every save" ?></figcaption></figure>
+    <figure class="slide"><img src="<?= BUILD.asset("/studio/page.webp") ?>" width="1280" height="760" loading="lazy" alt="<?t "หน้าเว็บเดียวกันในเบราว์เซอร์ มีตารางจากฐานข้อมูล" | "The same page in a browser, with a table from the database" ?>"><figcaption><b><?t "4. เปิดในเบราว์เซอร์" | "4. Open it in a browser" ?></b> <?t "หน้าเดียวกันที่ PHS ส่ง ตารางมาจากฐานข้อมูล" | "The same page served by PHS, its table from the database" ?></figcaption></figure>
+  </div>
+  <div class="shots-bar"><span class="dots"></span><button class="pause" type="button" hidden data-pause="<?t "หยุดเลื่อน" | "Pause" ?>" data-play="<?t "เลื่อนต่อ" | "Play" ?>"></button></div>
+</div>
+<script src="<?= BUILD.asset("/shots.js") ?>" defer></script>

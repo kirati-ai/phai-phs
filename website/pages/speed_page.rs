@@ -1,6 +1,6 @@
 // Written by phs from pages/speed.phs and layouts/main.phs: do not edit here; change the .phs (docs/phs.md).
 #![allow(unused_variables, unused_imports, unused_parens, unreachable_code, clippy::all)]
-use crate::phs_site::page_28_speed::*;
+use crate::phs_site::page_29_speed::*;
 use crate::phs_site::prelude::*;
 
 pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
@@ -21,7 +21,7 @@ pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
     out.text("\" defer")?;
     out.text(&req.nonce_attr())?;
     out.text("></script>\n</head>\n<body>\n<div id=\"grid-bg\" aria-hidden=\"true\"></div>\n")?;
-    { let part: &crate::phs_site::part_3_top::Part = &( "main" ); crate::phs_site::part_3_top_part::render(part, req, out)?; }
+    { let part: &crate::phs_site::part_4_top::Part = &( "main" ); crate::phs_site::part_4_top_part::render(part, req, out)?; }
     out.text("\n<main>\n")?;
     out.text("<section class=\"band\">\n  <div class=\"wrap narrow\">\n    <span class=\"label\">")?;
     phs_put!(out, (req.tr("ความเร็ว", "Speed")))?;

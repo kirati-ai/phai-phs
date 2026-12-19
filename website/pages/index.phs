@@ -124,6 +124,47 @@ sudo cp <?t "ร้าน" | "shop" ?>.phsa /var/lib/phs/sites/</code></pre></di
   </div>
 </section>
 
+<section id="studio" class="band studio">
+  <div class="wrap">
+    <span class="label"><?t "สตูดิโอไผ่" | "Phai Studio" ?></span>
+    <h2><?t "ลากวางเป็นหน้าเว็บ ได้ออกมาเป็น PHS" | "Drag and drop a web page, get PHS" ?></h2>
+    <div class="what">
+      <div>
+        <?th ?>
+        <p class="sub">ไม่อยากเริ่มจาก HTML ก็ได้ เปิดสตูดิโอไผ่ · Phai Studio แล้วลากปุ่ม ช่องกรอก และตารางลงบนหน้า แบบเดียวกับทำโปรแกรม Windows
+        กดบันทึก Studio เขียนหน้า <code>.phs</code> ให้เอง คุณเขียนแค่ว่าปุ่มไหนทำอะไร</p>
+        <ul class="ticks">
+          <li><b>เริ่มมาก็ใช้ได้</b> เว็บใหม่มีปุ่ม ตาราง และฐานข้อมูลพร้อมแล้ว กด F5 เปิดดูได้เลย</li>
+          <li><b>ตารางผูกฐานข้อมูล</b> แบ่งหน้า เพิ่ม แก้ ลบแถวบนหน้าเว็บได้โดยไม่ต้องเขียนเอง</li>
+          <li><b>หน้าที่ได้เป็น HTML ธรรมดา</b> ใช้ได้บนมือถือ และไม่ต้องมี JavaScript</li>
+          <li><b>ฟรี</b> มีทั้ง Windows และ Linux</li>
+        </ul>
+        <?en ?>
+        <p class="sub">You need not start from HTML. Open Phai Studio and drag buttons, text boxes and tables onto the page, the way you would make a Windows program.
+        Press save and Studio writes the <code>.phs</code> page for you; you write only what each button does.</p>
+        <ul class="ticks">
+          <li><b>Works from the start</b> A new site already has a button, a table and a database: press F5 to open it.</li>
+          <li><b>Tables bound to the database</b> Shown a page at a time, with rows added, changed and deleted on the web page, and no code for it.</li>
+          <li><b>Plain HTML pages</b> They work on a phone and need no JavaScript.</li>
+          <li><b>Free</b> For Windows and Linux.</li>
+        </ul>
+        <?/lang ?>
+        <div class="cta">
+          <a class="btn" href="https://phai-studio.monrak.net/"><?t "โหลดสตูดิโอไผ่" | "Get Phai Studio" ?></a>
+          <a class="btn ghost" href="/manual/studio"><?t "ทำหน้าแรก" | "Make a first page" ?></a>
+        </div>
+    <p class="sub"><?t "ชอบพิมพ์เองก็ได้เหมือนกัน: ใช้ Studio เป็นตัวแก้โค้ด หรือใช้ตัวแก้ตัวไหนก็ได้คู่กับ" | "Prefer to type? Use Studio as a code editor, or any editor you like with" ?> <code>phs dev</code> <?t "ทั้งสองแบบอยู่ในเว็บเดียวกันได้" | "Both kinds of page live in one site." ?></p>
+    <div class="card php">
+      <b><?t "มีเว็บ PHP อยู่แล้ว" | "Already have a PHP site?" ?> <span class="k fix"><?t "กำลังพัฒนา" | "In development" ?></span></b>
+      <span><?t "สตูดิโอไผ่มีตัวแปลงเว็บ PHP เป็น PHS ในเมนูเครื่องมือ มันอ่านเว็บเดิมอย่างเดียว ไม่แก้ แล้วเขียนเว็บใหม่พร้อมรายงานว่าจุดไหนต้องดูเอง ลองได้แล้ว แต่ยังไม่ครบทุกเว็บ" | "Phai Studio has a converter from PHP to PHS in its Tools menu. It only reads your old site, never changes it, and writes a new one with a report of the places you need to look at. You can try it now; it does not handle every site yet." ?>
+      <a href="/manual/studio#php"><?t "ดูวิธีแปลง" | "How to convert" ?></a></span>
+    </div>
+      </div>
+      <?part "shots" ?>
+    </div>
+  </div>
+</section>
+
 <section class="band tint">
   <div class="wrap">
     <span class="label"><?t "ทำงานอย่างไร" | "How it works" ?></span>

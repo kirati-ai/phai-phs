@@ -29,7 +29,7 @@ pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
     out.text("\" defer")?;
     out.text(&req.nonce_attr())?;
     out.text("></script>\n</head>\n<body>\n<div id=\"grid-bg\" aria-hidden=\"true\"></div>\n")?;
-    { let part: &crate::phs_site::part_3_top::Part = &( "manual" ); crate::phs_site::part_3_top_part::render(part, req, out)?; }
+    { let part: &crate::phs_site::part_4_top::Part = &( "manual" ); crate::phs_site::part_4_top_part::render(part, req, out)?; }
     out.text("\n<div class=\"doc\">\n<nav id=\"nav\">\n<div class=\"nav-head\"><a class=\"brand\" href=\"/manual\">")?;
     phs_put!(out, ( manual_name_in(req.lang()) ))?;
     out.text("</a><button class=\"nav-close\" type=\"button\" title=\"")?;
@@ -156,7 +156,11 @@ pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
     phs_put!(out, (req.tr("แล้ว", "and run")))?;
     out.text(" <code>cargo build --release -p phs-cli</code> ")?;
     phs_put!(out, (req.tr("(ไม่ต้องต่อเน็ต)", "(no network needed)")))?;
-    out.text("</p>\n\n<h2>")?;
+    out.text("</p>\n\n<div class=\"try\">")?;
+    phs_put!(out, (req.tr("อยากลากวางแทนพิมพ์: โหลดสตูดิโอไผ่ แล้วอ่าน", "Rather drag and drop than type? Get Phai Studio and read")))?;
+    out.text(" <a href=\"/manual/studio\">")?;
+    phs_put!(out, (req.tr("เขียนจากไหน", "Where to write")))?;
+    out.text("</a></div>\n\n<h2>")?;
     phs_put!(out, (req.tr("3. ทำให้เครื่องที่เขียน build ให้ Linux ได้", "3. Let your machine build for Linux")))?;
     out.text("</h2>\n")?;
     if req.lang() == "th" {

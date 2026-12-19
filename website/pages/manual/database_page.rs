@@ -29,7 +29,7 @@ pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
     out.text("\" defer")?;
     out.text(&req.nonce_attr())?;
     out.text("></script>\n</head>\n<body>\n<div id=\"grid-bg\" aria-hidden=\"true\"></div>\n")?;
-    { let part: &crate::phs_site::part_3_top::Part = &( "manual" ); crate::phs_site::part_3_top_part::render(part, req, out)?; }
+    { let part: &crate::phs_site::part_4_top::Part = &( "manual" ); crate::phs_site::part_4_top_part::render(part, req, out)?; }
     out.text("\n<div class=\"doc\">\n<nav id=\"nav\">\n<div class=\"nav-head\"><a class=\"brand\" href=\"/manual\">")?;
     phs_put!(out, ( manual_name_in(req.lang()) ))?;
     out.text("</a><button class=\"nav-close\" type=\"button\" title=\"")?;
@@ -135,9 +135,9 @@ pub fn render(page: &Page, req: &Request, out: &mut Out<'_>) -> ::std::io::Resul
     phs_put!(out, ( CARGO ))?;
     out.text("</code></pre>\n")?;
     if req.lang() == "th" {
-    out.text("<p>(ที่อยู่ <code>path</code> คือที่ที่คุณวางต้นฉบับ phai-sql ไว้ ตามหน้า <a href=\"/manual/install\">ติดตั้ง</a> ข้อ 2)</p>\n")?;
+    out.text("<p>เว็บที่ <code>phs new</code> สร้างต่อฐานข้อมูลไว้ให้แล้ว (ผ่าน <code>phs-db</code>) หน้านี้สอนการใช้ phai-sql ตรง ๆ\nที่อยู่ <code>path</code> ให้ชี้ไปที่ต้นฉบับในชุดที่ดาวน์โหลด: <code>src/crates/phs</code> และ <code>src/vendor/phai-sql</code></p>\n")?;
     } else if req.lang() == "en" {
-    out.text("<p>(<code>path</code> is where you put phai-sql's source, as in step 2 of <a href=\"/manual/install\">Install</a>)</p>\n")?;
+    out.text("<p>A site made by <code>phs new</code> already has its database (through <code>phs-db</code>); this page shows how to use phai-sql directly.\nPoint each <code>path</code> at the source in the package you downloaded: <code>src/crates/phs</code> and <code>src/vendor/phai-sql</code>.</p>\n")?;
     }
     out.text("\n<h2>2. <code>Db</code> ")?;
     phs_put!(out, (req.tr("และ", "and")))?;
