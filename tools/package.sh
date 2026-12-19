@@ -8,6 +8,12 @@
 # out from phai-os's [workspace.package], and the package's Cargo.toml paths point there. Both sides
 # are taken as committed (git archive): nothing uncommitted goes into a release.
 #
+# phs-db (a site's database) and phs-form (เว็บฟอร์มไผ่: pages designed in Phai Studio) are workspaces of
+# their own that a site reads, not `phs`: what they read goes in too (Phai Studio's phai-data and
+# phai-surface in vendor/phai-studio, phai-sql in vendor/phai-sql), so `phs new` and `phs new --form` of a
+# downloaded phs make a site with its database. `phs` itself still builds --offline with no registry
+# crate; a site with a database takes phai-sql's and phai-data's crates from crates.io at its first build.
+#
 #   sh tools/package.sh [OUT]            OUT/phai-phs-VERSION-src.tar.gz (OUT: out/package)
 #   PHS_PACKAGE_BUILD=1 sh tools/package.sh [OUT]
 #                                        then unpacks it in an empty folder with no phai-os beside
@@ -45,11 +51,33 @@ mkdir -p "$WORK"
 # phai-phs as committed; out/, target/ and agents' files are not in git
 git archive --format=tar HEAD | tar -x -C "$WORK"
 
-# the workspace's members (what builds `phs`); the excluded workspaces (phs-fuzz, phs-db, phs-form,
-# phs-convert-db, phai-converter) need Phai Studio or phai-sql beside them and keep the repository's paths
+# the workspace's members (what builds `phs`), and the two a new site reads (above); the other excluded
+# workspaces (phs-fuzz, phs-convert-db, phai-converter) keep the repository's paths
 MEMBERS=$(sed -n 's/^members *= *\[\(.*\)\]/\1/p' Cargo.toml | tr -d '" ' | tr ',' ' ')
+MEMBERS="$MEMBERS crates/phs-db crates/phs-form"
+STUDIO=${PHAI_STUDIO:-../phai-studio}
+SQL=${PHAI_SQL:-../phai-sql}
+[ -f "$SQL/Cargo.toml" ] || { echo "phai-sql not found at $SQL (set PHAI_SQL)" >&2; exit 1; }
+SQL_COMMIT=$(git -C "$SQL" rev-parse --short=12 HEAD)
+# a manifest without its [dev-dependencies]: Studio's tests are not shipped, nor what only they read
+no_dev() { awk '/^\[/ { dev = ($0 ~ /dev-dependencies/) } !dev { print }' "$1"; }
 # the phai-os crates the members' manifests name by path, and theirs in turn
 CRATES=$(for m in $MEMBERS; do grep -ho 'phai-os/crates/[a-z0-9-]*' "$m/Cargo.toml" || true; done | sed 's|phai-os/crates/||' | sort -u)
+# and those Phai Studio's crates read (phai-data: phai-ssh, phai-secret), found from Studio's own manifests
+more=$(for m in $MEMBERS; do grep -ho 'phai-studio/crates/[a-z0-9-]*' "$m/Cargo.toml" || true; done | sed 's|phai-studio/crates/||' | sort -u)
+seen=" "
+while [ -n "$more" ]; do
+    next=""
+    for c in $more; do
+        case "$seen" in *" $c "*) continue ;; esac
+        seen="$seen$c "
+        [ -f "$STUDIO/crates/$c/Cargo.toml" ] || { echo "Phai Studio has no crates/$c at $STUDIO (set PHAI_STUDIO)" >&2; exit 1; }
+        CRATES="$CRATES $(no_dev "$STUDIO/crates/$c/Cargo.toml" | grep -o 'phai-os/crates/[a-z0-9-]*' | sed 's|phai-os/crates/||' || true)"
+        next="$next $(no_dev "$STUDIO/crates/$c/Cargo.toml" | grep -o 'path *= *"\.\./[a-z0-9-]*"' | sed 's|.*\.\./||; s|"||' || true)"
+    done
+    more=$(echo $next)
+done
+CRATES=$(echo $CRATES | tr ' ' '\n' | sort -u)
 more=$CRATES
 while [ -n "$more" ]; do
     next=""
@@ -99,7 +127,6 @@ done
 # from vendor/phai-os/crates/<c>, so phai-os's manifests stay as they are. What if: Studio is not
 # beside phai-phs (stops, says where it looked); a crate is missing there (stops); uncommitted changes
 # (the committed one goes in, said); a Studio crate reads another of Studio's by `../x` (taken too).
-STUDIO=${PHAI_STUDIO:-../phai-studio}
 SCRATES=$( (for c in $CRATES; do grep -ho 'phai-studio/crates/[a-z0-9-]*' "$WORK/vendor/phai-os/crates/$c/Cargo.toml" || true; done
     for m in $MEMBERS; do grep -ho 'phai-studio/crates/[a-z0-9-]*' "$m/Cargo.toml" || true; done) | sed 's|phai-studio/crates/||' | sort -u)
 STUDIO_COMMIT=""
@@ -110,7 +137,7 @@ if [ -n "$SCRATES" ]; then
     while [ -n "$more" ]; do
         next=""
         for c in $more; do
-            for d in $(grep -o 'path *= *"\.\./[a-z0-9-]*"' "$STUDIO/crates/$c/Cargo.toml" 2>/dev/null | sed 's|.*\.\./||; s|"||'); do
+            for d in $(no_dev "$STUDIO/crates/$c/Cargo.toml" | grep -o 'path *= *"\.\./[a-z0-9-]*"' | sed 's|.*\.\./||; s|"||'); do
                 case " $SCRATES " in *" $d "*) ;; *) SCRATES="$SCRATES $d"; next="$next $d" ;; esac
             done
         done
@@ -124,6 +151,10 @@ if [ -n "$SCRATES" ]; then
             echo "phai-studio crates/$c has uncommitted changes: the committed one ($STUDIO_COMMIT) goes in"
         fi
         git -C "$STUDIO" archive --format=tar HEAD "crates/$c" | tar -x -C "$WORK/vendor/phai-studio"
+        # its tests stay in Phai Studio (phai-image's pictures alone are 5 MB)
+        rm -rf "$WORK/vendor/phai-studio/crates/$c/tests" "$WORK/vendor/phai-studio/crates/$c/benches"
+        no_dev "$WORK/vendor/phai-studio/crates/$c/Cargo.toml" > "$WORK/vendor/phai-studio/crates/$c/Cargo.toml.new"
+        mv "$WORK/vendor/phai-studio/crates/$c/Cargo.toml.new" "$WORK/vendor/phai-studio/crates/$c/Cargo.toml"
     done
     cp "$STUDIO/LICENSE" "$WORK/vendor/phai-studio/LICENSE"
     [ -f "$STUDIO/NOTICE" ] && cp "$STUDIO/NOTICE" "$WORK/vendor/phai-studio/NOTICE"
@@ -136,6 +167,13 @@ if [ -n "$SCRATES" ]; then
             awk -v k="$k" -v line="$line" '$0 ~ "^" k "\\.workspace *= *true" { print line; next } { print }' "$m" > "$m.new"
             mv "$m.new" "$m"
         done
+        # `windows = { workspace = true, features ... }` (phai-data): the version Studio's root gives it
+        for d in $(sed -n 's/^\([a-z0-9_-]*\) *= *{ *workspace *= *true.*/\1/p' "$m"); do
+            v=$(sed -n "s/^$d *= *\(\"[^\"]*\"\) *\$/\1/p" "$STUDIO/Cargo.toml" | head -1)
+            [ -n "$v" ] || { echo "$c: Phai Studio's root gives no plain version of $d" >&2; exit 1; }
+            sed "s/^$d *= *{ *workspace *= *true/$d = { version = $v/" "$m" > "$m.new"
+            mv "$m.new" "$m"
+        done
         # Studio's licence file is named from its root: from the crate it is two folders up
         awk '/^license-file\.workspace *= *true/ { print "license-file = \"../../LICENSE\""; next } { print }' "$m" > "$m.new"
         mv "$m.new" "$m"
@@ -145,6 +183,14 @@ if [ -n "$SCRATES" ]; then
         fi
     done
 fi
+
+# phai-sql, the database: what builds it, as committed (its tests and lessons stay in its repository).
+# Phai Studio's phai-data reads it as ../../../phai-sql, which from vendor/phai-studio/crates/X is here.
+[ -z "$(git -C "$SQL" status --porcelain -- src Cargo.toml)" ] || echo "phai-sql has uncommitted changes: the committed one ($SQL_COMMIT) goes in"
+mkdir -p "$WORK/vendor/phai-sql"
+git -C "$SQL" archive --format=tar HEAD Cargo.toml src LICENSE LICENSES NOTICE | tar -x -C "$WORK/vendor/phai-sql"
+no_dev "$WORK/vendor/phai-sql/Cargo.toml" > "$WORK/vendor/phai-sql/Cargo.toml.new"
+mv "$WORK/vendor/phai-sql/Cargo.toml.new" "$WORK/vendor/phai-sql/Cargo.toml"
 
 # the package's manifests point at vendor/ (the repository's own keep ../phai-os)
 for m in $MEMBERS; do
@@ -159,6 +205,11 @@ for m in $MEMBERS; do
         depth=$(dirname "$m" | awk -F/ '{ print ($0 == "." ? 0 : NF) }')
         up=$(awk -v n="$depth" 'BEGIN { s = ""; for (i = 0; i < n; i++) s = s "../"; print s }')
         sed "s|\"\\(\\.\\./\\)*phai-studio/crates/|\"${up}vendor/phai-studio/crates/|g" "$WORK/$m" > "$WORK/$m.new"
+        mv "$WORK/$m.new" "$WORK/$m"
+    fi
+    # phai-sql is read by phs-db alone, two folders down
+    if grep -q '"[./]*/phai-sql"' "$WORK/$m"; then
+        sed 's|"[./]*/phai-sql"|"../../vendor/phai-sql"|g' "$WORK/$m" > "$WORK/$m.new"
         mv "$WORK/$m.new" "$WORK/$m"
     fi
 done
@@ -176,11 +227,19 @@ if [ -n "$SCRATES" ]; then
 
 # vendor/phai-studio
 
-Phai Studio's crates that phai-os's crates read by path, as Studio's commit $STUDIO_COMMIT has them
+Phai Studio's crates that phai-os's crates, phs-db and phs-form read by path, as Studio's commit $STUDIO_COMMIT has them
 (Phai License 1.1, LICENSE beside this file): $(echo $SCRATES | sed 's/ /, /g'). Fix them in Phai Studio, not here.
 EOF
 fi
+cat >> "$WORK/vendor/README.md" <<EOF
+
+# vendor/phai-sql
+
+Phai SQL, the database of a site (phs-db), as phai-sql's commit $SQL_COMMIT has it (Phai License 1.1,
+LICENSE beside this file), without its tests. Fix it in phai-sql, not here.
+EOF
 printf 'phai-phs %s %s\nphai-os %s\n' "$VERSION" "$COMMIT" "$OS_COMMIT" > "$WORK/PACKAGE-VERSION"
+printf 'phai-sql %s\n' "$SQL_COMMIT" >> "$WORK/PACKAGE-VERSION"
 [ -z "$STUDIO_COMMIT" ] || printf 'phai-studio %s\n' "$STUDIO_COMMIT" >> "$WORK/PACKAGE-VERSION"
 
 (cd "$OUT" && tar -czf "$NAME.tar.gz" "$NAME")

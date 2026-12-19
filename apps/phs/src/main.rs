@@ -966,12 +966,13 @@ fn phs_crate() -> String {
     toml_path(&src_root().join("crates/phs"))
 }
 
-/// phs-db beside phs, when Phai Studio's phai-data is beside phai-phs too (phs-db needs it):
-/// a new site's database. None: a site without one.
+/// phs-db beside phs, when Phai Studio's phai-data is there too (phs-db needs it): beside phai-phs in
+/// the family's folder, in vendor/ in a downloaded package. A new site's database. None: a site without one.
 fn phs_db_crate() -> Option<String> {
     let root = src_root();
     let here = root.join("crates/phs-db");
-    if !here.join("Cargo.toml").is_file() || !root.join("../phai-studio/crates/phai-data/Cargo.toml").is_file() {
+    let data = ["../phai-studio/crates/phai-data/Cargo.toml", "vendor/phai-studio/crates/phai-data/Cargo.toml"];
+    if !here.join("Cargo.toml").is_file() || !data.iter().any(|d| root.join(d).is_file()) {
         return None;
     }
     Some(toml_path(&here.canonicalize().unwrap_or(here)))
