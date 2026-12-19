@@ -1,0 +1,44 @@
+# PHS's downloads (Linux x86-64 and ARM64, Windows, the source, SHA256SUMS) made on GitHub's machine by
+# tools/installers.sh, docs/release.md step 8, not on the owner's. They are kept with the run to look at and
+# put on the website as release.md says; nothing is published from here. "Run workflow", or a tag `v*`.
+# phai-os is private: PHAI_OS_KEY is a read-only deploy key of it.
+name: Packages
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: phai/phai-phs
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: phai/phai-phs }
+      - uses: actions/checkout@v4
+        with: { repository: kirati-ai/phai-studio, path: phai/phai-studio }
+      - uses: actions/checkout@v4
+        with: { repository: kirati-ai/phai-sql, path: phai/phai-sql }
+      - uses: actions/checkout@v4
+        with:
+          repository: kirati-ai/phai-os
+          ssh-key: ${{ secrets.PHAI_OS_KEY }}
+          path: phai/phai-os
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+      - name: Packages
+        run: JOBS=4 sh tools/installers.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phs-packages
+          path: phai/phai-phs/out/package/*.*

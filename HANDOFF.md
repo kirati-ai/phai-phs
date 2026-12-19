@@ -1,5 +1,10 @@
 # HANDOFF: ภาษาไผ่ · PHS
 
+## 2026-12-19: GitHub build ฝั่ง Linux ให้ (session ของ Studio; เจ้านาย: "ทำเลย กับทุก project")
+
+- `.github/workflows/packages.yml` ใหม่: build Linux x86-64 และ ARM64 บนเครื่องของ GitHub แทนเครื่องนี้ (tag `v*` หรือกด Run workflow) ด้วย `tools/installers.sh` เก็บไฟล์ไว้กับ run ไม่ขึ้นเว็บเอง
+- ยังไม่ได้ push และยังรันไม่ได้จนกว่าจะมี secret `PHAI_OS_KEY` (กุญแจอ่านอย่างเดียวของ phai-os) ใน repository นี้: รอเจ้านายอนุญาตสร้างกุญแจ
+
 ## 2026-12-10: ตั้งโปรเจกต์ (Phai Studio's session)
 
 เจ้านาย: "ฉันอยากเอา rust ไปรันบนเว็บ เหมือน php" แล้ว "เขียนไว้เป็น อีกหนึ่ง project และ ไปหาดูซิมีคนทำหรือยัง"
