@@ -250,3 +250,4 @@
 - WordPress, Drupal, Joomla ย้ายเนื้อหา ไม่แปลงโค้ด: plugin เรียกทั้งแกนของ CMS และโค้ดเป็น GPL
 - TypeScript เป็น Rust บนค่าและไลบรารีของ phai-javascript ไม่ฝังตัวรัน JavaScript; thread เดียวต่อเว็บเพราะโค้ด Node เก็บค่าข้ามคำขอ
 - ลำดับ: framework หลัก (Yii 2, Laravel, CodeIgniter) ก่อน TypeScript เพราะต่อจากของ PHP ที่มีแล้ว
+- 2026-12-19 เจ้านายรับแบบและลำดับงานในข้อ 8: "ใช้ตามแบบ". Pattern JSON (ข้อ 4) ที่รออยู่จึงเริ่มได้ เป็นงานแรก
