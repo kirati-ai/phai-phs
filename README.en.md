@@ -238,12 +238,12 @@ Every confirmed vulnerability gets a test that attacks it before it is fixed, th
 
 ## 7. Getting started
 
-**Install (0.3.1)**: download from https://phai-phs.monrak.net/download (made into `out/package/` by `sh tools/installers.sh`, docs/release.md step 8). Every package carries `src/`, the source `phs new` builds new sites on:
+**Install (0.3.2)**: download from https://phai-phs.monrak.net/download (made into `out/package/` by `sh tools/installers.sh`, docs/release.md step 8). Every package carries `src/`, the source `phs new` builds new sites on:
 
-- **Linux** (x86_64 or ARM64: Alpine, Phai OS, Debian, Ubuntu, Fedora): `tar xzf phs-0.3.1-linux-x86_64.tar.gz && cd phs-0.3.1-linux-x86_64 && sudo sh install.sh`
+- **Linux** (x86_64 or ARM64: Alpine, Phai OS, Debian, Ubuntu, Fedora): `tar xzf phs-0.3.2-linux-x86_64.tar.gz && cd phs-0.3.2-linux-x86_64 && sudo sh install.sh`
   puts `phs` in `/usr/local/bin` and the source in `/usr/local/share/phs/src`, makes the user `phs`, `/etc/phs`, `/var/lib/phs`, `/var/log/phs` and the systemd or OpenRC service; without sudo, `~/.local/bin/phs` to write sites with.
   Running it again with a newer package upgrades in place and never writes over settings; `sh install.sh --uninstall` takes away only what it put (`--purge` sites and data too).
-- **Windows** x86_64: unzip `phs-0.3.1-windows-x86_64.zip` and put the folder on PATH (keep `src` beside `phs.exe`) (a setup.exe waits on Phai Studio: phai-studio docs/requests.md).
+- **Windows** x86_64: unzip `phs-0.3.2-windows-x86_64.zip` and put the folder on PATH (keep `src` beside `phs.exe`) (a setup.exe waits on Phai Studio: phai-studio docs/requests.md).
 
 Every page a PHS site serves carries a small signature at its end, "This page was made by PHS in X ms · how it is measured", as the Phai License 1.1 (LICENSE) asks.
 
@@ -262,14 +262,14 @@ or make the html files with `cd website && sh build.sh` and open `website/html/i
 
 Quick start: [docs/start.md](docs/start.md) · the language specification: [docs/phs.md](docs/phs.md) · example: [examples/raan-phai](examples/raan-phai) (these documents are in Thai)
 
-## 8. Status (2026-12-18, 0.3.1, a test release)
+## 8. Status (2026-12-19, 0.3.2, a test release)
 
 **Working:**
 - `.phs` translated to Rust with escaping by place; the commands `phs new` `dev` `build` `check` `audit` `pack` `serve` `bench` `export`
 - Its own HTTP server with keep-alive (a connection kept 5 s, at most 1,000 requests; `--keep-alive` to change), and FastCGI behind nginx or Apache
 - Sessions, CSRF, uploads streamed to disk part by part (`--max-upload`), a memory budget per request (`--max-memory`)
 - The runtime's certificate complete (section 6.4), fuzzing 2 hours per reader included
-- Packages for Linux x86_64, ARM64 and Windows x86_64 (section 7); phai-phs.monrak.net runs on PHS 0.3.1; the packages to download make sites without a database (phai-sql and phs-db are not in them yet)
+- Packages for Linux x86_64, ARM64 and Windows x86_64 (section 7); phai-phs.monrak.net runs on PHS 0.3.2; the packages to download carry phs-db, phs-form and phai-sql in `src/vendor/` (since 0.3.2)
 - One set of phai-os crates inside (phai-http, phai-tls, phai-crypto...); the source package (`tools/package.sh`) builds without phai-os beside it
 - PHP sites converted to run on PHS (`phs-convert`; the whole of Phai ERP matched PHP in 99.7% of its tests, 2026-12-14)
 - Phai's own outgoing HTTPS (TLS 1.3 and 1.2) for `curl_*` and mail

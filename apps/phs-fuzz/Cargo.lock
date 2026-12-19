@@ -51,7 +51,7 @@ dependencies = [
 
 [[package]]
 name = "phs"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "phai-alloc",
  "phai-beneath",
@@ -65,7 +65,7 @@ dependencies = [
 
 [[package]]
 name = "phs-compile"
-version = "0.3.1"
+version = "0.3.2"
 
 [[package]]
 name = "phs-fuzz"

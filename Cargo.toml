@@ -12,7 +12,7 @@ members = ["crates/phs", "crates/phs-compile", "apps/phs", "crates/phs-convert",
 exclude = ["apps/phs-fuzz", "crates/phs-db", "crates/phs-form", "crates/phs-convert-db"]
 
 [workspace.package]
-version = "0.3.1"
+version = "0.3.2"
 edition = "2021"
 publish = false
 authors = ["Phai Family by Monrak Net (Kirati Kittikhun)"]

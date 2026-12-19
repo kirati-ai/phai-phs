@@ -50,7 +50,7 @@ dependencies = [
 
 [[package]]
 name = "phs"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "phai-alloc",
  "phai-beneath",
@@ -65,4 +65,4 @@ dependencies = [
 
 [[package]]
 name = "phs-keep"
-version = "0.3.1"
+version = "0.3.2"
