@@ -1638,4 +1638,5 @@ F5 ใน Studio ยัง build โปรแกรมที่รันพร�
 - ลิงก์ https://github.com/kirati-ai/phai-phs (`SOURCE` ใน website/src/site.rs): ปุ่มหน้าแรก, หน้าดาวน์โหลด, ท้ายทุกหน้า. ขึ้นเว็บ build 7124651ca1ec, 29 หน้า
 - พบและแก้: ตระกูลไผ่ท้ายหน้ายังลิงก์ phai-suite.monrak.net ที่ลบไปแล้ว: เอาออก
 - ค้นประวัติ git ทั้งหมดหา private key และ token: มีแค่กุญแจเทสต์ใน crates/phs/tests/data และโค้ดที่อ่าน/เขียนรูปแบบกุญแจ
-- เปิดอยู่: README ให้แจ้งช่องโหว่ผ่าน Report a vulnerability แต่ GitHub ปิดไว้ (รอเจ้านาย); Dependabot 5 เรื่องเป็นเรื่องเดียวกัน: crate `rsa` (Marvin Attack, medium) มากับ phai-data, phai-sql, rustls-rustcrypto ของเว็บที่มีฐานข้อมูล
+- ช่อง Report a vulnerability บน GitHub (README และ SECURITY.md ชี้ไป) เปิดใช้แล้ว (เจ้านาย: "เปิดเลย")
+- เปิดอยู่: Dependabot 5 เรื่องเป็นเรื่องเดียวกัน: crate `rsa` (Marvin Attack, medium) มากับ phai-data, phai-sql, rustls-rustcrypto ของเว็บที่มีฐานข้อมูล
