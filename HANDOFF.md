@@ -1632,3 +1632,10 @@ F5 ใน Studio ยัง build โปรแกรมที่รันพร�
 - ชุด 0.3.2 จริงบน Alpine (OpenRC): test-install.sh ok; ติดตั้ง 0.3.1, อัปเกรดเป็น 0.3.2, เว็บยังตอบ; สลับ .phsa 2 ครั้ง และติดตั้ง 0.3.2 ทับขณะมีคนใช้ 0 ตกจาก 5,333 คำขอ; --purge เอาออกหมด
 - เว็บแบบลากวางจาก zip 0.3.2 จริงบน Windows (phs new --form, Studio --gen, phs build ราว 7 นาทีครึ่งขณะอีก session build อยู่): หน้าตอบ 200 มีปุ่มของฟอร์ม. ยังไม่ได้ลอง: aarch64, systemd
 - push main แล้ว และ tag v0.3.2 ที่ 3254ec0 ซึ่งเป็นต้นฉบับที่ทำชุดบนเว็บ (เจ้านาย: "push และ tag"). tag นี้ไม่เริ่ม packages.yml เพราะไฟล์นั้นเข้ามาทีหลัง (1bf53e8)
+
+## 2026-12-19: repository เป็น public แล้ว ลิงก์ซอร์สโค้ดบนเว็บ (เจ้านาย: "ฉันเปิด public แล้ว ใส่ใน web ด้วย")
+
+- ลิงก์ https://github.com/kirati-ai/phai-phs (`SOURCE` ใน website/src/site.rs): ปุ่มหน้าแรก, หน้าดาวน์โหลด, ท้ายทุกหน้า. ขึ้นเว็บ build 7124651ca1ec, 29 หน้า
+- พบและแก้: ตระกูลไผ่ท้ายหน้ายังลิงก์ phai-suite.monrak.net ที่ลบไปแล้ว: เอาออก
+- ค้นประวัติ git ทั้งหมดหา private key และ token: มีแค่กุญแจเทสต์ใน crates/phs/tests/data และโค้ดที่อ่าน/เขียนรูปแบบกุญแจ
+- เปิดอยู่: README ให้แจ้งช่องโหว่ผ่าน Report a vulnerability แต่ GitHub ปิดไว้ (รอเจ้านาย); Dependabot 5 เรื่องเป็นเรื่องเดียวกัน: crate `rsa` (Marvin Attack, medium) มากับ phai-data, phai-sql, rustls-rustcrypto ของเว็บที่มีฐานข้อมูล

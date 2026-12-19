@@ -31,6 +31,10 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     phs_put!(out, (req.tr("ความเร็ว", "Speed")))?;
     out.text("</a>\n        <a href=\"/changes\">")?;
     phs_put!(out, (req.tr("ความเปลี่ยนแปลง", "Changes")))?;
+    out.text("</a>\n        <a href=\"")?;
+    phs_put_url!(out, ( SOURCE ))?;
+    out.text("\">")?;
+    phs_put!(out, (req.tr("ซอร์สโค้ดบน GitHub", "Source on GitHub")))?;
     out.text("</a>\n      </div>\n      <div>\n        <h4>")?;
     phs_put!(out, (req.tr("เรียน", "Learn")))?;
     out.text("</h4>\n        <a href=\"/manual/start\">")?;

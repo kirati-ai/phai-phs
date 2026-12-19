@@ -23,6 +23,7 @@
         <a href="/#db"><?t "ฐานข้อมูล" | "Databases" ?></a>
         <a href="/speed"><?t "ความเร็ว" | "Speed" ?></a>
         <a href="/changes"><?t "ความเปลี่ยนแปลง" | "Changes" ?></a>
+        <a href="<?= SOURCE ?>"><?t "ซอร์สโค้ดบน GitHub" | "Source on GitHub" ?></a>
       </div>
       <div>
         <h4><?t "เรียน" | "Learn" ?></h4>

@@ -248,6 +248,9 @@ pub fn status_in(status: &'static str, lang: &str) -> &'static str {
     }
 }
 
+/// ซอร์สโค้ดของ PHS ที่เปิดให้อ่าน
+pub const SOURCE: &str = "https://github.com/kirati-ai/phai-phs";
+
 /// โปรแกรมหนึ่งของตระกูลไผ่: ที่อยู่, ชื่อไทย · อังกฤษ, ทำอะไร, รูป
 pub struct Kin {
     pub href: &'static str,
@@ -263,7 +266,6 @@ pub const FAMILY: &[Kin] = &[
     Kin { href: "https://phai-dbstudio.monrak.net/", name: "สตูดิโอฐานข้อมูลไผ่ · Phai DB Studio", about: "ดูและออกแบบฐานข้อมูล หน้าจอภาษาไทย", logo: "/family/phai-dbstudio.png" },
     Kin { href: "https://phai-erp.monrak.net/", name: "บัญชีไผ่ · Phai ERP", about: "ERP ภาษาไทย จัดซื้อ ขาย คลัง บัญชี และภาษีไทย", logo: "/family/phai-erp.svg" },
     Kin { href: "https://phai-desk.monrak.net/", name: "รีโมทไผ่ · Phai Desk", about: "รีโมทและดูแลเครื่องในสำนักงาน", logo: "/family/phai-desk.svg" },
-    Kin { href: "https://phai-suite.monrak.net/", name: "ชุดรวมไผ่ · Phai Suite", about: "เซิร์ฟเวอร์สำนักงานสำเร็จรูป ลงครั้งเดียว", logo: "/family/phai-suite.svg" },
 ];
 
 /// ชื่อโปรแกรมของตระกูลไผ่ในภาษาของหน้า: ไทยก่อนแล้วอังกฤษ (`บัญชีไผ่ · Phai ERP`) หน้าอังกฤษแสดงแค่อังกฤษ

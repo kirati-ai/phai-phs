@@ -41,6 +41,10 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     phs_put!(out, (req.tr("เริ่มเลย", "Start")))?;
     out.text("</a>\n        <a class=\"btn ghost\" href=\"/manual\">")?;
     phs_put!(out, (req.tr("อ่านคู่มือ", "Read the manual")))?;
+    out.text("</a>\n        <a class=\"btn ghost\" href=\"")?;
+    phs_put_url!(out, ( SOURCE ))?;
+    out.text("\">")?;
+    phs_put!(out, (req.tr("ซอร์สโค้ด", "Source")))?;
     out.text("</a>\n      </div>\n      <p class=\"tested\">")?;
     phs_put!(out, (req.tr("รุ่นทดสอบ", "Test version")))?;
     out.text(" ")?;

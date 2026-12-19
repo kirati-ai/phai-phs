@@ -16,6 +16,7 @@
         <a class="btn" href="/download"><?t "ดาวน์โหลด" | "Download" ?> <?= version().0 ?></a>
         <a class="btn ghost" href="/manual/start"><?t "เริ่มเลย" | "Start" ?></a>
         <a class="btn ghost" href="/manual"><?t "อ่านคู่มือ" | "Read the manual" ?></a>
+        <a class="btn ghost" href="<?= SOURCE ?>"><?t "ซอร์สโค้ด" | "Source" ?></a>
       </div>
       <p class="tested"><?t "รุ่นทดสอบ" | "Test version" ?> <?= version().0 ?> · <?t "ยังไม่ออกรุ่นจริง" | "not released yet" ?> · <a href="/changes"><?t "ดูว่าเปลี่ยนอะไรไปบ้าง" | "see what has changed" ?></a></p>
     </div>

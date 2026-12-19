@@ -64,7 +64,17 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     phs_put!(out, (req.tr("ต้นฉบับทั้งหมด ไว้อ่านและเรียน (build ได้โดยไม่ต่อเน็ต)", "The whole source, to read and learn from (builds offline)")))?;
     out.text("</td></tr>\n      <tr><td><a href=\"/download/SHA256SUMS\">SHA256SUMS</a></td><td>")?;
     phs_put!(out, (req.tr("ตรวจว่าไฟล์ที่ได้ครบและไม่ถูกแก้", "Check that what you got is whole and unchanged")))?;
-    out.text("</td></tr>\n    </table>\n\n    <h2>")?;
+    out.text("</td></tr>\n    </table>\n")?;
+    if req.lang() == "th" {
+    out.text("    <p>อ่านซอร์สโค้ดและประวัติการแก้ทั้งหมดได้ที่ <a href=\"")?;
+    phs_put_url!(out, ( SOURCE ))?;
+    out.text("\">GitHub: kirati-ai/phai-phs</a> ถ้าจะ build เอง ให้ใช้ชุดต้นฉบับข้างบน เพราะมีส่วนของโปรเจกต์อื่นที่ PHS ใช้ครบอยู่ในชุด</p>\n")?;
+    } else if req.lang() == "en" {
+    out.text("    <p>Read the source and its whole history at <a href=\"")?;
+    phs_put_url!(out, ( SOURCE ))?;
+    out.text("\">GitHub: kirati-ai/phai-phs</a>. To build it yourself take the source package above: it carries the parts PHS uses from our other projects.</p>\n")?;
+    }
+    out.text("\n    <h2>")?;
     phs_put!(out, (req.tr("Windows: เครื่องที่เขียนเว็บ", "Windows: where you write")))?;
     out.text("</h2>\n    <ol>\n")?;
     if req.lang() == "th" {
