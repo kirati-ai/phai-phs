@@ -270,7 +270,8 @@ fn a_full_queue_answers_503_at_once() {
     let t = Instant::now();
     let r = phai_http::get(&a, "/").unwrap();
     assert_eq!(r.status, 503);
-    assert!(t.elapsed() < Duration::from_millis(500));
+    // the two pages are held until HOLD goes (30 s at most): it did not wait for them, however slow the machine
+    assert!(t.elapsed() < Duration::from_secs(10));
     HOLD.store(false, std::sync::atomic::Ordering::SeqCst);
     assert_eq!(busy.join().unwrap().unwrap(), 200);
     assert_eq!(queued.join().unwrap().unwrap(), 200);
@@ -728,7 +729,7 @@ fn one_address_cannot_take_the_site() {
     assert_eq!(phai_http::get(&a, "/").unwrap().status, 200, "the places come back");
     s.stop();
 
-    let (s, a) = start(Config { trust_proxy: Vec::new(), rate_per_ip: 1.0, burst_per_ip: 3.0, ..Config::default() });
+    let (s, a) = start(Config { trust_proxy: Vec::new(), rate_per_ip: 0.001, burst_per_ip: 3.0, ..Config::default() });
     let got: Vec<u16> = (0..6).map(|_| phai_http::get(&a, "/").unwrap().status).collect();
     assert_eq!(got.iter().filter(|c| **c == 200).count(), 3, "{got:?}");
     assert!(got[3..].iter().all(|c| *c == 429), "{got:?}");
@@ -948,7 +949,7 @@ fn heads_in_pieces_and_requests_in_a_row() {
 
 #[test]
 fn a_kept_connection_does_not_go_around_the_rate() {
-    let (s, a) = start(Config { trust_proxy: Vec::new(), rate_per_ip: 1.0, burst_per_ip: 3.0, ..Config::default() });
+    let (s, a) = start(Config { trust_proxy: Vec::new(), rate_per_ip: 0.001, burst_per_ip: 3.0, ..Config::default() });
     let mut c = Kept::open(&a);
     let mut got = Vec::new();
     for _ in 0..6 {
@@ -970,7 +971,7 @@ fn a_kept_connection_does_not_go_around_the_rate() {
 /// none was held to a rate.
 #[test]
 fn behind_a_proxy_each_visitor_is_its_own() {
-    let (s, a) = start(Config { rate_per_ip: 1.0, burst_per_ip: 3.0, ..Config::default() });
+    let (s, a) = start(Config { rate_per_ip: 0.001, burst_per_ip: 3.0, ..Config::default() });
     let from = |ip: &str, path: &str| phai_http::send(&a, "GET", path, &[("X-Forwarded-For", ip)], b"").unwrap().status;
     let got: Vec<u16> = (0..5).map(|_| from("203.0.113.10", "/")).collect();
     assert_eq!(got, [200, 200, 200, 429, 429], "one visitor past its rate");
@@ -1009,7 +1010,7 @@ fn behind_a_proxy_each_visitor_is_its_own() {
 fn fastcgi_holds_each_visitor_to_its_rate() {
     use phs::fastcgi::{read_response, request_bytes};
     use std::io::{BufReader, Write};
-    let (server, addr) = start(Config { fastcgi: true, rate_per_ip: 1.0, burst_per_ip: 2.0, ..Config::default() });
+    let (server, addr) = start(Config { fastcgi: true, rate_per_ip: 0.001, burst_per_ip: 2.0, ..Config::default() });
     let conn = std::net::TcpStream::connect(&addr).unwrap();
     conn.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
     let mut r = BufReader::new(conn.try_clone().unwrap());
