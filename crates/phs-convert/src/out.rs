@@ -54,6 +54,8 @@ pub struct SiteOut {
     pub code_missing: BTreeMap<String, usize>,
     /// Where each missing function is first called, and with how many arguments: a pattern's draft.
     pub code_missing_at: BTreeMap<String, crate::code::FirstCall>,
+    /// Every call to a function phs lacks, with its PHP (each place told, not only the first).
+    pub code_missing_calls: BTreeMap<String, Vec<crate::code::Spot>>,
     /// Each pattern used (its id), how often.
     pub patterns_used: BTreeMap<String, usize>,
     pub code_files: usize,
@@ -264,6 +266,7 @@ pub fn write_site_on(root: &Path, out: &Path, phs_crate: &str, zone: i32, platfo
     so.code_spots = code.spots.clone();
     so.code_missing = code.missing.clone();
     so.code_missing_at = code.missing_at.clone();
+    so.code_missing_calls = code.missing_calls.clone();
     so.code_files = code.files.len().saturating_sub(1);
     so.code_classes = code.classes;
     so.code_functions = code.functions;
@@ -402,6 +405,11 @@ pub fn report(so: &SiteOut, title: &str) -> String {
         so.written(),
         so.templates.len() - so.written()
     );
+    let fix_count: usize = so.templates.iter().map(|t| t.written.look.len() + t.written.cannot.len()).sum::<usize>() + so.code_spots.len() + so.code_missing_calls.values().map(Vec::len).sum::<usize>();
+    o.push_str(&format!(
+        "\n## แก้เองตรงไหน / what to fix yourself ({fix_count})\n\nตัวแปลงลองทุกทางแล้ว (pattern ของเว็บ ของ framework และของภาษา) จุดข้างล่างยังแปลงไม่ได้: ทุกจุดบอกไฟล์ บรรทัด โค้ด PHP และเหตุผล.\nแก้ได้สองทาง: แก้ PHP ตรงนั้นแล้วแปลงใหม่ (ทางที่ดี: แปลงครั้งต่อไปไม่ต้องแก้อีก) หรือเพิ่ม pattern ใน `{}` แล้วแปลงใหม่; แก้ใน Rust ที่เขียนแล้วก็ได้ แต่แปลงใหม่จะเขียนทับ.\n/ The converter tried every way (the site's, the framework's and the language's patterns); the places below did not convert. Each says its file, line, PHP and why. Fix the PHP there and convert again, or add a pattern; a fix in the written Rust is lost when converted again.\n",
+        crate::patterns::SITE_FILE
+    ));
     let code = |t: &Template, line: u32| t.code.get((line as usize).saturating_sub(1)).map(|l| l.trim().to_string()).unwrap_or_default();
     let looks: usize = so.templates.iter().map(|t| t.written.look.len()).sum();
     o.push_str(&format!("\n## จุดนี้ต้องดู / to look at ({looks})\n\nหน้าเขียนแล้ว แต่ตรงนี้ส่งค่าออกเหมือน PHP ทุกตัวอักษรโดยไม่รู้ว่าปลอดภัยไหม หรือยังแปลงไม่ได้ (ถึงตรงนั้นหน้าตอบ 500 บอกบรรทัด)\n\n"));
@@ -445,6 +453,9 @@ pub fn report(so: &SiteOut, title: &str) -> String {
     o.push_str(&format!("\n### จุดนี้ต้องดู / to look at ({})\n\nเขียนแล้วแต่ไม่เหมือน PHP ทุกอย่าง หรือยังแปลงไม่ได้ (ถึงตรงนั้นเกิด exception บอกไฟล์และบรรทัด)\n\n", so.code_spots.len()));
     for sp in &so.code_spots {
         o.push_str(&format!("- `{}:{}` {}\n", sp.file, sp.line, sp.what));
+        if !sp.code.is_empty() {
+            o.push_str(&format!("  ```php\n  {}\n  ```\n", sp.code));
+        }
     }
     if !so.code_missing.is_empty() {
         let mut m: Vec<(&String, &usize)> = so.code_missing.iter().collect();
@@ -453,6 +464,19 @@ pub fn report(so: &SiteOut, title: &str) -> String {
         let line: Vec<String> = m.iter().map(|(n, c)| format!("`{n}` ({c})")).collect();
         o.push_str(&line.join(", "));
         o.push('\n');
+        // each place it is called: the person fixes each, or one pattern fixes them all
+        o.push_str("\nทุกที่ที่เรียก: แก้ทีละที่ หรือเพิ่ม pattern ตัวเดียวแก้ได้ทุกที่ / every place it is called: fix each, or one pattern fixes them all\n");
+        for (n, _) in &m {
+            let Some(calls) = so.code_missing_calls.get(*n) else { continue };
+            o.push_str(&format!("\n- `{n}()` ({} ที่ / places)\n", calls.len()));
+            for c in calls {
+                o.push_str(&format!("  - `{}:{}`", c.file, c.line));
+                if !c.code.is_empty() {
+                    o.push_str(&format!(" `{}`", c.code.replace('`', "'")));
+                }
+                o.push('\n');
+            }
+        }
         // a draft for each: written into the site's phs-patterns.json, `then` filled in, and the
         // next conversion uses it (docs/convert-blueprint.md 4)
         o.push_str(&format!(

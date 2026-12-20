@@ -33,6 +33,8 @@ pub struct Spot {
     pub file: String,
     pub line: u32,
     pub what: String,
+    /// The PHP on that line (trimmed, at most 160 characters), for the person who fixes it.
+    pub code: String,
 }
 
 /// PHP's functions this writer writes itself (they need the caller's own variables or class).
@@ -62,6 +64,8 @@ pub struct CodeOut {
     pub missing: BTreeMap<String, usize>,
     /// Where each of those is first called (files in order, then lines).
     pub missing_at: BTreeMap<String, FirstCall>,
+    /// Every call to one of those, with its PHP: the person is told each place, not only the first.
+    pub missing_calls: BTreeMap<String, Vec<Spot>>,
     pub classes: usize,
     pub functions: usize,
     pub methods: usize,
@@ -289,11 +293,14 @@ pub fn write_entry(files: &[(String, Vec<Stmt>)], src: &HashMap<String, String>,
     let counter = Cell::new(0usize);
     let mut registry = Registry::default();
     for (rel, m, st) in &plan {
-        let mut fw = FileWriter { rel: rel.clone(), module: m.clone(), index: &index, names: Names::default(), counter: &counter, out: String::new(), spots: Vec::new(), missing: BTreeMap::new(), missing_at: BTreeMap::new(), src: src.get(rel).map(|s| s.lines().map(String::from).collect()).unwrap_or_default(), reg: Registry::default(), top: Vec::new(), entry: entry == Some(rel.as_str()) };
+        let mut fw = FileWriter { rel: rel.clone(), module: m.clone(), index: &index, names: Names::default(), counter: &counter, out: String::new(), spots: Vec::new(), missing: BTreeMap::new(), missing_at: BTreeMap::new(), missing_calls: BTreeMap::new(), src: src.get(rel).map(|s| s.lines().map(String::from).collect()).unwrap_or_default(), reg: Registry::default(), top: Vec::new(), entry: entry == Some(rel.as_str()) };
         fw.file(st);
         out.spots.append(&mut fw.spots);
         for (k, f) in std::mem::take(&mut fw.missing_at) {
             out.missing_at.entry(k).or_insert(f);
+        }
+        for (k, mut v) in std::mem::take(&mut fw.missing_calls) {
+            out.missing_calls.entry(k).or_default().append(&mut v);
         }
         for (k, n) in std::mem::take(&mut fw.missing) {
             *out.missing.entry(k).or_default() += n;
@@ -486,6 +493,7 @@ struct FileWriter<'a> {
     spots: Vec<Spot>,
     missing: BTreeMap<String, usize>,
     missing_at: BTreeMap<String, FirstCall>,
+    missing_calls: BTreeMap<String, Vec<Spot>>,
     src: Vec<String>,
     reg: Registry,
     /// Statements outside functions and classes, with the names where they are: they run when
@@ -608,7 +616,7 @@ impl<'a> FileWriter<'a> {
         let code: String = code.chars().take(160).collect();
         let clean = |t: &str| t.replace("*/", "* /").replace("/*", "/ *");
         self.out.push_str(&format!(" /* ⚠ phs convert: {}:{line}: {}{} */ ", self.rel, clean(&what), if code.is_empty() { String::new() } else { format!(" · {}", clean(&code)) }));
-        self.spots.push(Spot { file: self.rel.clone(), line, what });
+        self.spots.push(Spot { file: self.rel.clone(), line, what, code });
     }
 
     fn stmts_top(&mut self, st: &[Stmt]) {
@@ -2154,7 +2162,10 @@ impl<'w, 'a> Fx<'w, 'a> {
         if lacks(&bare) {
             *self.fw.missing.entry(bare.clone()).or_default() += 1;
             let (file, line) = (self.fw.rel.clone(), self.line);
-            self.fw.missing_at.entry(bare.clone()).or_insert(FirstCall { file, line, args: args.len() });
+            self.fw.missing_at.entry(bare.clone()).or_insert(FirstCall { file: file.clone(), line, args: args.len() });
+            let code: String = self.fw.src.get((line as usize).wrapping_sub(1)).map(|l| l.trim()).unwrap_or("").chars().take(160).collect();
+            let what = format!("phs ยังไม่มี {bare}() / phs has no {bare}()");
+            self.fw.missing_calls.entry(bare.clone()).or_default().push(Spot { file, line, what, code });
         }
         self.with_args(args, &by_ref, None, |a| format!("rt::fcall({}, {a})", lit(&bare)))
     }
