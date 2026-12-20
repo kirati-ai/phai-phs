@@ -1,5 +1,35 @@
 # HANDOFF: ภาษาไผ่ · PHS
 
+## 2026-12-20 (ต่อ 4): TypeScript ท1 เสร็จ (commit 69cce97) หยุดก่อน ท2 ตามที่เจ้านายสั่ง (Studio's session; "เขียนตาม blueprint ทั้งหมด" แล้ว "หยุดไว้ก่อน เขียนใน handoff")
+
+**เจ้านายสั่งด้วย:** phai-javascript เป็นของ phai-browser ให้ใช้ตามที่เป็น ไม่แก้ ("อาจจะมี bug บ้าง ก็รอให้ phai-browser เขียนต่อ ไม่ต้องไปทำนอก phs convert")
+ไฟล์ค้างของ phai-javascript ใน phai-studio commit ให้แล้วตามคำสั่ง (51f926d, build ผ่าน ไม่ได้รันเทสต์). ตัวอ่าน TypeScript จึงย้ายจาก
+blueprint 10.2 (โหมด TS ใน ParseOptions ของ phai-javascript) มาอยู่ใน phs-convert: **ต้องแก้ตาราง 10.2 ให้ตรง** (ยังไม่ได้แก้) และบันทึก decisions.md
+
+**ท1 ที่ทำแล้ว** (build ผ่าน `phs-convert`, `apps/phs`; **ยังไม่ได้รันอะไรเลย** แม้แต่ไฟล์เดียว):
+- `crates/phs-convert/src/ts/lex.rs` ตัวตัดคำ JS/TS ของตัวเอง (regex ตัดสินจาก token ก่อนหน้า, template, `skip_balanced` ที่รู้จัก JSX)
+- `ts/strip.rs` ทำ TypeScript เป็น JavaScript บรรทัดเดิม: ลบชนิด, interface, type, generics, `as`/`satisfies`/`!`, declare, overload,
+  modifier, `import type`/`export type`, `this` param, index signature, abstract; แปลงลง: enum, namespace (รวม `export` ข้างใน),
+  parameter property (หลัง `super()` ในคลาสลูก), `experimentalDecorators` + `emitDecoratorMetadata` (`__decorate`/`__param`/`__metadata`),
+  `import x = require()`, `export =`. ที่ไม่แน่ใจ ไม่ลบ ให้ parser หยุดแล้วรายงาน. decorator แบบมาตรฐาน (ไม่มี experimental) = จุดต้องดู
+- `ts/jsx.rs` JSX เป็น `React.createElement` (ตามกฎข้อความของ React, entity), factory จาก tsconfig
+- `ts/project.rs` package.json, tsconfig.json (คอมเมนต์, comma ท้าย, extends ในเว็บ), framework, ไฟล์แรกที่รัน (scripts/main/dist→src),
+  ไฟล์ของ server (ไม่อ่าน node_modules, dist, build, .d.ts, .min; รู้ไฟล์ที่ build แล้วจากเนื้อ); ไม่เปิด `.env`
+- `ts/look.rs` จุดต้องดูจาก AST ของ phai-javascript: eval, new Function, with, import/require ชื่อตอนรัน, child_process ฯลฯ, native addon,
+  ws/socket.io, MongoDB/Redis; รายชื่อ module ทุกตัวพร้อมบรรทัด
+- `ts/mod.rs` `read_site`/`read_file`; `patterns/npm.json` package ที่จะมีของแทนพร้อมขั้น (ท4-ท6)
+- `phs convert SRC` เห็น package.json (ไม่มี composer.json/index.php/artisan) ก็อ่านเป็นเว็บ Node: รายงานไฟล์, จุดต้องดู, package ที่ไม่มีของแทนทุกบรรทัด;
+  `--out` ยังบอกว่า "ท2 ยังไม่ทำ"
+
+**สิ่งที่รู้ว่าอาจผิด (ดูตอนเปิดเทสต์):** `if (x) /re/` อ่านเป็นการหาร; arrow lookahead เป็น O(n×ความลึกวงเล็บ); `function f(): {a:1}` ไม่มี `;`
+อาจถูกนับว่ามี body; ข้อความ note ใน JSX braces หายไป; ตัวแปลงยังไม่ตัด import ที่ใช้เป็นชนิดอย่างเดียวโดยไม่มี `type` (TypeScript ตัด: ต้องทำใน ท2 จาก AST)
+
+**ท2 ที่จะทำต่อ (ยังไม่เริ่ม):** crate `crates/phs-js` บน API ของ phai-javascript ที่มีอยู่ (`Agent::get_v/set_prop/call/construct/binary/to_boolean/
+type_of/new_host_function + host_function_slot`, `JsResult = Result<_, Value>`); แผน: ตัวแปรที่ closure จับอยู่ใน env object (`%up` ต่อกัน, ใส่ใน slot 0
+ของ host function), ตัวอื่นเป็น `let mut` ของ Rust; ตัวแปรระดับ module อยู่ใน env object ของ module (export เป็น getter สด); try/catch เป็น closure
+คืน `Result<Flow, Value>`; class ด้วย host function constructor + prototype, `super` ผ่าน home object ใน slot 1; ไม่เก็บขยะระหว่างรอบ (ท3 ทำที่ปลาย loop);
+console.log เลียนแบบ util.inspect. แล้ว `ts/code.rs` ตัวเขียน, ท3-ท7 ตาม blueprint 10.7
+
 ## 2026-12-20 (ต่อ 3): CONVERT.md บอกทุกจุดที่ต้องแก้เอง (Studio's session; เจ้านาย: "convert เสร็จ จะต้องมี .md ให้ user ตรวจสอบ แค่นั้น คือภาระเรา")
 - CONVERT.md ขึ้นต้นด้วย "แก้เองตรงไหน" (นับทุกจุด, ทางแก้สองทาง); จุดในโค้ดของเว็บมีโค้ด PHP บรรทัดนั้นแล้ว (`code::Spot.code`);
   ฟังก์ชันที่ phs ไม่มีบอกทุกที่ที่เรียกพร้อมโค้ด (`CodeOut.missing_calls`, `SiteOut.code_missing_calls`) ไม่ใช่แค่ที่แรก
