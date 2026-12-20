@@ -96,5 +96,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "phs-js"
+version = "0.3.2"
+dependencies = [
+ "phai-javascript",
+]
+
+[[package]]
 name = "phs-keep"
 version = "0.3.2"

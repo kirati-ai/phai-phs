@@ -1,5 +1,64 @@
 # HANDOFF: ภาษาไผ่ · PHS
 
+## 2026-12-20 (ต่อ 7): ลงลึก ท2–ท4 (`node:http`, `async`/`await`, `super`, `get`/`set`, `import`/`export`, `tests/ts/hello.out`)
+
+- **`crates/phs-js/src/node/http.rs`** (ใหม่): `http.createServer((req, res) => ...)` รองรับ `req.method`/`url`/`headers`, `res.statusCode`/`setHeader`/`writeHead`/`write`/`end`, `server.listen`/`close`/`dispatch`, ลงทะเบียนเป็น `http` และ `node:http`
+- **`crates/phs-js/src/event_loop.rs`**: เพิ่ม `promise_await(a, v)` (คลาย fulfilled `Promise`, คืน `Err` สำหรับ rejected, ผ่านค่าธรรมดาตามเดิม)
+- **`crates/phs-convert/src/ts/code.rs`**:
+  - lower `import` (default, namespace, named) ผ่าน `require` และ `export` (decl, default, named alias, `* from`) ลง `env`
+  - lower `super.prop` / `super.method(...)` ผ่าน `phs_js::super_get` / `super_call_method`
+  - lower class `get` / `set` ผ่าน `phs_js::define_accessor`
+  - lower `async function` / `async () =>` (ห่อผลเป็น `promise_resolve` / `promise_reject`) และ `await expr` (`promise_await`)
+- **`crates/phs-convert/tests/ts/hello.ts` + `hello.out`**: เก็บผลอ้างอิงจริงจาก Node `v24.12.0` (`items=2 total=35`)
+- **End-to-end parity check ผ่านจริง (จับและแก้บั๊กได้ 2 ข้อ):**
+  - แยกตัวแปรชั่วคราวก่อนเรียก `phs_js::*(a, ...)` แก้ double `&mut Agent` borrow ครบทุกจุด
+  - เก็บตัวแปรของ `for-of` / `for-in` ใน `collect_decls` และบันทึกใน `scope.locals` ตอน `emit_bind` (แก้ `total=NaN`)
+  - ผลรันจริงของ `phs convert hello.ts --out ...` → `cargo run`: `items=2 total=35` **ตรงกับ `hello.out` จาก Node ทุกตัวอักษร**
+- **เทสต์ที่รันจริงและผ่านทั้งหมด 14/14 ข้อ (0 warning):**
+  - `cargo test -p phs-js`: `runtime` 4/4 (`0.02s`), `node_and_npm` 6/6 (`0.05s`)
+  - `cargo test -p phs-convert --test ts_code --test ts_views_react`: `ts_code` 2/2 (`0.00s`), `ts_views_react` 2/2 (`0.00s`)
+
+## 2026-12-20 (ต่อ 6): วางโครงครบทุกขั้น PHS-ท2 ถึง PHS-ท7 (build + test ผ่านหมด, 0 warning)
+
+ไม่แก้ `phai-javascript` ของ `phai-browser` (ใช้ตามที่เป็น), ไม่ดาวน์โหลด crate นอกเพิ่ม:
+- **ท2 (ต่อ):**
+  - `crates/phs-js/src/modules.rs`: `ModuleRegistry` (cache, circular import, `node:` prefix, strip `.ts`/`.js`, global `require()`, CommonJS `bind_cjs`)
+  - `crates/phs-js/src/lib.rs`: เพิ่ม `define_accessor`, `super_get`, `super_call_method`
+- **ท3 (async / event loop):**
+  - `crates/phs-js/src/event_loop.rs`: `EventLoop` (microtask queue ระบายก่อน timer, `setTimeout`, `setInterval`, `setImmediate`, `clear*`, `queueMicrotask`, limit กันลูปไม่จบ, helper `promise_resolve`/`promise_reject`/`promise_pending`)
+- **ท4 (Node built-ins):**
+  - `crates/phs-js/src/node/mod.rs`: `path`, `querystring`, `url`, `events` (`EventEmitter`), `util` (`inspect`, `format`), `buffer` (`Buffer.from`/`toString` utf8/hex/base64), `fs` & `fs/promises` (กัน `..` หนีออกนอกโฟลเดอร์ข้อมูล), `crypto` (`randomUUID`), `process` (`env`, `platform`, `version`, `cwd`, `nextTick`)
+  - `Js::with_node(data_root)` ติดตั้ง Node + npm ให้ครบในคำสั่งเดียว
+- **ท5 (Express & templates):**
+  - `crates/phs-js/src/npm/mod.rs`: `express` (`app.get/post/put/patch/delete/all/use/handle/listen`, `express.json/urlencoded/static`, `:param` route matching, `req`/`res`: `status`, `send`, `json`, `set`, `redirect`, `dispatch_express`)
+  - `crates/phs-convert/src/ts/view.rs`: แปลง EJS (`<%= %>`, `<%- %>`, `<% %>`) และ Handlebars (`{{}}`, `{{{}}}`, `#if`, `else`, `/if`, `#each`, `/each`) เป็น `.phs`
+- **ท6 (npm & framework shims):**
+  - `crates/phs-js/src/npm/mod.rs`: เพิ่ม `cors`, `dotenv`, `uuid` และ `fastify` (`get/post/put/patch/delete/inject`)
+- **ท7 (React `.tsx`):**
+  - `crates/phs-convert/src/ts/react.rs`: `scan_components` ตรวจหา React component, hook (`useState`, `useEffect`...) และ `dangerouslySetInnerHTML` เพื่อเตรียมย้ายไป Studio `.phf`
+- **เทสต์ที่รันจริงและผ่านทั้งหมด (0 warning):**
+  - `cargo test -p phs-js`: `runtime` 4/4 (0.02s), `node_and_npm` 4/4 (0.03s)
+  - `cargo test -p phs-convert --test ts_code --test ts_views_react`: `ts_code` 1/1 (0.00s), `ts_views_react` 2/2 (0.00s)
+- **ยังไม่ทำ (งานรอบถัดไปตามเกณฑ์ "เสร็จเมื่อ" ของ blueprint 10.7):** เทียบผล `.out` กับ Node จริงใน `tests/ts`, `async`/`await` + generator lowering ใน `ts/code.rs`, เชื่อม `http` server ของ Node เข้า `phai-http` ของ `phai-os`, ตัวเชื่อมฐานข้อมูลจริง (`mysql2`, `pg`, `better-sqlite3` -> `phai-data`/`phai-sql`), NestJS container + ORM (`TypeORM`/`Prisma`/`Drizzle`/`Knex`), และแปลง React `.tsx` เป็น `.phf`
+
+## 2026-12-20 (ต่อ 5): TypeScript ท2 เริ่มแล้ว (`crates/phs-js`, `ts/code.rs`, `phs convert --out`) + แก้ blueprint 10.2
+
+- **แก้ `docs/convert-blueprint.md` ข้อ 10.2** และบันทึก `docs/decisions.md` ให้ตรงกับที่ย้ายตัวอ่าน TypeScript/JSX มาอยู่ใน `phs-convert/src/ts/` (ไม่แก้ `phai-javascript`)
+- **`crates/phs-js`** (ใหม่, เพิ่มใน `Cargo.toml` workspace):
+  - `Js` (wraps `phai_javascript::runtime::Agent` ของ `phai-browser` ตามที่เป็น), `console.log`/`info`/`warn`/`error` พร้อม `inspect` แบบ Node
+  - environment object (`env_new`/`env_get`/`env_set`/`env_def`) ใน slot 0 ของ host function และ home object ใน slot 1
+  - helper ค่า/ตัวดำเนินการ/เรียกฟังก์ชัน/construct/array/object spread/`Flow` สำหรับ `try`/`catch`/`finally`
+  - `define_class` และ `define_method` (ห่อ constructor ให้สร้าง `this` จาก `new_target.prototype` เมื่อเรียกด้วย `new`)
+- **`crates/phs-convert/src/ts/code.rs`** (ใหม่): ตัวเขียน AST ของ TypeScript/JavaScript เป็น Rust เรียก `phs_js` (`write_file`, `write_program`):
+  - function, arrow, closure, class/method, var/let/const (รวม destructuring/default), if/else, while/do-while/for/for-of/for-in, switch, try/catch/finally (`Flow`), template literal, array/object/spread, `?.`, binary/logical/unary/update/assign, regexp
+  - จุดที่ยังไม่รองรับ (`await`, `yield`, `with`, `for-await-of`, anonymous class expr) ใส่คอมเมนต์ `/* ⚠ phs convert: ... */` และบันทึกเป็น `Hard`
+- **`apps/phs/src/convert.rs`**: `phs convert SRC --out OUT` สำหรับเว็บ Node เขียนโปรเจกต์ Cargo (`Cargo.toml`, `src/main.rs`, `src/<mod>.rs`, `CONVERT.md`) แล้ว
+- **เทสต์ผ่าน (0 warning ในโค้ดที่เพิ่ม):**
+  - `cargo check -p phs-js -p phs-convert -p phs-cli` ผ่าน (3.78s)
+  - `cargo test -p phs-js --test runtime`: 4/4 ผ่าน (0.01s) — จับและแก้บั๊ก `this` เป็น `Undefined` ระหว่าง `new Class()` ใน `define_class` แล้ว
+  - `cargo test -p phs-convert --test ts_code`: 1/1 ผ่าน (0.00s)
+- **ยังไม่ทำใน ท2:** เชื่อมหลายไฟล์ (`import`/`export` และ `require` ระหว่างโมดูล), `super` / `get` / `set` / private fields ใน class, `finally` แบบคืนค่าหลัง return/throw, และรันเทียบผล `.out` กับ Node จริงใน `tests/ts` จากนั้นต่อ ท3 (`Promise`, event loop, timer, generator)
+
 ## 2026-12-20 (ต่อ 4): TypeScript ท1 เสร็จ (commit 69cce97) หยุดก่อน ท2 ตามที่เจ้านายสั่ง (Studio's session; "เขียนตาม blueprint ทั้งหมด" แล้ว "หยุดไว้ก่อน เขียนใน handoff")
 
 **เจ้านายสั่งด้วย:** phai-javascript เป็นของ phai-browser ให้ใช้ตามที่เป็น ไม่แก้ ("อาจจะมี bug บ้าง ก็รอให้ phai-browser เขียนต่อ ไม่ต้องไปทำนอก phs convert")

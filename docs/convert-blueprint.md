@@ -286,7 +286,7 @@ Rust ไม่มี HTTP หรือ TLS ในไลบรารีมาต�
 
 | ส่วน | ที่ | หน้าที่ |
 |---|---|---|
-| ตัวอ่าน | phai-studio `crates/phai-javascript` | ตัวอ่าน ECMAScript เดิมเพิ่มโหมด TypeScript และ JSX ใน `ParseOptions` ปิดไว้เป็นค่าเริ่ม: เบราว์เซอร์และ Test262 ได้ผลเท่าเดิม |
+| ตัวอ่าน | `crates/phs-convert/src/ts/` + `phai-javascript` | ตัวแปลง TypeScript และ JSX เป็น JavaScript อยู่ใน `phs-convert/src/ts/` (`strip.rs`, `jsx.rs`, `lex.rs`) บรรทัดเดิม แล้วให้ parser ของ `phai-javascript` (ของ `phai-browser` ใช้ตามที่เป็น ไม่แก้) อ่านเป็น AST เดียวกันทั้ง `.ts`, `.tsx`, `.js`, `.jsx` |
 | ตัวดูโปรเจกต์ | `crates/phs-convert/src/ts/project.rs` | `package.json` (type, exports, scripts), `tsconfig.json` (paths, target, decorators), framework และไฟล์แรกที่รัน |
 | ตัวตรวจ | `ts/look.rs` | จุดที่แปลงไม่ได้ (10.6) รายงานรูปเดียวกับ PHP |
 | ตัวเขียน | `ts/code.rs` | TypeScript เป็น Rust |

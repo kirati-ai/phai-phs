@@ -267,3 +267,7 @@ Windows, เครื่องมือของระบบ) ตัวแปล
 เจ้านาย: "user หวังว่าเราจะแปลงได้ทั้งหมด แต่นั่นคือความหวัง เราต้องพยายามแปลงให้ได้ ถ้าถึงที่สุดแล้ว แปลงไม่ได้ ต้องบอก user ให้แก้ไขเอง
 ตรงไหนๆๆๆๆๆๆ ด้วย" และ "convert เสร็จ จะต้องมี .md ให้ user ตรวจสอบ แค่นั้น คือภาระเรา". CONVERT.md จึงขึ้นต้นด้วย "แก้เองตรงไหน"
 นับทุกจุด และทุกจุดมีไฟล์ บรรทัด โค้ด เหตุผล ทางแก้; ฟังก์ชันที่ phs ไม่มีบอกทุกที่ที่เรียก
+
+## 2026-12-20: ตัวอ่าน TypeScript อยู่ใน `phs-convert` ไม่แก้ `phai-javascript` (convert-blueprint ข้อ 10.2)
+เจ้านาย: `phai-javascript` เป็นของ `phai-browser` ให้ใช้ตามที่เป็น ไม่แก้ ("อาจจะมี bug บ้าง ก็รอให้ phai-browser เขียนต่อ ไม่ต้องไปทำนอก phs convert").
+ตัวแปลง TypeScript และ JSX เป็น JavaScript จึงย้ายจากข้อเสนอโหมด TS ใน `ParseOptions` ของ `phai-javascript` มาอยู่ใน `crates/phs-convert/src/ts/` (`strip.rs`, `jsx.rs`, `lex.rs`) บรรทัดเดิม แล้วส่ง JavaScript ให้ parser ของ `phai-javascript` อ่านเป็น AST เดียวกัน.

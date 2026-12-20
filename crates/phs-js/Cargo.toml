@@ -1,0 +1,11 @@
+[package]
+name = "phs-js"
+description = "Runtime helpers for TypeScript/JavaScript converted to Rust by phs convert (PHS-ท2)"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+authors.workspace = true
+license-file.workspace = true
+
+[dependencies]
+phai-javascript = { path = "../../../phai-studio/crates/phai-javascript" }

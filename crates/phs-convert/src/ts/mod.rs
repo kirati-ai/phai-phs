@@ -6,11 +6,14 @@
 //! reads that JavaScript. So the converter has one JavaScript syntax tree for `.ts`, `.tsx`,
 //! `.js` and `.jsx` alike, and every line it reports is the line of the file the person wrote.
 
+pub mod code;
 pub mod jsx;
 pub mod lex;
 pub mod look;
 pub mod project;
+pub mod react;
 pub mod strip;
+pub mod view;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
