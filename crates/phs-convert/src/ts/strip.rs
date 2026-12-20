@@ -1015,6 +1015,7 @@ impl<'a> W<'a> {
             }
             if self.o.ts && self.word() == "this" && self.tok_is(&self.peek(), ":") {
                 let start = self.tok.start;
+                self.out.blank(self.tok.start, self.tok.end);
                 self.bump();
                 self.erase_type();
                 if self.is_p(",") {

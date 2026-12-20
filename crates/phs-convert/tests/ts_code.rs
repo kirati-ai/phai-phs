@@ -107,3 +107,36 @@ export async function load(x: number): Promise<number> {
     assert!(out.rust.contains("phs_js::event_loop::promise_resolve("));
     assert!(out.rust.contains("phs_js::event_loop::promise_await("));
 }
+
+#[test]
+fn strips_this_param_in_object_literal_methods() {
+    let src = r#"
+export const addonPlacingMethods = {
+  startAddon(this: GameThis, owner: number, kind: AddonKind): void {
+    if (!owner) return;
+  },
+  addonPlace(this: GameThis, x: number, y: number): any {
+    return x + y;
+  }
+};
+"#;
+    let project = Project {
+        root: PathBuf::from("."),
+        name: "this-test".into(),
+        esm: true,
+        main: None,
+        scripts: Vec::new(),
+        deps: BTreeMap::new(),
+        dev_deps: BTreeMap::new(),
+        workspaces: Vec::new(),
+        framework: Framework::Plain,
+        tsconfig: TsConfig::default(),
+        entry: None,
+        entry_why: String::new(),
+        problems: Vec::new(),
+    };
+    let s = phs_convert::ts::strip::strip(src, &project.options().for_file(Path::new("a.ts")));
+    println!("STRIPPED:\n{}", s.js);
+    let out = write_file(src, Path::new("a.ts"), &project, "run");
+    assert!(out.is_ok(), "failed to parse stripped JS: {:?}\nSTRIPPED:\n{}", out.err(), s.js);
+}
