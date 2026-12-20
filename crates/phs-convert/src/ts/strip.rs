@@ -370,8 +370,9 @@ impl<'a> W<'a> {
 
     fn bump(&mut self) {
         let t = self.tok;
+        let was_dot = self.prev == Prev::Op && self.src[..t.start].trim_end().ends_with('.');
         self.prev = self.classify(&t);
-        self.ctrl = t.k == K::Word && CTRL_WORDS.contains(&t.text(self.src));
+        self.ctrl = !was_dot && t.k == K::Word && CTRL_WORDS.contains(&t.text(self.src));
         self.last_end = t.end;
         self.tok = self.lx.next();
     }
@@ -570,8 +571,9 @@ impl<'a> W<'a> {
             }
             "<" => self.angle(),
             "!" if self.o.ts && matches!(self.prev, Prev::Expr | Prev::Paren) && !t.nl => {
-                // x! : a non-null assertion.
+                // x! : a non-null assertion. Keep the lexer in expression-end mode so a following `/` is division.
                 self.out.blank(t.start, t.end);
+                self.lx.set_expr_end();
                 self.bump();
                 self.prev = Prev::Expr;
             }
@@ -634,7 +636,7 @@ impl<'a> W<'a> {
                 self.bump();
                 self.prev = Prev::Start;
             }
-            "catch" => {
+            "catch" if !self.src[..t.start].trim_end().ends_with('.') => {
                 self.bump();
                 if self.is_p("(") {
                     self.bump();
@@ -1130,7 +1132,7 @@ impl<'a> W<'a> {
             }
             return false;
         }
-        if self.is_p("(") && self.paren_is_function_type() {
+        if self.is_p("(") && self.paren_is_function_type() && !self.tok_is(&self.peek(), "(") {
             self.skip_group();
             self.bump(); // =>
             return self.skip_type();
@@ -1873,6 +1875,29 @@ impl<'a> W<'a> {
                     self.out.blank(start, self.last_end);
                     self.prev = Prev::Start;
                     return;
+                }
+                "function" => {
+                    let s = self.save();
+                    self.bump(); // export
+                    if !self.function_has_body() {
+                        self.skip_signature_after_function();
+                        self.out.blank(start, self.last_end);
+                        self.prev = Prev::Start;
+                        return;
+                    }
+                    self.restore(s);
+                }
+                "async" if p2s == "function" => {
+                    let s = self.save();
+                    self.bump(); // export
+                    self.bump(); // async
+                    if !self.function_has_body() {
+                        self.skip_signature_after_function();
+                        self.out.blank(start, self.last_end);
+                        self.prev = Prev::Start;
+                        return;
+                    }
+                    self.restore(s);
                 }
                 _ => {}
             }

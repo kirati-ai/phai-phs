@@ -1,5 +1,17 @@
 # HANDOFF: ภาษาไผ่ · PHS
 
+## 2026-12-20 (ต่อ 9): `strip.rs` อ่าน TypeScript ของ `phaicity-1.0` ผ่าน 100% (`1,295 / 1,295` ไฟล์, error TS เหลือ `0`)
+
+แก้ edge cases 4 แบบใน `crates/phs-convert/src/ts/strip.rs`:
+1. `export function` / `export async function` overload ที่ไม่มี body: ลบตั้งแต่คำว่า `export` (เดิมทิ้ง `export` ค้างไว้)
+2. parenthesized function return type ของ arrow function (`(x: T): ((a: U) => R) => ...`): ไม่ให้ `skip_type_inner` กลืน `=>` นอกสุด
+3. non-null assertion `x! / y`: เรียก `self.lx.set_expr_end()` ก่อน `self.bump()` เพื่อไม่ให้ `/` ถัดไปถูกอ่านเป็น regex
+4. `.catch(...) as T`: ไม่นับ `catch` หลัง `.` เป็น `try/catch` keyword (`was_dot` ใน `bump()` และ guard `"catch"` ใน `step_word()`)
+- **ผลวัดจริงบน `D:\DesktopServer\www\phaicity-1.0` (`1,301` ไฟล์ · `502,325` บรรทัด):**
+  - `1,201` (96 error) → `1,223` (74 error) → `1,279` (18 error) → **`1,295` / `1,301` (`2` error เหลือเฉพาะ snippet JS 2 ไฟล์ที่มี `return` ระดับบนสุด: `catchmonks2.js`, `wait.js`; ไฟล์ที่ build แล้ว 4 ไฟล์ข้ามตามปกติ)**
+  - **ไฟล์ TypeScript / module ผ่าน 100% (`0` error)** และเขียนเป็น Rust แล้ว `1,295` ไฟล์ที่ `D:\DesktopServer\www\phaicity-1.0.phs`
+- **เทสต์:** `cargo test -p phs-convert --test ts_code` ผ่าน **4/4 ข้อ (`0.00s`, 0 warning)**
+
 ## 2026-12-20 (ต่อ 8): เชื่อม `three` เข้า `phai-3d` ของ Studio (3D-4, ทดสอบผ่าน 11/11)
 
 - **`crates/phs-js/src/npm/three.rs`** (ใหม่, เพิ่ม `phai-3d` path dependency ใน `crates/phs-js/Cargo.toml`):

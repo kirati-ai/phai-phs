@@ -140,3 +140,33 @@ export const addonPlacingMethods = {
     let out = write_file(src, Path::new("a.ts"), &project, "run");
     assert!(out.is_ok(), "failed to parse stripped JS: {:?}\nSTRIPPED:\n{}", out.err(), s.js);
 }
+
+#[test]
+fn strips_overloads_arrow_return_types_as_and_non_null() {
+    let project = Project {
+        root: PathBuf::from("."),
+        name: "edge-test".into(),
+        esm: true,
+        main: None,
+        scripts: Vec::new(),
+        deps: BTreeMap::new(),
+        dev_deps: BTreeMap::new(),
+        workspaces: Vec::new(),
+        framework: Framework::Plain,
+        tsconfig: TsConfig::default(),
+        entry: None,
+        entry_why: String::new(),
+        problems: Vec::new(),
+    };
+    let cases = [
+        ("overload", "export function f(x: number): number;\nexport function f(x: number | null): number | null;\nexport function f(x: number | null): number | null { return x; }\n"),
+        ("arrow_ret", "const landTest = (city: CommandTarget): ((x: number, y: number) => boolean) => (x, y) => true;\n"),
+        ("non_null", "const o = (pose: any) => ({ edge: 1 - pose.side! / 2, side: pose.side! / 2 });\n"),
+        ("as_after_call", "async function g(r: any) { const data = await r.json().catch(() => ({})) as Record<string, unknown>; return data; }\n"),
+    ];
+    for (name, src) in cases {
+        let s = phs_convert::ts::strip::strip(src, &project.options().for_file(Path::new("a.ts")));
+        let res = write_file(src, Path::new("a.ts"), &project, "run");
+        assert!(res.is_ok(), "CASE {name} failed: {:?}\nSTRIPPED: {}", res.err(), s.js);
+    }
+}
