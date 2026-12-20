@@ -1,5 +1,11 @@
 # HANDOFF: ภาษาไผ่ · PHS
 
+## 2026-12-20 (ต่อ 8): เชื่อม `three` เข้า `phai-3d` ของ Studio (3D-4, ทดสอบผ่าน 11/11)
+
+- **`crates/phs-js/src/npm/three.rs`** (ใหม่, เพิ่ม `phai-3d` path dependency ใน `crates/phs-js/Cargo.toml`):
+  - `require("three")` รองรับ `Scene`, `Group`, `PerspectiveCamera`, `BoxGeometry`, `PlaneGeometry`, `SphereGeometry`, `CylinderGeometry`, `MeshBasicMaterial`, `MeshStandardMaterial`, `AmbientLight`, `DirectionalLight`, `Mesh`, `WebGLRenderer` (`setSize`, `render`, `getPixel`, `pixelsLength`) วาดด้วย `phai-3d` จริง
+- **เทสต์:** `cargo test -p phs-js` ผ่าน **11/11 ข้อ (0 warning)** — `node_and_npm` 6/6 (`0.02s`), `runtime` 4/4 (`0.02s`), `three` 1/1 (`0.01s`: วาดกล่องเขียว 3D ผ่าน `require("three")` → `phai-3d` ได้ `(0, 255, 0)` และขนาด `64*64*4`)
+
 ## 2026-12-20 (ต่อ 7): ลงลึก ท2–ท4 (`node:http`, `async`/`await`, `super`, `get`/`set`, `import`/`export`, `tests/ts/hello.out`)
 
 - **`crates/phs-js/src/node/http.rs`** (ใหม่): `http.createServer((req, res) => ...)` รองรับ `req.method`/`url`/`headers`, `res.statusCode`/`setHeader`/`writeHead`/`write`/`end`, `server.listen`/`close`/`dispatch`, ลงทะเบียนเป็น `http` และ `node:http`

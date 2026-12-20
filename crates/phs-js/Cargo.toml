@@ -9,3 +9,4 @@ license-file.workspace = true
 
 [dependencies]
 phai-javascript = { path = "../../../phai-studio/crates/phai-javascript" }
+phai-3d = { path = "../../../phai-studio/crates/phai-3d" }

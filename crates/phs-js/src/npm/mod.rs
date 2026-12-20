@@ -2,6 +2,8 @@
 //! PHS-ท5 and PHS-ท6): `express` (router + middleware + `req`/`res`), `cors`, `uuid`, `dotenv`,
 //! and minimal `fastify` routing.
 
+pub mod three;
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -25,6 +27,9 @@ pub fn install_all(a: &mut Agent, reg: &ModuleRegistry) {
 
     let fastify_mod = build_fastify(a);
     reg.register_object("fastify", fastify_mod);
+
+    let three_mod = three::build_three(a);
+    reg.register_object("three", three_mod);
 }
 
 // ---------------------------------------------------------------------------
