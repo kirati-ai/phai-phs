@@ -1,5 +1,27 @@
 # HANDOFF: ภาษาไผ่ · PHS
 
+## 2026-12-20 (ต่อ 2): เขียนครบทุกตัว ยังไม่เปิดเทสต์ (Studio's session; เจ้านาย: "ยังไม่ต้องทดสอบ เขียน code อย่างเดียวให้หมด ก็พอ แล้วเรามาเปิด ทดสอบกันทีเดียวเลย")
+
+ทุกอย่างข้างล่าง build ผ่าน (`cargo build --workspace --tests`, phai-converter) **ยังไม่ได้รันเทสต์สักตัว** รอเปิดเทสต์ทีเดียว
+- **pattern ของ framework:** `patterns/yii.json` 178, `laravel.json` 89, `codeigniter.json` 45 (CI3 และ CI4): request, session,
+  ผู้ใช้ (Yii), Html/Json/security (Yii), e/Str/Hash/dd (Laravel), esc (CI4); ตัวแปลงโหลดตาม framework ที่พบ (`Patterns::for_site(root,
+  platform)`, ลำดับ: ของเว็บ, framework, ภาษา); `out::write_site_on` รับ platform เดียวกับตัวตรวจ (`phs convert` ส่งให้)
+- **patterns.rs รับเพิ่ม:** `when` อ่าน property ทั้งสาย (key `.ชื่อ`), `$this` และชื่อ static property (`Yii::$app`) เป็นอย่างที่เขียน
+  ไม่ใช่ช่อง, `$__ชื่อ` เป็นของ `then` (closure ที่ต้อง unset), เป้าของ `=` `isset` `unset` ไม่ถูกแทน (แทนเฉพาะข้างใน)
+- **php.json 82** (ลบ 6 ชื่อที่ phs รู้จักอยู่แล้ว: key_exists is_long is_integer is_double doubleval chop)
+- **phs เพิ่ม:** `php/mbregex.rs` (mb_ereg mb_eregi mb_ereg_replace mb_eregi_replace mb_split mb_ereg_match mb_regex_encoding
+  mb_regex_set_options และ mb_ereg_search ทั้ง 7 บน re.rs ของ preg), stream_set_blocking stream_set_write_buffer stream_get_meta_data
+  (proc.rs; File เก็บ uri และ mode แล้ว), ini_restore, mb_strwidth (ตารางความกว้างเดียวกับ mb_strimwidth ซึ่งได้ช่วง FE30-FE4F,
+  FFE0-FFE6, 20000-3FFFD เพิ่ม); mb_ereg/mb_eregi ลงตาราง by-ref ของ code.rs
+- **blueprint:** ข้อ 4 (ไฟล์ framework, property, `$this`, `$__`, ปุ่ม), ข้อ 11 ใหม่ "ทุกภาษาเข้าโครงเดียว"; decisions.md บันทึกคำสั่ง
+- **ตอนเปิดเทสต์ จะเจอ (รู้แล้ว):**
+  1. เทสต์ patterns 3 ตัวแดง: 68 ตัวใหม่ใน php.json และทุกตัวของ framework ยังไม่มี `example` (`the_converters_own_file_reads`
+     ตรวจแค่ php.json; ไฟล์ framework ต้องมีเทสต์ของมันเพิ่ม และ run_patterns ต้องรู้จักไฟล์ framework)
+  2. `then` ที่เรียกสิ่งที่ phs ยังไม่มี: highlight_file (show_source), exif_read_data (read_exif_data), datefmt_set_timezone
+  3. mb_ereg* ใช้ syntax ของ PCRE ไม่ใช่ Ruby ตรงที่ต่างกัน (`\h` ฯลฯ) เขียนไว้หัว mbregex.rs
+  4. mysql_* ต้องลองกับ MySQL จริงที่ php56 ต่อ; เมธอด PDO ที่ใช้ phs-db มีครบ (ดูชื่อแล้ว)
+  5. pattern ของ framework เทียบกับ framework จริงไม่ได้ด้วย php56 เปล่า ต้องมีเว็บตัวอย่างของแต่ละตัว
+
 ## 2026-12-20 (ต่อ): ปุ่มเพิ่ม pattern และ pattern ครบชุด ยังไม่เทสต์ (Studio's session; เจ้านาย: "เขียนให้ครบทีเดียว แล้วค่อย test ทีละ pattern ไป")
 
 - **ปุ่ม เพิ่ม pattern** ใน Phai Converter (commit a6058eb): ตัวตรวจเห็นฟังก์ชันที่ phs ไม่มี เป็นแถว "ยังไม่มี pattern"

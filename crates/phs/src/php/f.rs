@@ -507,11 +507,37 @@ pub fn mb_substr(a: &[Value]) -> Value {
 }
 
 /// `mb_strimwidth($s, $start, $width, $marker = '')`: wide letters (CJK) count 2; Thai counts 1.
+/// A character's width as mbstring counts it: 2 for the wide and full-width ones of East Asia
+/// (its table's ranges), 1 for the rest.
+fn char_width(c: &char) -> usize {
+    const WIDE: &[(char, char)] = &[
+        ('\u{1100}', '\u{115F}'),
+        ('\u{2E80}', '\u{A4CF}'),
+        ('\u{AC00}', '\u{D7A3}'),
+        ('\u{F900}', '\u{FAFF}'),
+        ('\u{FE30}', '\u{FE4F}'),
+        ('\u{FF00}', '\u{FF60}'),
+        ('\u{FFE0}', '\u{FFE6}'),
+        ('\u{20000}', '\u{2FFFD}'),
+        ('\u{30000}', '\u{3FFFD}'),
+    ];
+    if WIDE.iter().any(|(a, b)| (a..=b).contains(&c)) {
+        2
+    } else {
+        1
+    }
+}
+
+/// `mb_strwidth($string, $encoding = null)`: the text's width (UTF-8).
+pub fn mb_strwidth(a: &[Value]) -> Value {
+    Value::Int(s(a, 0).chars().map(|c| char_width(&c)).sum::<usize>() as i64)
+}
+
 pub fn mb_strimwidth(a: &[Value]) -> Value {
     let chars: Vec<char> = s(a, 0).chars().skip(arg(a, 1).int().max(0) as usize).collect();
     let width = arg(a, 2).int().max(0) as usize;
     let marker = s(a, 3);
-    let w = |c: &char| if ('\u{1100}'..='\u{115F}').contains(c) || ('\u{2E80}'..='\u{A4CF}').contains(c) || ('\u{AC00}'..='\u{D7A3}').contains(c) || ('\u{F900}'..='\u{FAFF}').contains(c) || ('\u{FF00}'..='\u{FF60}').contains(c) { 2 } else { 1 };
+    let w = char_width;
     let total: usize = chars.iter().map(w).sum();
     if total <= width {
         return Value::from(chars.into_iter().collect::<String>());
@@ -1398,6 +1424,15 @@ pub type More<T> = (&'static str, &'static str, fn(&[Value]) -> T);
 /// PHP's functions in the other modules (text.rs, hash.rs, file.rs, datetime.rs): its name, where
 /// it is in Rust (what the converter writes), and the function. These may throw.
 pub const MORE_R: &[More<rt::R>] = &[
+    ("mb_ereg_replace", "mbregex::mb_ereg_replace", super::mbregex::mb_ereg_replace),
+    ("mb_eregi_replace", "mbregex::mb_eregi_replace", super::mbregex::mb_eregi_replace),
+    ("mb_split", "mbregex::mb_split", super::mbregex::mb_split),
+    ("mb_ereg_match", "mbregex::mb_ereg_match", super::mbregex::mb_ereg_match),
+    ("mb_ereg_search_init", "mbregex::mb_ereg_search_init", super::mbregex::mb_ereg_search_init),
+    ("mb_ereg_search", "mbregex::mb_ereg_search", super::mbregex::mb_ereg_search),
+    ("mb_ereg_search_pos", "mbregex::mb_ereg_search_pos", super::mbregex::mb_ereg_search_pos),
+    ("mb_ereg_search_regs", "mbregex::mb_ereg_search_regs", super::mbregex::mb_ereg_search_regs),
+    ("mb_ereg_search_setpos", "mbregex::mb_ereg_search_setpos", super::mbregex::mb_ereg_search_setpos),
     ("array_reduce", "text::array_reduce", super::text::array_reduce),
     ("flock", "proc::flock", super::proc::flock),
     ("ftruncate", "proc::ftruncate", super::proc::ftruncate),
@@ -1435,6 +1470,14 @@ pub const MORE_R: &[More<rt::R>] = &[
 
 /// The same, for those that cannot throw.
 pub const MORE_V: &[More<Value>] = &[
+    ("mb_regex_encoding", "mbregex::mb_regex_encoding", super::mbregex::mb_regex_encoding),
+    ("mb_regex_set_options", "mbregex::mb_regex_set_options", super::mbregex::mb_regex_set_options),
+    ("mb_ereg_search_getregs", "mbregex::mb_ereg_search_getregs", super::mbregex::mb_ereg_search_getregs),
+    ("mb_ereg_search_getpos", "mbregex::mb_ereg_search_getpos", super::mbregex::mb_ereg_search_getpos),
+    ("stream_set_blocking", "proc::stream_set_blocking", super::proc::stream_set_blocking),
+    ("stream_set_write_buffer", "proc::stream_set_write_buffer", super::proc::stream_set_write_buffer),
+    ("stream_get_meta_data", "proc::stream_get_meta_data", super::proc::stream_get_meta_data),
+    ("ini_restore", "text::ini_restore", super::text::ini_restore),
     ("fopen", "proc::fopen", super::proc::fopen),
     ("fseek", "proc::fseek", super::proc::fseek),
     ("ftell", "proc::ftell", super::proc::ftell),
@@ -1672,6 +1715,7 @@ fn by_name_v(name: &str) -> Option<fn(&[Value]) -> Value> {
         "substr" => substr,
         "mb_substr" => mb_substr,
         "mb_strimwidth" => mb_strimwidth,
+        "mb_strwidth" => mb_strwidth,
         "strpos" => strpos,
         "strrpos" => strrpos,
         "str_contains" => str_contains,
@@ -1732,7 +1776,7 @@ fn by_name_v(name: &str) -> Option<fn(&[Value]) -> Value> {
 
 /// The names [`by_name`] knows (the converter calls only these; another is a place to look at).
 pub const NAMES: &[&str] = &[
-    "htmlspecialchars", "htmlspecialchars_decode", "nl2br", "json_encode", "json_decode", "number_format", "round", "ceil", "floor", "abs", "intval", "floatval", "doubleval", "strval", "boolval", "max", "min", "array_sum", "strlen", "mb_strlen", "trim", "rtrim", "chop", "ltrim", "strtoupper", "strtolower", "mb_strtolower", "mb_strtoupper", "ucfirst", "substr", "mb_substr", "mb_strimwidth", "strpos", "strrpos", "str_contains", "str_starts_with", "str_ends_with", "str_replace", "str_pad", "str_repeat", "explode", "implode", "join", "rawurlencode", "urlencode", "http_build_query", "sprintf", "is_array", "is_string", "is_int", "is_integer", "is_long", "is_float", "is_double", "is_bool", "is_null", "is_numeric", "is_scalar", "is_callable", "count", "sizeof", "array_map", "array_filter", "array_keys", "array_values", "array_reverse", "array_merge", "array_replace", "array_combine", "array_flip", "array_column", "in_array", "array_search", "array_key_exists", "key_exists", "array_key_first", "array_key_last", "array_slice", "array_chunk", "array_unique", "array_diff_key", "array_diff", "array_intersect_key", "array_intersect_assoc", "array_unshift", "array_fill", "range", "date", "strtotime", "time", "mktime", "checkdate",
+    "htmlspecialchars", "htmlspecialchars_decode", "nl2br", "json_encode", "json_decode", "number_format", "round", "ceil", "floor", "abs", "intval", "floatval", "doubleval", "strval", "boolval", "max", "min", "array_sum", "strlen", "mb_strlen", "trim", "rtrim", "chop", "ltrim", "strtoupper", "strtolower", "mb_strtolower", "mb_strtoupper", "ucfirst", "substr", "mb_substr", "mb_strimwidth", "mb_strwidth", "strpos", "strrpos", "str_contains", "str_starts_with", "str_ends_with", "str_replace", "str_pad", "str_repeat", "explode", "implode", "join", "rawurlencode", "urlencode", "http_build_query", "sprintf", "is_array", "is_string", "is_int", "is_integer", "is_long", "is_float", "is_double", "is_bool", "is_null", "is_numeric", "is_scalar", "is_callable", "count", "sizeof", "array_map", "array_filter", "array_keys", "array_values", "array_reverse", "array_merge", "array_replace", "array_combine", "array_flip", "array_column", "in_array", "array_search", "array_key_exists", "key_exists", "array_key_first", "array_key_last", "array_slice", "array_chunk", "array_unique", "array_diff_key", "array_diff", "array_intersect_key", "array_intersect_assoc", "array_unshift", "array_fill", "range", "date", "strtotime", "time", "mktime", "checkdate",
 ];
 
 thread_local! {

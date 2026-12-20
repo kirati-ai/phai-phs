@@ -34,7 +34,7 @@ enum Res {
     Sock { r: BufReader<Box<dyn Read>>, eof: bool, conn: super::net::Shared, host: String },
     /// A file `fopen` opened: read through its buffer, written where the reading stands (the
     /// buffer let go of first); closed (and its lock let go of) when the request ends.
-    File { r: BufReader<std::fs::File>, eof: bool, read: bool, write: bool },
+    File { r: BufReader<std::fs::File>, eof: bool, read: bool, write: bool, uri: String, mode: String },
 }
 
 thread_local! {
@@ -474,7 +474,7 @@ pub fn fopen(a: &[Value]) -> Value {
         }
         Ok(f) => {
             rt::on_request_end(close_files);
-            make("Phs\\Stream", Res::File { r: BufReader::new(f), eof: false, read, write })
+            make("Phs\\Stream", Res::File { r: BufReader::new(f), eof: false, read, write, uri: name.clone(), mode: arg(a, 1).string() })
         }
         Err(e) => {
             let why = match e.kind() {
@@ -1201,4 +1201,66 @@ mod tests {
         assert!(gzcompress(&[data, Value::Int(10)]).is_err(), "a level past 9 is a ValueError");
         assert_eq!(adler32(b"Wikipedia"), 0x11E6_0398);
     }
+}
+
+/// `stream_set_blocking($stream, $enable)`: a socket waits or not as asked; a file, a pipe and a
+/// process's streams are PHP's plain files there, which say true and wait as they always do.
+pub fn stream_set_blocking(a: &[Value]) -> Value {
+    let Some(id) = id_of(&arg(a, 0)) else {
+        warn("stream_set_blocking(): Argument #1 ($stream) must be of type resource");
+        return Value::Bool(false);
+    };
+    let blocking = arg(a, 1).truthy();
+    Value::Bool(RES.with(|r| match r.borrow().get(&id) {
+        Some(Res::Sock { conn, .. }) => conn.0.borrow().tcp().is_some_and(|t| t.set_nonblocking(!blocking).is_ok()),
+        Some(_) => true,
+        None => false,
+    }))
+}
+
+/// `stream_set_write_buffer($stream, $size)`: 0 as PHP gives when it is done. phs writes each
+/// `fwrite` through at once (a file, a socket), which is what a buffer of 0 asks and never
+/// less than a bigger one keeps.
+pub fn stream_set_write_buffer(a: &[Value]) -> Value {
+    match id_of(&arg(a, 0)).map(|id| RES.with(|r| r.borrow().contains_key(&id))) {
+        Some(true) => Value::Int(0),
+        _ => Value::Int(-1),
+    }
+}
+
+/// `stream_get_meta_data($stream)`: the keys PHP 8 gives, in its order.
+pub fn stream_get_meta_data(a: &[Value]) -> Value {
+    let Some(id) = id_of(&arg(a, 0)) else {
+        warn("stream_get_meta_data(): Argument #1 ($stream) must be of type resource");
+        return Value::Bool(false);
+    };
+    RES.with(|r| {
+        let r = r.borrow();
+        let Some(res) = r.get(&id) else { return Value::Bool(false) };
+        let (wrapper, kind, mode, seekable, uri, eof, unread, blocked) = match res {
+            Res::File { r, eof, uri, mode, .. } => (Some("plainfile"), "STDIO", mode.clone(), true, Some(uri.clone()), *eof, r.buffer().len(), true),
+            Res::Read { r, eof } => (None, "STDIO", "r".to_string(), false, None, *eof, r.buffer().len(), true),
+            Res::Write(_) => (None, "STDIO", "w".to_string(), false, None, false, 0, true),
+            Res::Proc { .. } => (None, "STDIO", "r+".to_string(), false, None, false, 0, true),
+            Res::Sock { r, eof, conn, .. } => {
+                let tls = matches!(&*conn.0.borrow(), super::net::Conn::Tls(_));
+                (None, if tls { "tcp_socket/ssl" } else { "tcp_socket" }, "r+".to_string(), false, None, *eof, r.buffer().len(), true)
+            }
+        };
+        let mut out = Array::new();
+        out.set(Key::of_str("timed_out"), Value::Bool(false));
+        out.set(Key::of_str("blocked"), Value::Bool(blocked));
+        out.set(Key::of_str("eof"), Value::Bool(eof));
+        if let Some(w) = wrapper {
+            out.set(Key::of_str("wrapper_type"), Value::from(w));
+        }
+        out.set(Key::of_str("stream_type"), Value::from(kind));
+        out.set(Key::of_str("mode"), Value::from(mode));
+        out.set(Key::of_str("unread_bytes"), Value::Int(unread as i64));
+        out.set(Key::of_str("seekable"), Value::Bool(seekable));
+        if let Some(u) = uri {
+            out.set(Key::of_str("uri"), Value::from(u));
+        }
+        Value::from(out)
+    })
 }

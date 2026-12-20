@@ -1,0 +1,276 @@
+{
+  "language": "php",
+  "about": "CodeIgniter 3 and 4: the input, session and request calls that PHP and phs already have. CodeIgniter keeps its session in PHP's $_SESSION. Models, the Query Builder ($this->db), views, routes and flashdata are the CodeIgniter layer's (convert-blueprint 9.3). The 2-argument input calls (xss_clean) are not here: phs never cleans in their place silently. / ของ CodeIgniter ที่ PHP และ phs มีอยู่แล้ว",
+  "patterns": [
+    {
+      "id": "ci3_input_post_all",
+      "when": "$this->input->post()",
+      "then": "$_POST",
+      "why": "ค่าจากฟอร์ม ทั้งหมด / a form value, all"
+    },
+    {
+      "id": "ci3_input_post",
+      "when": "$this->input->post($key)",
+      "then": "$_POST[$key] ?? null",
+      "why": "ค่าจากฟอร์ม (null เมื่อไม่มี อย่าง CI3) / a form value (null when missing, as CI3)"
+    },
+    {
+      "id": "ci3_input_get_all",
+      "when": "$this->input->get()",
+      "then": "$_GET",
+      "why": "ค่าจาก query string ทั้งหมด / a query parameter, all"
+    },
+    {
+      "id": "ci3_input_get",
+      "when": "$this->input->get($key)",
+      "then": "$_GET[$key] ?? null",
+      "why": "ค่าจาก query string (null เมื่อไม่มี อย่าง CI3) / a query parameter (null when missing, as CI3)"
+    },
+    {
+      "id": "ci3_input_cookie_all",
+      "when": "$this->input->cookie()",
+      "then": "$_COOKIE",
+      "why": "cookie ทั้งหมด / a cookie, all"
+    },
+    {
+      "id": "ci3_input_cookie",
+      "when": "$this->input->cookie($key)",
+      "then": "$_COOKIE[$key] ?? null",
+      "why": "cookie (null เมื่อไม่มี อย่าง CI3) / a cookie (null when missing, as CI3)"
+    },
+    {
+      "id": "ci3_input_server_all",
+      "when": "$this->input->server()",
+      "then": "$_SERVER",
+      "why": "ค่าของ server ทั้งหมด / a server value, all"
+    },
+    {
+      "id": "ci3_input_server",
+      "when": "$this->input->server($key)",
+      "then": "$_SERVER[$key] ?? null",
+      "why": "ค่าของ server (null เมื่อไม่มี อย่าง CI3) / a server value (null when missing, as CI3)"
+    },
+    {
+      "id": "ci3_input_get_post",
+      "when": "$this->input->get_post($key)",
+      "then": "$_POST[$key] ?? $_GET[$key] ?? null",
+      "why": "ฟอร์มก่อน แล้ว query string / the form first, then the query"
+    },
+    {
+      "id": "ci3_input_post_get",
+      "when": "$this->input->post_get($key)",
+      "then": "$_POST[$key] ?? $_GET[$key] ?? null",
+      "why": "ฟอร์มก่อน แล้ว query string / the form first, then the query"
+    },
+    {
+      "id": "ci3_input_ip_address",
+      "when": "$this->input->ip_address()",
+      "then": "filter_var($_SERVER['REMOTE_ADDR'] ?? '', FILTER_VALIDATE_IP) ?: '0.0.0.0'",
+      "why": "IP ของคนที่ขอ (0.0.0.0 เมื่อผิด อย่าง CI3) / the client's IP (0.0.0.0 when wrong, as CI3)"
+    },
+    {
+      "id": "ci3_input_user_agent",
+      "when": "$this->input->user_agent()",
+      "then": "$_SERVER['HTTP_USER_AGENT'] ?? null",
+      "why": "User-Agent / the User-Agent"
+    },
+    {
+      "id": "ci3_input_method",
+      "when": "$this->input->method()",
+      "then": "strtolower($_SERVER['REQUEST_METHOD'] ?? 'GET')",
+      "why": "วิธีของคำขอ ตัวเล็ก อย่าง CI3 / the method, lowercase, as CI3"
+    },
+    {
+      "id": "ci3_input_method_upper",
+      "when": "$this->input->method($upper)",
+      "then": "$upper ? strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET') : strtolower($_SERVER['REQUEST_METHOD'] ?? 'GET')",
+      "why": "วิธีของคำขอ / the method"
+    },
+    {
+      "id": "ci3_input_is_ajax_request",
+      "when": "$this->input->is_ajax_request()",
+      "then": "($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'XMLHttpRequest'",
+      "why": "มาจาก XMLHttpRequest ไหม / whether XMLHttpRequest sent it"
+    },
+    {
+      "id": "ci3_input_raw_input_stream",
+      "when": "$this->input->raw_input_stream",
+      "then": "file_get_contents('php://input')",
+      "why": "body ของคำขอ / the request's body"
+    },
+    {
+      "id": "ci3_session_userdata_all",
+      "when": "$this->session->userdata()",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? $_SESSION : []",
+      "why": "CodeIgniter เก็บ session ใน $_SESSION ของ PHP / CodeIgniter keeps its session in PHP's $_SESSION"
+    },
+    {
+      "id": "ci3_session_userdata",
+      "when": "$this->session->userdata($key)",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? ($_SESSION[$key] ?? null) : null",
+      "why": "CodeIgniter เก็บ session ใน $_SESSION ของ PHP / CodeIgniter keeps its session in PHP's $_SESSION"
+    },
+    {
+      "id": "ci3_session_set_userdata",
+      "when": "$this->session->set_userdata($key, $value)",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? $_SESSION[$key] = $value : null",
+      "why": "CodeIgniter เก็บ session ใน $_SESSION ของ PHP / CodeIgniter keeps its session in PHP's $_SESSION"
+    },
+    {
+      "id": "ci3_session_set_userdata_array",
+      "when": "$this->session->set_userdata($data)",
+      "then": "(function ($__data) { if (session_status() !== PHP_SESSION_ACTIVE) { session_start(); } foreach ((array) $__data as $__k => $__v) { $_SESSION[$__k] = $__v; } })($data)",
+      "why": "CodeIgniter เก็บ session ใน $_SESSION ของ PHP / CodeIgniter keeps its session in PHP's $_SESSION"
+    },
+    {
+      "id": "ci3_session_unset_userdata",
+      "when": "$this->session->unset_userdata($key)",
+      "then": "(function ($__key) { if (session_status() !== PHP_SESSION_ACTIVE) { session_start(); } foreach ((array) $__key as $__k) { unset($_SESSION[$__k]); } })($key)",
+      "why": "CodeIgniter เก็บ session ใน $_SESSION ของ PHP / CodeIgniter keeps its session in PHP's $_SESSION"
+    },
+    {
+      "id": "ci3_session_has_userdata",
+      "when": "$this->session->has_userdata($key)",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? isset($_SESSION[$key]) : false",
+      "why": "CodeIgniter เก็บ session ใน $_SESSION ของ PHP / CodeIgniter keeps its session in PHP's $_SESSION"
+    },
+    {
+      "id": "ci3_session_sess_destroy",
+      "when": "$this->session->sess_destroy()",
+      "then": "session_status() === PHP_SESSION_ACTIVE ? session_destroy() : null",
+      "why": "CodeIgniter เก็บ session ใน $_SESSION ของ PHP / CodeIgniter keeps its session in PHP's $_SESSION"
+    },
+    {
+      "id": "ci4_request_getPost_all",
+      "when": "$this->request->getPost()",
+      "then": "$_POST",
+      "why": "ค่าจากฟอร์ม ทั้งหมด / a form value, all"
+    },
+    {
+      "id": "ci4_request_getPost",
+      "when": "$this->request->getPost($key)",
+      "then": "$_POST[$key] ?? null",
+      "why": "ค่าจากฟอร์ม / a form value"
+    },
+    {
+      "id": "ci4_request_getGet_all",
+      "when": "$this->request->getGet()",
+      "then": "$_GET",
+      "why": "ค่าจาก query string ทั้งหมด / a query parameter, all"
+    },
+    {
+      "id": "ci4_request_getGet",
+      "when": "$this->request->getGet($key)",
+      "then": "$_GET[$key] ?? null",
+      "why": "ค่าจาก query string / a query parameter"
+    },
+    {
+      "id": "ci4_request_getCookie_all",
+      "when": "$this->request->getCookie()",
+      "then": "$_COOKIE",
+      "why": "cookie ทั้งหมด / a cookie, all"
+    },
+    {
+      "id": "ci4_request_getCookie",
+      "when": "$this->request->getCookie($key)",
+      "then": "$_COOKIE[$key] ?? null",
+      "why": "cookie / a cookie"
+    },
+    {
+      "id": "ci4_request_getServer_all",
+      "when": "$this->request->getServer()",
+      "then": "$_SERVER",
+      "why": "ค่าของ server ทั้งหมด / a server value, all"
+    },
+    {
+      "id": "ci4_request_getServer",
+      "when": "$this->request->getServer($key)",
+      "then": "$_SERVER[$key] ?? null",
+      "why": "ค่าของ server / a server value"
+    },
+    {
+      "id": "ci4_request_getVar",
+      "when": "$this->request->getVar($key)",
+      "then": "$_REQUEST[$key] ?? null",
+      "why": "ค่าที่ส่งมา ($_REQUEST อย่าง CI4) / the input ($_REQUEST, as CI4)"
+    },
+    {
+      "id": "ci4_request_getPostGet",
+      "when": "$this->request->getPostGet($key)",
+      "then": "$_POST[$key] ?? $_GET[$key] ?? null",
+      "why": "ฟอร์มก่อน แล้ว query string / the form first, then the query"
+    },
+    {
+      "id": "ci4_request_getGetPost",
+      "when": "$this->request->getGetPost($key)",
+      "then": "$_GET[$key] ?? $_POST[$key] ?? null",
+      "why": "query string ก่อน แล้วฟอร์ม / the query first, then the form"
+    },
+    {
+      "id": "ci4_request_isAJAX",
+      "when": "$this->request->isAJAX()",
+      "then": "($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'XMLHttpRequest'",
+      "why": "มาจาก XMLHttpRequest ไหม / whether XMLHttpRequest sent it"
+    },
+    {
+      "id": "ci4_request_isSecure",
+      "when": "$this->request->isSecure()",
+      "then": "(!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off')",
+      "why": "มาทาง HTTPS ไหม / whether over HTTPS"
+    },
+    {
+      "id": "ci4_request_getIPAddress",
+      "when": "$this->request->getIPAddress()",
+      "then": "filter_var($_SERVER['REMOTE_ADDR'] ?? '', FILTER_VALIDATE_IP) ?: '0.0.0.0'",
+      "why": "IP ของคนที่ขอ / the client's IP"
+    },
+    {
+      "id": "ci4_request_getBody",
+      "when": "$this->request->getBody()",
+      "then": "file_get_contents('php://input')",
+      "why": "body ของคำขอ / the request's body"
+    },
+    {
+      "id": "ci4_session_helper",
+      "when": "session($key)",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? ($_SESSION[$key] ?? null) : null",
+      "why": "CodeIgniter เก็บ session ใน $_SESSION ของ PHP / CodeIgniter keeps its session in PHP's $_SESSION"
+    },
+    {
+      "id": "ci4_session_get",
+      "when": "session()->get($key)",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? ($_SESSION[$key] ?? null) : null",
+      "why": "CodeIgniter เก็บ session ใน $_SESSION ของ PHP / CodeIgniter keeps its session in PHP's $_SESSION"
+    },
+    {
+      "id": "ci4_session_set",
+      "when": "session()->set($key, $value)",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? $_SESSION[$key] = $value : null",
+      "why": "CodeIgniter เก็บ session ใน $_SESSION ของ PHP / CodeIgniter keeps its session in PHP's $_SESSION"
+    },
+    {
+      "id": "ci4_session_has",
+      "when": "session()->has($key)",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? isset($_SESSION[$key]) : false",
+      "why": "CodeIgniter เก็บ session ใน $_SESSION ของ PHP / CodeIgniter keeps its session in PHP's $_SESSION"
+    },
+    {
+      "id": "ci4_session_remove",
+      "when": "session()->remove($key)",
+      "then": "(function ($__key) { if (session_status() !== PHP_SESSION_ACTIVE) { session_start(); } foreach ((array) $__key as $__k) { unset($_SESSION[$__k]); } })($key)",
+      "why": "CodeIgniter เก็บ session ใน $_SESSION ของ PHP / CodeIgniter keeps its session in PHP's $_SESSION"
+    },
+    {
+      "id": "ci4_session_destroy",
+      "when": "session()->destroy()",
+      "then": "session_status() === PHP_SESSION_ACTIVE ? session_destroy() : null",
+      "why": "CodeIgniter เก็บ session ใน $_SESSION ของ PHP / CodeIgniter keeps its session in PHP's $_SESSION"
+    },
+    {
+      "id": "ci4_esc",
+      "when": "esc($data)",
+      "then": "is_array($data) ? array_map(fn ($__v) => is_string($__v) ? htmlspecialchars($__v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') : $__v, $data) : htmlspecialchars((string) $data, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')",
+      "why": "esc() ของ CI4 (html) / CI4's esc() (html)"
+    }
+  ]
+}

@@ -93,6 +93,12 @@ fn rel(root: &Path, p: &Path) -> String {
 /// `phs_crate`: the path a site's Cargo.toml gives for `phs`; `zone`: the machine's, seconds east of
 /// UTC, for the time CONVERT.md says it was written.
 pub fn write_site(root: &Path, out: &Path, phs_crate: &str, zone: i32) -> Result<SiteOut, String> {
+    write_site_on(root, out, phs_crate, zone, None)
+}
+
+/// As [`write_site`], on the platform the reader took (`--platform`); None: as found in the site.
+/// Its framework's patterns are the reader's, so both see the same code.
+pub fn write_site_on(root: &Path, out: &Path, phs_crate: &str, zone: i32, platform: Option<crate::platform::Platform>) -> Result<SiteOut, String> {
     let started = std::time::Instant::now();
     let root = root.canonicalize().map_err(|e| format!("{}: {e}", root.display()))?;
     // DIR: empty, missing, or an earlier conversion's
@@ -130,7 +136,8 @@ pub fn write_site(root: &Path, out: &Path, phs_crate: &str, zone: i32) -> Result
         return Err(format!("{}: อยู่ในเว็บ PHP ที่อ่าน: เขียนที่อื่น / is inside the PHP site: write elsewhere", out.display()));
     }
     // a wrong `phs-patterns.json` stops it: said with its line, nothing written
-    let pats = crate::patterns::Patterns::for_site(&root)?;
+    let platform = platform.unwrap_or_else(|| crate::platform::detect(&root).0);
+    let pats = crate::patterns::Patterns::for_site(&root, platform)?;
     // read everything once: the site's names from all of it
     let mut index = SiteIndex::default();
     let mut parsed: Vec<(PathBuf, String, Vec<crate::ast::Stmt>)> = Vec::new();

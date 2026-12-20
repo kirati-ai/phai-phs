@@ -127,6 +127,7 @@ fn release(id: &str) {
 pub fn begin(req: &Incoming) {
     rt::begin_request();
     text::ini_reset();
+    super::mbregex::reset();
     super::file::set_input(req.body.clone());
     STATE.with(|s| *s.borrow_mut() = State { status: 200, ..Default::default() });
 
@@ -276,6 +277,7 @@ pub fn cli(entry: &str, args: &[String]) -> i32 {
     CLI.store(true, std::sync::atomic::Ordering::Relaxed);
     rt::begin_request();
     text::ini_reset();
+    super::mbregex::reset();
     STATE.with(|s| *s.borrow_mut() = State { status: 200, ..Default::default() });
     let argv: Vec<Value> = std::iter::once(entry.to_string()).chain(args.iter().cloned()).map(Value::from).collect();
     let argc = Value::Int(argv.len() as i64);

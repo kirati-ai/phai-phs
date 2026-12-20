@@ -217,7 +217,7 @@ pub fn read_site(root: &Path, platform: Option<platform::Platform>, with_vendor:
         Some(p) => (p, Some("--platform".to_string())),
         None => (detected, why),
     };
-    let (pats, patterns_error) = match patterns::Patterns::for_site(root) {
+    let (pats, patterns_error) = match patterns::Patterns::for_site(root, platform) {
         Ok(p) => (p, None),
         Err(e) => (patterns::Patterns::builtin(), Some(e)),
     };

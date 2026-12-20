@@ -1,0 +1,540 @@
+{
+  "language": "php",
+  "about": "Laravel (laravel/framework): its helpers' and facades' calls that PHP and phs already have. The session is PHP's $_SESSION once converted (people sign in again after the move). Eloquent, DB::, routes, Blade, config()/env(), redirect() and the CSRF middleware are the Laravel layer's (convert-blueprint 9.3). / ของ Laravel ที่ PHP และ phs มีอยู่แล้ว",
+  "patterns": [
+    {
+      "id": "lv_request_input",
+      "when": "request()->input($key)",
+      "then": "$_POST[$key] ?? $_GET[$key] ?? null",
+      "why": "ค่าที่ส่งมา (body ก่อน query อย่าง Laravel; ชื่อแบบมีจุด user.name เป็นของชั้น Laravel) / the input (the body before the query, as Laravel; dotted names are the Laravel layer's)"
+    },
+    {
+      "id": "lv_request_input_default",
+      "when": "request()->input($key, $default)",
+      "then": "$_POST[$key] ?? $_GET[$key] ?? $default",
+      "why": "ค่าที่ส่งมา (body ก่อน query อย่าง Laravel; ชื่อแบบมีจุด user.name เป็นของชั้น Laravel) / the input (the body before the query, as Laravel; dotted names are the Laravel layer's)"
+    },
+    {
+      "id": "lv_request_get",
+      "when": "request()->get($key)",
+      "then": "$_POST[$key] ?? $_GET[$key] ?? null",
+      "why": "ค่าที่ส่งมา (body ก่อน query อย่าง Laravel; ชื่อแบบมีจุด user.name เป็นของชั้น Laravel) / the input (the body before the query, as Laravel; dotted names are the Laravel layer's)"
+    },
+    {
+      "id": "lv_request_get_default",
+      "when": "request()->get($key, $default)",
+      "then": "$_POST[$key] ?? $_GET[$key] ?? $default",
+      "why": "ค่าที่ส่งมา (body ก่อน query อย่าง Laravel; ชื่อแบบมีจุด user.name เป็นของชั้น Laravel) / the input (the body before the query, as Laravel; dotted names are the Laravel layer's)"
+    },
+    {
+      "id": "lv_request_all",
+      "when": "request()->all()",
+      "then": "$_POST + $_GET",
+      "why": "ทุกค่าที่ส่งมา / all input"
+    },
+    {
+      "id": "lv_request_query",
+      "when": "request()->query($key)",
+      "then": "$_GET[$key] ?? null",
+      "why": "ค่าจาก query string / a query parameter"
+    },
+    {
+      "id": "lv_request_query_default",
+      "when": "request()->query($key, $default)",
+      "then": "$_GET[$key] ?? $default",
+      "why": "ค่าจาก query string / a query parameter"
+    },
+    {
+      "id": "lv_request_post",
+      "when": "request()->post($key)",
+      "then": "$_POST[$key] ?? null",
+      "why": "ค่าจากฟอร์ม / a form value"
+    },
+    {
+      "id": "lv_request_post_default",
+      "when": "request()->post($key, $default)",
+      "then": "$_POST[$key] ?? $default",
+      "why": "ค่าจากฟอร์ม / a form value"
+    },
+    {
+      "id": "lv_request_has",
+      "when": "request()->has($key)",
+      "then": "array_key_exists($key, $_POST + $_GET)",
+      "why": "มีค่านี้ส่งมาไหม (null ก็นับ อย่าง Laravel) / whether it was sent (null counts, as Laravel)"
+    },
+    {
+      "id": "lv_request_filled",
+      "when": "request()->filled($key)",
+      "then": "trim((string) ($_POST[$key] ?? $_GET[$key] ?? '')) !== ''",
+      "why": "ส่งมาและไม่ว่าง / sent and not empty"
+    },
+    {
+      "id": "lv_request_ip",
+      "when": "request()->ip()",
+      "then": "$_SERVER['REMOTE_ADDR'] ?? null",
+      "why": "IP ของคนที่ขอ / the client's IP"
+    },
+    {
+      "id": "lv_request_method",
+      "when": "request()->method()",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET')",
+      "why": "วิธีของคำขอ / the request's method"
+    },
+    {
+      "id": "lv_request_isMethod",
+      "when": "request()->isMethod($method)",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET') === strtoupper($method)",
+      "why": "เป็นวิธีนี้ไหม / whether it is this method"
+    },
+    {
+      "id": "lv_request_ajax",
+      "when": "request()->ajax()",
+      "then": "($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'XMLHttpRequest'",
+      "why": "มาจาก XMLHttpRequest ไหม / whether XMLHttpRequest sent it"
+    },
+    {
+      "id": "lv_request_secure",
+      "when": "request()->secure()",
+      "then": "(!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off')",
+      "why": "มาทาง HTTPS ไหม / whether over HTTPS"
+    },
+    {
+      "id": "lv_request_userAgent",
+      "when": "request()->userAgent()",
+      "then": "$_SERVER['HTTP_USER_AGENT'] ?? null",
+      "why": "User-Agent / the User-Agent"
+    },
+    {
+      "id": "lv_request_header",
+      "when": "request()->header($key)",
+      "then": "$_SERVER['HTTP_' . strtoupper(str_replace('-', '_', $key))] ?? null",
+      "why": "หัวของคำขอ / a request header"
+    },
+    {
+      "id": "lv_request_getContent",
+      "when": "request()->getContent()",
+      "then": "file_get_contents('php://input')",
+      "why": "body ของคำขอ / the request's body"
+    },
+    {
+      "id": "lv_facade_input",
+      "when": "Request::input($key)",
+      "then": "$_POST[$key] ?? $_GET[$key] ?? null",
+      "why": "ค่าที่ส่งมา (body ก่อน query อย่าง Laravel; ชื่อแบบมีจุด user.name เป็นของชั้น Laravel) / the input (the body before the query, as Laravel; dotted names are the Laravel layer's)"
+    },
+    {
+      "id": "lv_facade_input_default",
+      "when": "Request::input($key, $default)",
+      "then": "$_POST[$key] ?? $_GET[$key] ?? $default",
+      "why": "ค่าที่ส่งมา (body ก่อน query อย่าง Laravel; ชื่อแบบมีจุด user.name เป็นของชั้น Laravel) / the input (the body before the query, as Laravel; dotted names are the Laravel layer's)"
+    },
+    {
+      "id": "lv_facade_get",
+      "when": "Request::get($key)",
+      "then": "$_POST[$key] ?? $_GET[$key] ?? null",
+      "why": "ค่าที่ส่งมา (body ก่อน query อย่าง Laravel; ชื่อแบบมีจุด user.name เป็นของชั้น Laravel) / the input (the body before the query, as Laravel; dotted names are the Laravel layer's)"
+    },
+    {
+      "id": "lv_facade_get_default",
+      "when": "Request::get($key, $default)",
+      "then": "$_POST[$key] ?? $_GET[$key] ?? $default",
+      "why": "ค่าที่ส่งมา (body ก่อน query อย่าง Laravel; ชื่อแบบมีจุด user.name เป็นของชั้น Laravel) / the input (the body before the query, as Laravel; dotted names are the Laravel layer's)"
+    },
+    {
+      "id": "lv_facade_all",
+      "when": "Request::all()",
+      "then": "$_POST + $_GET",
+      "why": "ทุกค่าที่ส่งมา / all input"
+    },
+    {
+      "id": "lv_facade_query",
+      "when": "Request::query($key)",
+      "then": "$_GET[$key] ?? null",
+      "why": "ค่าจาก query string / a query parameter"
+    },
+    {
+      "id": "lv_facade_query_default",
+      "when": "Request::query($key, $default)",
+      "then": "$_GET[$key] ?? $default",
+      "why": "ค่าจาก query string / a query parameter"
+    },
+    {
+      "id": "lv_facade_post",
+      "when": "Request::post($key)",
+      "then": "$_POST[$key] ?? null",
+      "why": "ค่าจากฟอร์ม / a form value"
+    },
+    {
+      "id": "lv_facade_post_default",
+      "when": "Request::post($key, $default)",
+      "then": "$_POST[$key] ?? $default",
+      "why": "ค่าจากฟอร์ม / a form value"
+    },
+    {
+      "id": "lv_facade_has",
+      "when": "Request::has($key)",
+      "then": "array_key_exists($key, $_POST + $_GET)",
+      "why": "มีค่านี้ส่งมาไหม (null ก็นับ อย่าง Laravel) / whether it was sent (null counts, as Laravel)"
+    },
+    {
+      "id": "lv_facade_filled",
+      "when": "Request::filled($key)",
+      "then": "trim((string) ($_POST[$key] ?? $_GET[$key] ?? '')) !== ''",
+      "why": "ส่งมาและไม่ว่าง / sent and not empty"
+    },
+    {
+      "id": "lv_facade_ip",
+      "when": "Request::ip()",
+      "then": "$_SERVER['REMOTE_ADDR'] ?? null",
+      "why": "IP ของคนที่ขอ / the client's IP"
+    },
+    {
+      "id": "lv_facade_method",
+      "when": "Request::method()",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET')",
+      "why": "วิธีของคำขอ / the request's method"
+    },
+    {
+      "id": "lv_facade_isMethod",
+      "when": "Request::isMethod($method)",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET') === strtoupper($method)",
+      "why": "เป็นวิธีนี้ไหม / whether it is this method"
+    },
+    {
+      "id": "lv_facade_ajax",
+      "when": "Request::ajax()",
+      "then": "($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'XMLHttpRequest'",
+      "why": "มาจาก XMLHttpRequest ไหม / whether XMLHttpRequest sent it"
+    },
+    {
+      "id": "lv_facade_secure",
+      "when": "Request::secure()",
+      "then": "(!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off')",
+      "why": "มาทาง HTTPS ไหม / whether over HTTPS"
+    },
+    {
+      "id": "lv_facade_userAgent",
+      "when": "Request::userAgent()",
+      "then": "$_SERVER['HTTP_USER_AGENT'] ?? null",
+      "why": "User-Agent / the User-Agent"
+    },
+    {
+      "id": "lv_facade_header",
+      "when": "Request::header($key)",
+      "then": "$_SERVER['HTTP_' . strtoupper(str_replace('-', '_', $key))] ?? null",
+      "why": "หัวของคำขอ / a request header"
+    },
+    {
+      "id": "lv_facade_getContent",
+      "when": "Request::getContent()",
+      "then": "file_get_contents('php://input')",
+      "why": "body ของคำขอ / the request's body"
+    },
+    {
+      "id": "lv_request_helper",
+      "when": "request($key)",
+      "then": "$_POST[$key] ?? $_GET[$key] ?? null",
+      "why": "ค่าที่ส่งมา (body ก่อน query อย่าง Laravel; ชื่อแบบมีจุด user.name เป็นของชั้น Laravel) / the input (the body before the query, as Laravel; dotted names are the Laravel layer's)"
+    },
+    {
+      "id": "lv_request_helper_default",
+      "when": "request($key, $default)",
+      "then": "$_POST[$key] ?? $_GET[$key] ?? $default",
+      "why": "ค่าที่ส่งมา (body ก่อน query อย่าง Laravel; ชื่อแบบมีจุด user.name เป็นของชั้น Laravel) / the input (the body before the query, as Laravel; dotted names are the Laravel layer's)"
+    },
+    {
+      "id": "lv_e",
+      "when": "e($value)",
+      "then": "htmlspecialchars((string) ($value ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', true)",
+      "why": "e() ของ Laravel / Laravel's e()"
+    },
+    {
+      "id": "lv_e_double",
+      "when": "e($value, $doubleEncode)",
+      "then": "htmlspecialchars((string) ($value ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', $doubleEncode)",
+      "why": "e() ของ Laravel / Laravel's e()"
+    },
+    {
+      "id": "lv_session_get",
+      "when": "session()->get($key)",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? ($_SESSION[$key] ?? null) : null",
+      "why": "session ของ Laravel เป็น $_SESSION ของ PHP เมื่อแปลงแล้ว / Laravel's session is PHP's $_SESSION once converted"
+    },
+    {
+      "id": "lv_session_get_default",
+      "when": "session()->get($key, $default)",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? ($_SESSION[$key] ?? $default) : $default",
+      "why": "session ของ Laravel เป็น $_SESSION ของ PHP เมื่อแปลงแล้ว / Laravel's session is PHP's $_SESSION once converted"
+    },
+    {
+      "id": "lv_session_put",
+      "when": "session()->put($key, $value)",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? $_SESSION[$key] = $value : null",
+      "why": "session ของ Laravel เป็น $_SESSION ของ PHP เมื่อแปลงแล้ว / Laravel's session is PHP's $_SESSION once converted"
+    },
+    {
+      "id": "lv_session_has",
+      "when": "session()->has($key)",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? isset($_SESSION[$key]) : false",
+      "why": "session ของ Laravel เป็น $_SESSION ของ PHP เมื่อแปลงแล้ว (has: มีและไม่เป็น null) / Laravel's session is PHP's $_SESSION once converted (has: set and not null)"
+    },
+    {
+      "id": "lv_session_exists",
+      "when": "session()->exists($key)",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? array_key_exists($key, $_SESSION) : false",
+      "why": "session ของ Laravel เป็น $_SESSION ของ PHP เมื่อแปลงแล้ว / Laravel's session is PHP's $_SESSION once converted"
+    },
+    {
+      "id": "lv_session_forget",
+      "when": "session()->forget($key)",
+      "then": "(function ($__key) { if (session_status() !== PHP_SESSION_ACTIVE) { session_start(); } unset($_SESSION[$__key]); })($key)",
+      "why": "session ของ Laravel เป็น $_SESSION ของ PHP เมื่อแปลงแล้ว / Laravel's session is PHP's $_SESSION once converted"
+    },
+    {
+      "id": "lv_session_pull",
+      "when": "session()->pull($key)",
+      "then": "(function ($__key) { if (session_status() !== PHP_SESSION_ACTIVE) { session_start(); } $__old = $_SESSION[$__key] ?? null; unset($_SESSION[$__key]); return $__old; })($key)",
+      "why": "session ของ Laravel เป็น $_SESSION ของ PHP เมื่อแปลงแล้ว / Laravel's session is PHP's $_SESSION once converted"
+    },
+    {
+      "id": "lv_session_flush",
+      "when": "session()->flush()",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? $_SESSION = [] : null",
+      "why": "session ของ Laravel เป็น $_SESSION ของ PHP เมื่อแปลงแล้ว / Laravel's session is PHP's $_SESSION once converted"
+    },
+    {
+      "id": "lv_session_all",
+      "when": "session()->all()",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? $_SESSION : []",
+      "why": "session ของ Laravel เป็น $_SESSION ของ PHP เมื่อแปลงแล้ว / Laravel's session is PHP's $_SESSION once converted"
+    },
+    {
+      "id": "lv_session_getId",
+      "when": "session()->getId()",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? session_id() : ''",
+      "why": "session ของ Laravel เป็น $_SESSION ของ PHP เมื่อแปลงแล้ว / Laravel's session is PHP's $_SESSION once converted"
+    },
+    {
+      "id": "lv_sfacade_get",
+      "when": "Session::get($key)",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? ($_SESSION[$key] ?? null) : null",
+      "why": "session ของ Laravel เป็น $_SESSION ของ PHP เมื่อแปลงแล้ว / Laravel's session is PHP's $_SESSION once converted"
+    },
+    {
+      "id": "lv_sfacade_get_default",
+      "when": "Session::get($key, $default)",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? ($_SESSION[$key] ?? $default) : $default",
+      "why": "session ของ Laravel เป็น $_SESSION ของ PHP เมื่อแปลงแล้ว / Laravel's session is PHP's $_SESSION once converted"
+    },
+    {
+      "id": "lv_sfacade_put",
+      "when": "Session::put($key, $value)",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? $_SESSION[$key] = $value : null",
+      "why": "session ของ Laravel เป็น $_SESSION ของ PHP เมื่อแปลงแล้ว / Laravel's session is PHP's $_SESSION once converted"
+    },
+    {
+      "id": "lv_sfacade_has",
+      "when": "Session::has($key)",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? isset($_SESSION[$key]) : false",
+      "why": "session ของ Laravel เป็น $_SESSION ของ PHP เมื่อแปลงแล้ว (has: มีและไม่เป็น null) / Laravel's session is PHP's $_SESSION once converted (has: set and not null)"
+    },
+    {
+      "id": "lv_sfacade_exists",
+      "when": "Session::exists($key)",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? array_key_exists($key, $_SESSION) : false",
+      "why": "session ของ Laravel เป็น $_SESSION ของ PHP เมื่อแปลงแล้ว / Laravel's session is PHP's $_SESSION once converted"
+    },
+    {
+      "id": "lv_sfacade_forget",
+      "when": "Session::forget($key)",
+      "then": "(function ($__key) { if (session_status() !== PHP_SESSION_ACTIVE) { session_start(); } unset($_SESSION[$__key]); })($key)",
+      "why": "session ของ Laravel เป็น $_SESSION ของ PHP เมื่อแปลงแล้ว / Laravel's session is PHP's $_SESSION once converted"
+    },
+    {
+      "id": "lv_sfacade_pull",
+      "when": "Session::pull($key)",
+      "then": "(function ($__key) { if (session_status() !== PHP_SESSION_ACTIVE) { session_start(); } $__old = $_SESSION[$__key] ?? null; unset($_SESSION[$__key]); return $__old; })($key)",
+      "why": "session ของ Laravel เป็น $_SESSION ของ PHP เมื่อแปลงแล้ว / Laravel's session is PHP's $_SESSION once converted"
+    },
+    {
+      "id": "lv_sfacade_flush",
+      "when": "Session::flush()",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? $_SESSION = [] : null",
+      "why": "session ของ Laravel เป็น $_SESSION ของ PHP เมื่อแปลงแล้ว / Laravel's session is PHP's $_SESSION once converted"
+    },
+    {
+      "id": "lv_sfacade_all",
+      "when": "Session::all()",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? $_SESSION : []",
+      "why": "session ของ Laravel เป็น $_SESSION ของ PHP เมื่อแปลงแล้ว / Laravel's session is PHP's $_SESSION once converted"
+    },
+    {
+      "id": "lv_sfacade_getId",
+      "when": "Session::getId()",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? session_id() : ''",
+      "why": "session ของ Laravel เป็น $_SESSION ของ PHP เมื่อแปลงแล้ว / Laravel's session is PHP's $_SESSION once converted"
+    },
+    {
+      "id": "lv_session_helper",
+      "when": "session($key)",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? ($_SESSION[$key] ?? null) : null",
+      "why": "session ของ Laravel เป็น $_SESSION ของ PHP เมื่อแปลงแล้ว / Laravel's session is PHP's $_SESSION once converted"
+    },
+    {
+      "id": "lv_session_helper_default",
+      "when": "session($key, $default)",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? ($_SESSION[$key] ?? $default) : $default",
+      "why": "session ของ Laravel เป็น $_SESSION ของ PHP เมื่อแปลงแล้ว / Laravel's session is PHP's $_SESSION once converted"
+    },
+    {
+      "id": "lv_hash_make",
+      "when": "Hash::make($password)",
+      "then": "password_hash($password, PASSWORD_BCRYPT, ['cost' => 12])",
+      "why": "hash รหัสผ่าน (bcrypt 12 อย่าง Laravel 11; รหัสเดิมใน DB ยังตรวจผ่าน) / a password hash (bcrypt 12, as Laravel 11; the old hashes still check)"
+    },
+    {
+      "id": "lv_hash_check",
+      "when": "Hash::check($password, $hash)",
+      "then": "password_verify($password, $hash)",
+      "why": "ตรวจรหัสผ่าน / check a password"
+    },
+    {
+      "id": "lv_fq_hash_make",
+      "when": "Illuminate\\Support\\Facades\\Hash::make($password)",
+      "then": "password_hash($password, PASSWORD_BCRYPT, ['cost' => 12])",
+      "why": "hash รหัสผ่าน (bcrypt 12 อย่าง Laravel 11; รหัสเดิมใน DB ยังตรวจผ่าน) / a password hash (bcrypt 12, as Laravel 11; the old hashes still check)"
+    },
+    {
+      "id": "lv_fq_hash_check",
+      "when": "Illuminate\\Support\\Facades\\Hash::check($password, $hash)",
+      "then": "password_verify($password, $hash)",
+      "why": "ตรวจรหัสผ่าน / check a password"
+    },
+    {
+      "id": "lv_bcrypt",
+      "when": "bcrypt($password)",
+      "then": "password_hash($password, PASSWORD_BCRYPT, ['cost' => 12])",
+      "why": "hash รหัสผ่าน / a password hash"
+    },
+    {
+      "id": "lv_str_lower",
+      "when": "Str::lower($value)",
+      "then": "mb_strtolower($value, 'UTF-8')",
+      "why": "ตัวเล็ก / lowercase"
+    },
+    {
+      "id": "lv_str_upper",
+      "when": "Str::upper($value)",
+      "then": "mb_strtoupper($value, 'UTF-8')",
+      "why": "ตัวใหญ่ / uppercase"
+    },
+    {
+      "id": "lv_str_length",
+      "when": "Str::length($value)",
+      "then": "mb_strlen($value)",
+      "why": "ยาวกี่ตัว / its length"
+    },
+    {
+      "id": "lv_str_contains",
+      "when": "Str::contains($haystack, $needle)",
+      "then": "is_array($needle) ? array_reduce($needle, fn ($__found, $__n) => $__found || ($__n !== '' && str_contains($haystack, $__n)), false) : ($needle !== '' && str_contains($haystack, $needle))",
+      "why": "มีคำนี้ไหม (คำว่างไม่นับ อย่าง Laravel) / whether it holds it (an empty needle does not count, as Laravel)"
+    },
+    {
+      "id": "lv_str_startsWith",
+      "when": "Str::startsWith($haystack, $needle)",
+      "then": "is_array($needle) ? array_reduce($needle, fn ($__found, $__n) => $__found || ((string) $__n !== '' && str_starts_with($haystack, (string) $__n)), false) : ((string) $needle !== '' && str_starts_with($haystack, (string) $needle))",
+      "why": "ขึ้นต้นด้วยไหม / whether it starts with it"
+    },
+    {
+      "id": "lv_str_endsWith",
+      "when": "Str::endsWith($haystack, $needle)",
+      "then": "is_array($needle) ? array_reduce($needle, fn ($__found, $__n) => $__found || ((string) $__n !== '' && str_ends_with($haystack, (string) $__n)), false) : ((string) $needle !== '' && str_ends_with($haystack, (string) $needle))",
+      "why": "ลงท้ายด้วยไหม / whether it ends with it"
+    },
+    {
+      "id": "lv_str_limit",
+      "when": "Str::limit($value)",
+      "then": "mb_strwidth($value, 'UTF-8') <= 100 ? $value : rtrim(mb_strimwidth($value, 0, 100, '', 'UTF-8')) . '...'",
+      "why": "ตัดให้ไม่เกิน 100 อย่าง Laravel / cut to 100, as Laravel"
+    },
+    {
+      "id": "lv_str_limit_n",
+      "when": "Str::limit($value, $limit)",
+      "then": "mb_strwidth($value, 'UTF-8') <= $limit ? $value : rtrim(mb_strimwidth($value, 0, $limit, '', 'UTF-8')) . '...'",
+      "why": "ตัดให้ไม่เกิน อย่าง Laravel / cut to the limit, as Laravel"
+    },
+    {
+      "id": "lv_str_limit_end",
+      "when": "Str::limit($value, $limit, $end)",
+      "then": "mb_strwidth($value, 'UTF-8') <= $limit ? $value : rtrim(mb_strimwidth($value, 0, $limit, '', 'UTF-8')) . $end",
+      "why": "ตัดให้ไม่เกิน อย่าง Laravel / cut to the limit, as Laravel"
+    },
+    {
+      "id": "lv_fq_str_lower",
+      "when": "Illuminate\\Support\\Str::lower($value)",
+      "then": "mb_strtolower($value, 'UTF-8')",
+      "why": "ตัวเล็ก / lowercase"
+    },
+    {
+      "id": "lv_fq_str_upper",
+      "when": "Illuminate\\Support\\Str::upper($value)",
+      "then": "mb_strtoupper($value, 'UTF-8')",
+      "why": "ตัวใหญ่ / uppercase"
+    },
+    {
+      "id": "lv_fq_str_length",
+      "when": "Illuminate\\Support\\Str::length($value)",
+      "then": "mb_strlen($value)",
+      "why": "ยาวกี่ตัว / its length"
+    },
+    {
+      "id": "lv_fq_str_contains",
+      "when": "Illuminate\\Support\\Str::contains($haystack, $needle)",
+      "then": "is_array($needle) ? array_reduce($needle, fn ($__found, $__n) => $__found || ($__n !== '' && str_contains($haystack, $__n)), false) : ($needle !== '' && str_contains($haystack, $needle))",
+      "why": "มีคำนี้ไหม (คำว่างไม่นับ อย่าง Laravel) / whether it holds it (an empty needle does not count, as Laravel)"
+    },
+    {
+      "id": "lv_fq_str_startsWith",
+      "when": "Illuminate\\Support\\Str::startsWith($haystack, $needle)",
+      "then": "is_array($needle) ? array_reduce($needle, fn ($__found, $__n) => $__found || ((string) $__n !== '' && str_starts_with($haystack, (string) $__n)), false) : ((string) $needle !== '' && str_starts_with($haystack, (string) $needle))",
+      "why": "ขึ้นต้นด้วยไหม / whether it starts with it"
+    },
+    {
+      "id": "lv_fq_str_endsWith",
+      "when": "Illuminate\\Support\\Str::endsWith($haystack, $needle)",
+      "then": "is_array($needle) ? array_reduce($needle, fn ($__found, $__n) => $__found || ((string) $__n !== '' && str_ends_with($haystack, (string) $__n)), false) : ((string) $needle !== '' && str_ends_with($haystack, (string) $needle))",
+      "why": "ลงท้ายด้วยไหม / whether it ends with it"
+    },
+    {
+      "id": "lv_fq_str_limit",
+      "when": "Illuminate\\Support\\Str::limit($value)",
+      "then": "mb_strwidth($value, 'UTF-8') <= 100 ? $value : rtrim(mb_strimwidth($value, 0, 100, '', 'UTF-8')) . '...'",
+      "why": "ตัดให้ไม่เกิน 100 อย่าง Laravel / cut to 100, as Laravel"
+    },
+    {
+      "id": "lv_fq_str_limit_n",
+      "when": "Illuminate\\Support\\Str::limit($value, $limit)",
+      "then": "mb_strwidth($value, 'UTF-8') <= $limit ? $value : rtrim(mb_strimwidth($value, 0, $limit, '', 'UTF-8')) . '...'",
+      "why": "ตัดให้ไม่เกิน อย่าง Laravel / cut to the limit, as Laravel"
+    },
+    {
+      "id": "lv_fq_str_limit_end",
+      "when": "Illuminate\\Support\\Str::limit($value, $limit, $end)",
+      "then": "mb_strwidth($value, 'UTF-8') <= $limit ? $value : rtrim(mb_strimwidth($value, 0, $limit, '', 'UTF-8')) . $end",
+      "why": "ตัดให้ไม่เกิน อย่าง Laravel / cut to the limit, as Laravel"
+    },
+    {
+      "id": "lv_dd",
+      "when": "dd(...$vars)",
+      "then": "var_dump(...$vars) || exit(1)",
+      "why": "dd() ของ Laravel: แสดงแล้วจบ / Laravel's dd(): shown, then the end"
+    },
+    {
+      "id": "lv_dump",
+      "when": "dump(...$vars)",
+      "then": "var_dump(...$vars)",
+      "why": "dump() ของ Laravel / Laravel's dump()"
+    }
+  ]
+}

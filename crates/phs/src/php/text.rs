@@ -2006,6 +2006,13 @@ pub fn ini_set(a: &[Value]) -> Value {
     old.map_or(Value::Bool(false), Value::from)
 }
 
+/// `ini_restore($option)`: the setting back to its first value (null, as PHP 8's void).
+pub fn ini_restore(a: &[Value]) -> Value {
+    let k = s(a, 0);
+    INI.with(|i| i.borrow_mut().remove(&k));
+    Value::default()
+}
+
 /// A new request: what the last one set with `ini_set` is gone, as PHP starts each anew.
 pub fn ini_reset() {
     INI.with(|i| i.borrow_mut().clear());

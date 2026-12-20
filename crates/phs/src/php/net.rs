@@ -37,7 +37,7 @@ pub enum Conn {
 }
 
 impl Conn {
-    fn tcp(&self) -> Option<&TcpStream> {
+    pub(super) fn tcp(&self) -> Option<&TcpStream> {
         match self {
             Conn::Tcp(t) => Some(t),
             Conn::Tls(s) => Some(s.get_ref()),

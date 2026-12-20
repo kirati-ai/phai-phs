@@ -1,0 +1,1074 @@
+{
+  "language": "php",
+  "about": "Yii 2 (yiisoft/yii2): its API's calls that PHP and phs already have. A site on Yii is converted with these before PHP's own (patterns/php.json); what is not here (ActiveRecord, widgets, urlManager, flashes, Yii::$app->db) is the Yii layer's (convert-blueprint 9.3). Each from Yii 2's guide and API pages. / ของ Yii 2 ที่ PHP และ phs มีอยู่แล้ว",
+  "patterns": [
+    {
+      "id": "yii_request_get_all",
+      "when": "Yii::$app->request->get()",
+      "then": "$_GET",
+      "why": "ค่าจาก query string ทั้งหมด / a query parameter, all"
+    },
+    {
+      "id": "yii_request_get",
+      "when": "Yii::$app->request->get($name)",
+      "then": "$_GET[$name] ?? null",
+      "why": "ค่าจาก query string / a query parameter"
+    },
+    {
+      "id": "yii_request_get_default",
+      "when": "Yii::$app->request->get($name, $default)",
+      "then": "$_GET[$name] ?? $default",
+      "why": "ค่าจาก query string หรือค่าเริ่ม / a query parameter, or the default"
+    },
+    {
+      "id": "yii_request_getQueryParams",
+      "when": "Yii::$app->request->getQueryParams()",
+      "then": "$_GET",
+      "why": "query string ทั้งหมด / every query parameter"
+    },
+    {
+      "id": "yii_request_queryParams",
+      "when": "Yii::$app->request->queryParams",
+      "then": "$_GET",
+      "why": "query string ทั้งหมด / every query parameter"
+    },
+    {
+      "id": "yii_request_getQueryParam",
+      "when": "Yii::$app->request->getQueryParam($name)",
+      "then": "$_GET[$name] ?? null",
+      "why": "ค่าจาก query string / a query parameter"
+    },
+    {
+      "id": "yii_request_getQueryParam_default",
+      "when": "Yii::$app->request->getQueryParam($name, $default)",
+      "then": "$_GET[$name] ?? $default",
+      "why": "ค่าจาก query string หรือค่าเริ่ม / a query parameter or the default"
+    },
+    {
+      "id": "yii_request_post_all",
+      "when": "Yii::$app->request->post()",
+      "then": "$_POST",
+      "why": "ค่าจากฟอร์ม (body แบบฟอร์ม; JSON ต้องมี parser ของชั้น Yii) ทั้งหมด / a form value (a form body; JSON needs the Yii layer's parser), all"
+    },
+    {
+      "id": "yii_request_post",
+      "when": "Yii::$app->request->post($name)",
+      "then": "$_POST[$name] ?? null",
+      "why": "ค่าจากฟอร์ม (body แบบฟอร์ม; JSON ต้องมี parser ของชั้น Yii) / a form value (a form body; JSON needs the Yii layer's parser)"
+    },
+    {
+      "id": "yii_request_post_default",
+      "when": "Yii::$app->request->post($name, $default)",
+      "then": "$_POST[$name] ?? $default",
+      "why": "ค่าจากฟอร์ม (body แบบฟอร์ม; JSON ต้องมี parser ของชั้น Yii) หรือค่าเริ่ม / a form value (a form body; JSON needs the Yii layer's parser), or the default"
+    },
+    {
+      "id": "yii_request_getBodyParams",
+      "when": "Yii::$app->request->getBodyParams()",
+      "then": "$_POST",
+      "why": "ฟอร์มทั้งหมด / every form value"
+    },
+    {
+      "id": "yii_request_bodyParams",
+      "when": "Yii::$app->request->bodyParams",
+      "then": "$_POST",
+      "why": "ฟอร์มทั้งหมด / every form value"
+    },
+    {
+      "id": "yii_request_getBodyParam",
+      "when": "Yii::$app->request->getBodyParam($name)",
+      "then": "$_POST[$name] ?? null",
+      "why": "ค่าจากฟอร์ม / a form value"
+    },
+    {
+      "id": "yii_request_getBodyParam_default",
+      "when": "Yii::$app->request->getBodyParam($name, $default)",
+      "then": "$_POST[$name] ?? $default",
+      "why": "ค่าจากฟอร์ม หรือค่าเริ่ม / a form value or the default"
+    },
+    {
+      "id": "yii_request_method",
+      "when": "Yii::$app->request->method",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET')",
+      "why": "วิธีของคำขอ (_method และ X-Http-Method-Override มาก่อน อย่าง Yii) / the request's method (_method and X-Http-Method-Override first, as Yii)"
+    },
+    {
+      "id": "yii_request_getMethod",
+      "when": "Yii::$app->request->getMethod()",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET')",
+      "why": "วิธีของคำขอ (_method และ X-Http-Method-Override มาก่อน อย่าง Yii) / the request's method (_method and X-Http-Method-Override first, as Yii)"
+    },
+    {
+      "id": "yii_request_isPost",
+      "when": "Yii::$app->request->isPost",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST'",
+      "why": "เป็นคำขอ POST ไหม / whether it is POST"
+    },
+    {
+      "id": "yii_request_getIsPost",
+      "when": "Yii::$app->request->getIsPost()",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST'",
+      "why": "เป็นคำขอ POST ไหม / whether it is POST"
+    },
+    {
+      "id": "yii_request_isGet",
+      "when": "Yii::$app->request->isGet",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET'",
+      "why": "เป็นคำขอ GET ไหม / whether it is GET"
+    },
+    {
+      "id": "yii_request_getIsGet",
+      "when": "Yii::$app->request->getIsGet()",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET'",
+      "why": "เป็นคำขอ GET ไหม / whether it is GET"
+    },
+    {
+      "id": "yii_request_isPut",
+      "when": "Yii::$app->request->isPut",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET') === 'PUT'",
+      "why": "เป็นคำขอ PUT ไหม / whether it is PUT"
+    },
+    {
+      "id": "yii_request_getIsPut",
+      "when": "Yii::$app->request->getIsPut()",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET') === 'PUT'",
+      "why": "เป็นคำขอ PUT ไหม / whether it is PUT"
+    },
+    {
+      "id": "yii_request_isDelete",
+      "when": "Yii::$app->request->isDelete",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET') === 'DELETE'",
+      "why": "เป็นคำขอ DELETE ไหม / whether it is DELETE"
+    },
+    {
+      "id": "yii_request_getIsDelete",
+      "when": "Yii::$app->request->getIsDelete()",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET') === 'DELETE'",
+      "why": "เป็นคำขอ DELETE ไหม / whether it is DELETE"
+    },
+    {
+      "id": "yii_request_isPatch",
+      "when": "Yii::$app->request->isPatch",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET') === 'PATCH'",
+      "why": "เป็นคำขอ PATCH ไหม / whether it is PATCH"
+    },
+    {
+      "id": "yii_request_getIsPatch",
+      "when": "Yii::$app->request->getIsPatch()",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET') === 'PATCH'",
+      "why": "เป็นคำขอ PATCH ไหม / whether it is PATCH"
+    },
+    {
+      "id": "yii_request_isHead",
+      "when": "Yii::$app->request->isHead",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD'",
+      "why": "เป็นคำขอ HEAD ไหม / whether it is HEAD"
+    },
+    {
+      "id": "yii_request_getIsHead",
+      "when": "Yii::$app->request->getIsHead()",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD'",
+      "why": "เป็นคำขอ HEAD ไหม / whether it is HEAD"
+    },
+    {
+      "id": "yii_request_isOptions",
+      "when": "Yii::$app->request->isOptions",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET') === 'OPTIONS'",
+      "why": "เป็นคำขอ OPTIONS ไหม / whether it is OPTIONS"
+    },
+    {
+      "id": "yii_request_getIsOptions",
+      "when": "Yii::$app->request->getIsOptions()",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET') === 'OPTIONS'",
+      "why": "เป็นคำขอ OPTIONS ไหม / whether it is OPTIONS"
+    },
+    {
+      "id": "yii_request_isAjax",
+      "when": "Yii::$app->request->isAjax",
+      "then": "($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'XMLHttpRequest'",
+      "why": "มาจาก XMLHttpRequest ไหม / whether XMLHttpRequest sent it"
+    },
+    {
+      "id": "yii_request_getIsAjax",
+      "when": "Yii::$app->request->getIsAjax()",
+      "then": "($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'XMLHttpRequest'",
+      "why": "มาจาก XMLHttpRequest ไหม / whether XMLHttpRequest sent it"
+    },
+    {
+      "id": "yii_request_isPjax",
+      "when": "Yii::$app->request->isPjax",
+      "then": "($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'XMLHttpRequest' && !empty($_SERVER['HTTP_X_PJAX'])",
+      "why": "มาจาก PJAX ไหม / whether PJAX sent it"
+    },
+    {
+      "id": "yii_request_getIsPjax",
+      "when": "Yii::$app->request->getIsPjax()",
+      "then": "($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'XMLHttpRequest' && !empty($_SERVER['HTTP_X_PJAX'])",
+      "why": "มาจาก PJAX ไหม / whether PJAX sent it"
+    },
+    {
+      "id": "yii_request_isSecureConnection",
+      "when": "Yii::$app->request->isSecureConnection",
+      "then": "(!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off')",
+      "why": "มาทาง HTTPS ไหม / whether over HTTPS"
+    },
+    {
+      "id": "yii_request_getIsSecureConnection",
+      "when": "Yii::$app->request->getIsSecureConnection()",
+      "then": "(!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off')",
+      "why": "มาทาง HTTPS ไหม / whether over HTTPS"
+    },
+    {
+      "id": "yii_request_userIP",
+      "when": "Yii::$app->request->userIP",
+      "then": "$_SERVER['REMOTE_ADDR'] ?? null",
+      "why": "IP ของคนที่ขอ / the client's IP"
+    },
+    {
+      "id": "yii_request_getUserIP",
+      "when": "Yii::$app->request->getUserIP()",
+      "then": "$_SERVER['REMOTE_ADDR'] ?? null",
+      "why": "IP ของคนที่ขอ / the client's IP"
+    },
+    {
+      "id": "yii_request_remoteIP",
+      "when": "Yii::$app->request->remoteIP",
+      "then": "$_SERVER['REMOTE_ADDR'] ?? null",
+      "why": "IP ของคนที่ขอ / the client's IP"
+    },
+    {
+      "id": "yii_request_getRemoteIP",
+      "when": "Yii::$app->request->getRemoteIP()",
+      "then": "$_SERVER['REMOTE_ADDR'] ?? null",
+      "why": "IP ของคนที่ขอ / the client's IP"
+    },
+    {
+      "id": "yii_request_userAgent",
+      "when": "Yii::$app->request->userAgent",
+      "then": "$_SERVER['HTTP_USER_AGENT'] ?? null",
+      "why": "User-Agent / the User-Agent"
+    },
+    {
+      "id": "yii_request_getUserAgent",
+      "when": "Yii::$app->request->getUserAgent()",
+      "then": "$_SERVER['HTTP_USER_AGENT'] ?? null",
+      "why": "User-Agent / the User-Agent"
+    },
+    {
+      "id": "yii_request_referrer",
+      "when": "Yii::$app->request->referrer",
+      "then": "$_SERVER['HTTP_REFERER'] ?? null",
+      "why": "หน้าที่มาจาก / the referrer"
+    },
+    {
+      "id": "yii_request_getReferrer",
+      "when": "Yii::$app->request->getReferrer()",
+      "then": "$_SERVER['HTTP_REFERER'] ?? null",
+      "why": "หน้าที่มาจาก / the referrer"
+    },
+    {
+      "id": "yii_request_url",
+      "when": "Yii::$app->request->url",
+      "then": "$_SERVER['REQUEST_URI'] ?? ''",
+      "why": "ที่อยู่ของคำขอ (path และ query) / the request's URL (path and query)"
+    },
+    {
+      "id": "yii_request_getUrl",
+      "when": "Yii::$app->request->getUrl()",
+      "then": "$_SERVER['REQUEST_URI'] ?? ''",
+      "why": "ที่อยู่ของคำขอ (path และ query) / the request's URL (path and query)"
+    },
+    {
+      "id": "yii_request_queryString",
+      "when": "Yii::$app->request->queryString",
+      "then": "$_SERVER['QUERY_STRING'] ?? ''",
+      "why": "query string / the query string"
+    },
+    {
+      "id": "yii_request_getQueryString",
+      "when": "Yii::$app->request->getQueryString()",
+      "then": "$_SERVER['QUERY_STRING'] ?? ''",
+      "why": "query string / the query string"
+    },
+    {
+      "id": "yii_request_serverName",
+      "when": "Yii::$app->request->serverName",
+      "then": "$_SERVER['SERVER_NAME'] ?? null",
+      "why": "ชื่อเครื่อง / the server's name"
+    },
+    {
+      "id": "yii_request_getServerName",
+      "when": "Yii::$app->request->getServerName()",
+      "then": "$_SERVER['SERVER_NAME'] ?? null",
+      "why": "ชื่อเครื่อง / the server's name"
+    },
+    {
+      "id": "yii_request_hostInfo",
+      "when": "Yii::$app->request->hostInfo",
+      "then": "((!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off') ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? '')",
+      "why": "scheme และ host / the scheme and host"
+    },
+    {
+      "id": "yii_request_getHostInfo",
+      "when": "Yii::$app->request->getHostInfo()",
+      "then": "((!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off') ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? '')",
+      "why": "scheme และ host / the scheme and host"
+    },
+    {
+      "id": "yii_request_absoluteUrl",
+      "when": "Yii::$app->request->absoluteUrl",
+      "then": "((!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off') ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? '') . ($_SERVER['REQUEST_URI'] ?? '')",
+      "why": "ที่อยู่เต็ม / the absolute URL"
+    },
+    {
+      "id": "yii_request_getAbsoluteUrl",
+      "when": "Yii::$app->request->getAbsoluteUrl()",
+      "then": "((!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off') ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? '') . ($_SERVER['REQUEST_URI'] ?? '')",
+      "why": "ที่อยู่เต็ม / the absolute URL"
+    },
+    {
+      "id": "yii_request_rawBody",
+      "when": "Yii::$app->request->rawBody",
+      "then": "file_get_contents('php://input')",
+      "why": "body ของคำขอ / the request's body"
+    },
+    {
+      "id": "yii_request_getRawBody",
+      "when": "Yii::$app->request->getRawBody()",
+      "then": "file_get_contents('php://input')",
+      "why": "body ของคำขอ / the request's body"
+    },
+    {
+      "id": "yii_request_contentType",
+      "when": "Yii::$app->request->contentType",
+      "then": "$_SERVER['CONTENT_TYPE'] ?? $_SERVER['HTTP_CONTENT_TYPE'] ?? ''",
+      "why": "ชนิดของ body / the body's type"
+    },
+    {
+      "id": "yii_request_getContentType",
+      "when": "Yii::$app->request->getContentType()",
+      "then": "$_SERVER['CONTENT_TYPE'] ?? $_SERVER['HTTP_CONTENT_TYPE'] ?? ''",
+      "why": "ชนิดของ body / the body's type"
+    },
+    {
+      "id": "yii_getrequest_get_all",
+      "when": "Yii::$app->getRequest()->get()",
+      "then": "$_GET",
+      "why": "ค่าจาก query string ทั้งหมด / a query parameter, all"
+    },
+    {
+      "id": "yii_getrequest_get",
+      "when": "Yii::$app->getRequest()->get($name)",
+      "then": "$_GET[$name] ?? null",
+      "why": "ค่าจาก query string / a query parameter"
+    },
+    {
+      "id": "yii_getrequest_get_default",
+      "when": "Yii::$app->getRequest()->get($name, $default)",
+      "then": "$_GET[$name] ?? $default",
+      "why": "ค่าจาก query string หรือค่าเริ่ม / a query parameter, or the default"
+    },
+    {
+      "id": "yii_getrequest_getQueryParams",
+      "when": "Yii::$app->getRequest()->getQueryParams()",
+      "then": "$_GET",
+      "why": "query string ทั้งหมด / every query parameter"
+    },
+    {
+      "id": "yii_getrequest_queryParams",
+      "when": "Yii::$app->getRequest()->queryParams",
+      "then": "$_GET",
+      "why": "query string ทั้งหมด / every query parameter"
+    },
+    {
+      "id": "yii_getrequest_getQueryParam",
+      "when": "Yii::$app->getRequest()->getQueryParam($name)",
+      "then": "$_GET[$name] ?? null",
+      "why": "ค่าจาก query string / a query parameter"
+    },
+    {
+      "id": "yii_getrequest_getQueryParam_default",
+      "when": "Yii::$app->getRequest()->getQueryParam($name, $default)",
+      "then": "$_GET[$name] ?? $default",
+      "why": "ค่าจาก query string หรือค่าเริ่ม / a query parameter or the default"
+    },
+    {
+      "id": "yii_getrequest_post_all",
+      "when": "Yii::$app->getRequest()->post()",
+      "then": "$_POST",
+      "why": "ค่าจากฟอร์ม (body แบบฟอร์ม; JSON ต้องมี parser ของชั้น Yii) ทั้งหมด / a form value (a form body; JSON needs the Yii layer's parser), all"
+    },
+    {
+      "id": "yii_getrequest_post",
+      "when": "Yii::$app->getRequest()->post($name)",
+      "then": "$_POST[$name] ?? null",
+      "why": "ค่าจากฟอร์ม (body แบบฟอร์ม; JSON ต้องมี parser ของชั้น Yii) / a form value (a form body; JSON needs the Yii layer's parser)"
+    },
+    {
+      "id": "yii_getrequest_post_default",
+      "when": "Yii::$app->getRequest()->post($name, $default)",
+      "then": "$_POST[$name] ?? $default",
+      "why": "ค่าจากฟอร์ม (body แบบฟอร์ม; JSON ต้องมี parser ของชั้น Yii) หรือค่าเริ่ม / a form value (a form body; JSON needs the Yii layer's parser), or the default"
+    },
+    {
+      "id": "yii_getrequest_getBodyParams",
+      "when": "Yii::$app->getRequest()->getBodyParams()",
+      "then": "$_POST",
+      "why": "ฟอร์มทั้งหมด / every form value"
+    },
+    {
+      "id": "yii_getrequest_bodyParams",
+      "when": "Yii::$app->getRequest()->bodyParams",
+      "then": "$_POST",
+      "why": "ฟอร์มทั้งหมด / every form value"
+    },
+    {
+      "id": "yii_getrequest_getBodyParam",
+      "when": "Yii::$app->getRequest()->getBodyParam($name)",
+      "then": "$_POST[$name] ?? null",
+      "why": "ค่าจากฟอร์ม / a form value"
+    },
+    {
+      "id": "yii_getrequest_getBodyParam_default",
+      "when": "Yii::$app->getRequest()->getBodyParam($name, $default)",
+      "then": "$_POST[$name] ?? $default",
+      "why": "ค่าจากฟอร์ม หรือค่าเริ่ม / a form value or the default"
+    },
+    {
+      "id": "yii_getrequest_method",
+      "when": "Yii::$app->getRequest()->method",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET')",
+      "why": "วิธีของคำขอ (_method และ X-Http-Method-Override มาก่อน อย่าง Yii) / the request's method (_method and X-Http-Method-Override first, as Yii)"
+    },
+    {
+      "id": "yii_getrequest_getMethod",
+      "when": "Yii::$app->getRequest()->getMethod()",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET')",
+      "why": "วิธีของคำขอ (_method และ X-Http-Method-Override มาก่อน อย่าง Yii) / the request's method (_method and X-Http-Method-Override first, as Yii)"
+    },
+    {
+      "id": "yii_getrequest_isPost",
+      "when": "Yii::$app->getRequest()->isPost",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST'",
+      "why": "เป็นคำขอ POST ไหม / whether it is POST"
+    },
+    {
+      "id": "yii_getrequest_getIsPost",
+      "when": "Yii::$app->getRequest()->getIsPost()",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST'",
+      "why": "เป็นคำขอ POST ไหม / whether it is POST"
+    },
+    {
+      "id": "yii_getrequest_isGet",
+      "when": "Yii::$app->getRequest()->isGet",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET'",
+      "why": "เป็นคำขอ GET ไหม / whether it is GET"
+    },
+    {
+      "id": "yii_getrequest_getIsGet",
+      "when": "Yii::$app->getRequest()->getIsGet()",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET'",
+      "why": "เป็นคำขอ GET ไหม / whether it is GET"
+    },
+    {
+      "id": "yii_getrequest_isPut",
+      "when": "Yii::$app->getRequest()->isPut",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET') === 'PUT'",
+      "why": "เป็นคำขอ PUT ไหม / whether it is PUT"
+    },
+    {
+      "id": "yii_getrequest_getIsPut",
+      "when": "Yii::$app->getRequest()->getIsPut()",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET') === 'PUT'",
+      "why": "เป็นคำขอ PUT ไหม / whether it is PUT"
+    },
+    {
+      "id": "yii_getrequest_isDelete",
+      "when": "Yii::$app->getRequest()->isDelete",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET') === 'DELETE'",
+      "why": "เป็นคำขอ DELETE ไหม / whether it is DELETE"
+    },
+    {
+      "id": "yii_getrequest_getIsDelete",
+      "when": "Yii::$app->getRequest()->getIsDelete()",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET') === 'DELETE'",
+      "why": "เป็นคำขอ DELETE ไหม / whether it is DELETE"
+    },
+    {
+      "id": "yii_getrequest_isPatch",
+      "when": "Yii::$app->getRequest()->isPatch",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET') === 'PATCH'",
+      "why": "เป็นคำขอ PATCH ไหม / whether it is PATCH"
+    },
+    {
+      "id": "yii_getrequest_getIsPatch",
+      "when": "Yii::$app->getRequest()->getIsPatch()",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET') === 'PATCH'",
+      "why": "เป็นคำขอ PATCH ไหม / whether it is PATCH"
+    },
+    {
+      "id": "yii_getrequest_isHead",
+      "when": "Yii::$app->getRequest()->isHead",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD'",
+      "why": "เป็นคำขอ HEAD ไหม / whether it is HEAD"
+    },
+    {
+      "id": "yii_getrequest_getIsHead",
+      "when": "Yii::$app->getRequest()->getIsHead()",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD'",
+      "why": "เป็นคำขอ HEAD ไหม / whether it is HEAD"
+    },
+    {
+      "id": "yii_getrequest_isOptions",
+      "when": "Yii::$app->getRequest()->isOptions",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET') === 'OPTIONS'",
+      "why": "เป็นคำขอ OPTIONS ไหม / whether it is OPTIONS"
+    },
+    {
+      "id": "yii_getrequest_getIsOptions",
+      "when": "Yii::$app->getRequest()->getIsOptions()",
+      "then": "strtoupper($_POST['_method'] ?? $_SERVER['HTTP_X_HTTP_METHOD_OVERRIDE'] ?? $_SERVER['REQUEST_METHOD'] ?? 'GET') === 'OPTIONS'",
+      "why": "เป็นคำขอ OPTIONS ไหม / whether it is OPTIONS"
+    },
+    {
+      "id": "yii_getrequest_isAjax",
+      "when": "Yii::$app->getRequest()->isAjax",
+      "then": "($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'XMLHttpRequest'",
+      "why": "มาจาก XMLHttpRequest ไหม / whether XMLHttpRequest sent it"
+    },
+    {
+      "id": "yii_getrequest_getIsAjax",
+      "when": "Yii::$app->getRequest()->getIsAjax()",
+      "then": "($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'XMLHttpRequest'",
+      "why": "มาจาก XMLHttpRequest ไหม / whether XMLHttpRequest sent it"
+    },
+    {
+      "id": "yii_getrequest_isPjax",
+      "when": "Yii::$app->getRequest()->isPjax",
+      "then": "($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'XMLHttpRequest' && !empty($_SERVER['HTTP_X_PJAX'])",
+      "why": "มาจาก PJAX ไหม / whether PJAX sent it"
+    },
+    {
+      "id": "yii_getrequest_getIsPjax",
+      "when": "Yii::$app->getRequest()->getIsPjax()",
+      "then": "($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'XMLHttpRequest' && !empty($_SERVER['HTTP_X_PJAX'])",
+      "why": "มาจาก PJAX ไหม / whether PJAX sent it"
+    },
+    {
+      "id": "yii_getrequest_isSecureConnection",
+      "when": "Yii::$app->getRequest()->isSecureConnection",
+      "then": "(!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off')",
+      "why": "มาทาง HTTPS ไหม / whether over HTTPS"
+    },
+    {
+      "id": "yii_getrequest_getIsSecureConnection",
+      "when": "Yii::$app->getRequest()->getIsSecureConnection()",
+      "then": "(!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off')",
+      "why": "มาทาง HTTPS ไหม / whether over HTTPS"
+    },
+    {
+      "id": "yii_getrequest_userIP",
+      "when": "Yii::$app->getRequest()->userIP",
+      "then": "$_SERVER['REMOTE_ADDR'] ?? null",
+      "why": "IP ของคนที่ขอ / the client's IP"
+    },
+    {
+      "id": "yii_getrequest_getUserIP",
+      "when": "Yii::$app->getRequest()->getUserIP()",
+      "then": "$_SERVER['REMOTE_ADDR'] ?? null",
+      "why": "IP ของคนที่ขอ / the client's IP"
+    },
+    {
+      "id": "yii_getrequest_remoteIP",
+      "when": "Yii::$app->getRequest()->remoteIP",
+      "then": "$_SERVER['REMOTE_ADDR'] ?? null",
+      "why": "IP ของคนที่ขอ / the client's IP"
+    },
+    {
+      "id": "yii_getrequest_getRemoteIP",
+      "when": "Yii::$app->getRequest()->getRemoteIP()",
+      "then": "$_SERVER['REMOTE_ADDR'] ?? null",
+      "why": "IP ของคนที่ขอ / the client's IP"
+    },
+    {
+      "id": "yii_getrequest_userAgent",
+      "when": "Yii::$app->getRequest()->userAgent",
+      "then": "$_SERVER['HTTP_USER_AGENT'] ?? null",
+      "why": "User-Agent / the User-Agent"
+    },
+    {
+      "id": "yii_getrequest_getUserAgent",
+      "when": "Yii::$app->getRequest()->getUserAgent()",
+      "then": "$_SERVER['HTTP_USER_AGENT'] ?? null",
+      "why": "User-Agent / the User-Agent"
+    },
+    {
+      "id": "yii_getrequest_referrer",
+      "when": "Yii::$app->getRequest()->referrer",
+      "then": "$_SERVER['HTTP_REFERER'] ?? null",
+      "why": "หน้าที่มาจาก / the referrer"
+    },
+    {
+      "id": "yii_getrequest_getReferrer",
+      "when": "Yii::$app->getRequest()->getReferrer()",
+      "then": "$_SERVER['HTTP_REFERER'] ?? null",
+      "why": "หน้าที่มาจาก / the referrer"
+    },
+    {
+      "id": "yii_getrequest_url",
+      "when": "Yii::$app->getRequest()->url",
+      "then": "$_SERVER['REQUEST_URI'] ?? ''",
+      "why": "ที่อยู่ของคำขอ (path และ query) / the request's URL (path and query)"
+    },
+    {
+      "id": "yii_getrequest_getUrl",
+      "when": "Yii::$app->getRequest()->getUrl()",
+      "then": "$_SERVER['REQUEST_URI'] ?? ''",
+      "why": "ที่อยู่ของคำขอ (path และ query) / the request's URL (path and query)"
+    },
+    {
+      "id": "yii_getrequest_queryString",
+      "when": "Yii::$app->getRequest()->queryString",
+      "then": "$_SERVER['QUERY_STRING'] ?? ''",
+      "why": "query string / the query string"
+    },
+    {
+      "id": "yii_getrequest_getQueryString",
+      "when": "Yii::$app->getRequest()->getQueryString()",
+      "then": "$_SERVER['QUERY_STRING'] ?? ''",
+      "why": "query string / the query string"
+    },
+    {
+      "id": "yii_getrequest_serverName",
+      "when": "Yii::$app->getRequest()->serverName",
+      "then": "$_SERVER['SERVER_NAME'] ?? null",
+      "why": "ชื่อเครื่อง / the server's name"
+    },
+    {
+      "id": "yii_getrequest_getServerName",
+      "when": "Yii::$app->getRequest()->getServerName()",
+      "then": "$_SERVER['SERVER_NAME'] ?? null",
+      "why": "ชื่อเครื่อง / the server's name"
+    },
+    {
+      "id": "yii_getrequest_hostInfo",
+      "when": "Yii::$app->getRequest()->hostInfo",
+      "then": "((!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off') ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? '')",
+      "why": "scheme และ host / the scheme and host"
+    },
+    {
+      "id": "yii_getrequest_getHostInfo",
+      "when": "Yii::$app->getRequest()->getHostInfo()",
+      "then": "((!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off') ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? '')",
+      "why": "scheme และ host / the scheme and host"
+    },
+    {
+      "id": "yii_getrequest_absoluteUrl",
+      "when": "Yii::$app->getRequest()->absoluteUrl",
+      "then": "((!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off') ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? '') . ($_SERVER['REQUEST_URI'] ?? '')",
+      "why": "ที่อยู่เต็ม / the absolute URL"
+    },
+    {
+      "id": "yii_getrequest_getAbsoluteUrl",
+      "when": "Yii::$app->getRequest()->getAbsoluteUrl()",
+      "then": "((!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off') ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? '') . ($_SERVER['REQUEST_URI'] ?? '')",
+      "why": "ที่อยู่เต็ม / the absolute URL"
+    },
+    {
+      "id": "yii_getrequest_rawBody",
+      "when": "Yii::$app->getRequest()->rawBody",
+      "then": "file_get_contents('php://input')",
+      "why": "body ของคำขอ / the request's body"
+    },
+    {
+      "id": "yii_getrequest_getRawBody",
+      "when": "Yii::$app->getRequest()->getRawBody()",
+      "then": "file_get_contents('php://input')",
+      "why": "body ของคำขอ / the request's body"
+    },
+    {
+      "id": "yii_getrequest_contentType",
+      "when": "Yii::$app->getRequest()->contentType",
+      "then": "$_SERVER['CONTENT_TYPE'] ?? $_SERVER['HTTP_CONTENT_TYPE'] ?? ''",
+      "why": "ชนิดของ body / the body's type"
+    },
+    {
+      "id": "yii_getrequest_getContentType",
+      "when": "Yii::$app->getRequest()->getContentType()",
+      "then": "$_SERVER['CONTENT_TYPE'] ?? $_SERVER['HTTP_CONTENT_TYPE'] ?? ''",
+      "why": "ชนิดของ body / the body's type"
+    },
+    {
+      "id": "yii_session_get",
+      "when": "Yii::$app->session->get($key)",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? ($_SESSION[$key] ?? null) : null",
+      "why": "Yii เก็บ session ใน $_SESSION ของ PHP อยู่แล้ว (เปิดเมื่อใช้) / Yii keeps its session in PHP's $_SESSION (opened when used)"
+    },
+    {
+      "id": "yii_session_get_default",
+      "when": "Yii::$app->session->get($key, $default)",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? ($_SESSION[$key] ?? $default) : $default",
+      "why": "Yii เก็บ session ใน $_SESSION ของ PHP อยู่แล้ว (เปิดเมื่อใช้) / Yii keeps its session in PHP's $_SESSION (opened when used)"
+    },
+    {
+      "id": "yii_session_set",
+      "when": "Yii::$app->session->set($key, $value)",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? $_SESSION[$key] = $value : null",
+      "why": "Yii เก็บ session ใน $_SESSION ของ PHP อยู่แล้ว (เปิดเมื่อใช้) / Yii keeps its session in PHP's $_SESSION (opened when used)"
+    },
+    {
+      "id": "yii_session_has",
+      "when": "Yii::$app->session->has($key)",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? isset($_SESSION[$key]) : false",
+      "why": "Yii เก็บ session ใน $_SESSION ของ PHP อยู่แล้ว (เปิดเมื่อใช้) / Yii keeps its session in PHP's $_SESSION (opened when used)"
+    },
+    {
+      "id": "yii_session_remove",
+      "when": "Yii::$app->session->remove($key)",
+      "then": "(function ($__key) { if (session_status() !== PHP_SESSION_ACTIVE) { session_start(); } $__old = $_SESSION[$__key] ?? null; unset($_SESSION[$__key]); return $__old; })($key)",
+      "why": "Yii เก็บ session ใน $_SESSION ของ PHP อยู่แล้ว (เปิดเมื่อใช้): คืนค่าที่เอาออก / Yii keeps its session in PHP's $_SESSION (opened when used): the value taken out"
+    },
+    {
+      "id": "yii_session_removeAll",
+      "when": "Yii::$app->session->removeAll()",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? $_SESSION = [] : null",
+      "why": "Yii เก็บ session ใน $_SESSION ของ PHP อยู่แล้ว (เปิดเมื่อใช้) / Yii keeps its session in PHP's $_SESSION (opened when used)"
+    },
+    {
+      "id": "yii_session_open",
+      "when": "Yii::$app->session->open()",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? null : null",
+      "why": "Yii เก็บ session ใน $_SESSION ของ PHP อยู่แล้ว (เปิดเมื่อใช้) / Yii keeps its session in PHP's $_SESSION (opened when used)"
+    },
+    {
+      "id": "yii_session_destroy",
+      "when": "Yii::$app->session->destroy()",
+      "then": "session_status() === PHP_SESSION_ACTIVE ? session_destroy() : null",
+      "why": "Yii เก็บ session ใน $_SESSION ของ PHP อยู่แล้ว (เปิดเมื่อใช้) / Yii keeps its session in PHP's $_SESSION (opened when used)"
+    },
+    {
+      "id": "yii_session_isActive",
+      "when": "Yii::$app->session->isActive",
+      "then": "session_status() === PHP_SESSION_ACTIVE",
+      "why": "Yii เก็บ session ใน $_SESSION ของ PHP อยู่แล้ว (เปิดเมื่อใช้) / Yii keeps its session in PHP's $_SESSION (opened when used)"
+    },
+    {
+      "id": "yii_session_getIsActive",
+      "when": "Yii::$app->session->getIsActive()",
+      "then": "session_status() === PHP_SESSION_ACTIVE",
+      "why": "Yii เก็บ session ใน $_SESSION ของ PHP อยู่แล้ว (เปิดเมื่อใช้) / Yii keeps its session in PHP's $_SESSION (opened when used)"
+    },
+    {
+      "id": "yii_session_id",
+      "when": "Yii::$app->session->id",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? session_id() : ''",
+      "why": "Yii เก็บ session ใน $_SESSION ของ PHP อยู่แล้ว (เปิดเมื่อใช้) / Yii keeps its session in PHP's $_SESSION (opened when used)"
+    },
+    {
+      "id": "yii_session_getId",
+      "when": "Yii::$app->session->getId()",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? session_id() : ''",
+      "why": "Yii เก็บ session ใน $_SESSION ของ PHP อยู่แล้ว (เปิดเมื่อใช้) / Yii keeps its session in PHP's $_SESSION (opened when used)"
+    },
+    {
+      "id": "yii_getsession_get",
+      "when": "Yii::$app->getSession()->get($key)",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? ($_SESSION[$key] ?? null) : null",
+      "why": "Yii เก็บ session ใน $_SESSION ของ PHP อยู่แล้ว (เปิดเมื่อใช้) / Yii keeps its session in PHP's $_SESSION (opened when used)"
+    },
+    {
+      "id": "yii_getsession_get_default",
+      "when": "Yii::$app->getSession()->get($key, $default)",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? ($_SESSION[$key] ?? $default) : $default",
+      "why": "Yii เก็บ session ใน $_SESSION ของ PHP อยู่แล้ว (เปิดเมื่อใช้) / Yii keeps its session in PHP's $_SESSION (opened when used)"
+    },
+    {
+      "id": "yii_getsession_set",
+      "when": "Yii::$app->getSession()->set($key, $value)",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? $_SESSION[$key] = $value : null",
+      "why": "Yii เก็บ session ใน $_SESSION ของ PHP อยู่แล้ว (เปิดเมื่อใช้) / Yii keeps its session in PHP's $_SESSION (opened when used)"
+    },
+    {
+      "id": "yii_getsession_has",
+      "when": "Yii::$app->getSession()->has($key)",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? isset($_SESSION[$key]) : false",
+      "why": "Yii เก็บ session ใน $_SESSION ของ PHP อยู่แล้ว (เปิดเมื่อใช้) / Yii keeps its session in PHP's $_SESSION (opened when used)"
+    },
+    {
+      "id": "yii_getsession_remove",
+      "when": "Yii::$app->getSession()->remove($key)",
+      "then": "(function ($__key) { if (session_status() !== PHP_SESSION_ACTIVE) { session_start(); } $__old = $_SESSION[$__key] ?? null; unset($_SESSION[$__key]); return $__old; })($key)",
+      "why": "Yii เก็บ session ใน $_SESSION ของ PHP อยู่แล้ว (เปิดเมื่อใช้): คืนค่าที่เอาออก / Yii keeps its session in PHP's $_SESSION (opened when used): the value taken out"
+    },
+    {
+      "id": "yii_getsession_removeAll",
+      "when": "Yii::$app->getSession()->removeAll()",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? $_SESSION = [] : null",
+      "why": "Yii เก็บ session ใน $_SESSION ของ PHP อยู่แล้ว (เปิดเมื่อใช้) / Yii keeps its session in PHP's $_SESSION (opened when used)"
+    },
+    {
+      "id": "yii_getsession_open",
+      "when": "Yii::$app->getSession()->open()",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? null : null",
+      "why": "Yii เก็บ session ใน $_SESSION ของ PHP อยู่แล้ว (เปิดเมื่อใช้) / Yii keeps its session in PHP's $_SESSION (opened when used)"
+    },
+    {
+      "id": "yii_getsession_destroy",
+      "when": "Yii::$app->getSession()->destroy()",
+      "then": "session_status() === PHP_SESSION_ACTIVE ? session_destroy() : null",
+      "why": "Yii เก็บ session ใน $_SESSION ของ PHP อยู่แล้ว (เปิดเมื่อใช้) / Yii keeps its session in PHP's $_SESSION (opened when used)"
+    },
+    {
+      "id": "yii_getsession_isActive",
+      "when": "Yii::$app->getSession()->isActive",
+      "then": "session_status() === PHP_SESSION_ACTIVE",
+      "why": "Yii เก็บ session ใน $_SESSION ของ PHP อยู่แล้ว (เปิดเมื่อใช้) / Yii keeps its session in PHP's $_SESSION (opened when used)"
+    },
+    {
+      "id": "yii_getsession_getIsActive",
+      "when": "Yii::$app->getSession()->getIsActive()",
+      "then": "session_status() === PHP_SESSION_ACTIVE",
+      "why": "Yii เก็บ session ใน $_SESSION ของ PHP อยู่แล้ว (เปิดเมื่อใช้) / Yii keeps its session in PHP's $_SESSION (opened when used)"
+    },
+    {
+      "id": "yii_getsession_id",
+      "when": "Yii::$app->getSession()->id",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? session_id() : ''",
+      "why": "Yii เก็บ session ใน $_SESSION ของ PHP อยู่แล้ว (เปิดเมื่อใช้) / Yii keeps its session in PHP's $_SESSION (opened when used)"
+    },
+    {
+      "id": "yii_getsession_getId",
+      "when": "Yii::$app->getSession()->getId()",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? session_id() : ''",
+      "why": "Yii เก็บ session ใน $_SESSION ของ PHP อยู่แล้ว (เปิดเมื่อใช้) / Yii keeps its session in PHP's $_SESSION (opened when used)"
+    },
+    {
+      "id": "yii_user_isGuest",
+      "when": "Yii::$app->user->isGuest",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? !isset($_SESSION['__id']) : true",
+      "why": "ผู้ใช้ที่เข้าระบบ: Yii เก็บ id ไว้ใน $_SESSION['__id'] (idParam ค่าเริ่ม); identity และ auto-login เป็นของชั้น Yii / the signed-in user: Yii keeps the id in $_SESSION['__id'] (the default idParam); identity and auto-login are the Yii layer's"
+    },
+    {
+      "id": "yii_user_getIsGuest",
+      "when": "Yii::$app->user->getIsGuest()",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? !isset($_SESSION['__id']) : true",
+      "why": "ผู้ใช้ที่เข้าระบบ: Yii เก็บ id ไว้ใน $_SESSION['__id'] (idParam ค่าเริ่ม); identity และ auto-login เป็นของชั้น Yii / the signed-in user: Yii keeps the id in $_SESSION['__id'] (the default idParam); identity and auto-login are the Yii layer's"
+    },
+    {
+      "id": "yii_user_id",
+      "when": "Yii::$app->user->id",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? ($_SESSION['__id'] ?? null) : null",
+      "why": "ผู้ใช้ที่เข้าระบบ: Yii เก็บ id ไว้ใน $_SESSION['__id'] (idParam ค่าเริ่ม); identity และ auto-login เป็นของชั้น Yii / the signed-in user: Yii keeps the id in $_SESSION['__id'] (the default idParam); identity and auto-login are the Yii layer's"
+    },
+    {
+      "id": "yii_user_getId",
+      "when": "Yii::$app->user->getId()",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? ($_SESSION['__id'] ?? null) : null",
+      "why": "ผู้ใช้ที่เข้าระบบ: Yii เก็บ id ไว้ใน $_SESSION['__id'] (idParam ค่าเริ่ม); identity และ auto-login เป็นของชั้น Yii / the signed-in user: Yii keeps the id in $_SESSION['__id'] (the default idParam); identity and auto-login are the Yii layer's"
+    },
+    {
+      "id": "yii_getuser_isGuest",
+      "when": "Yii::$app->getUser()->isGuest",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? !isset($_SESSION['__id']) : true",
+      "why": "ผู้ใช้ที่เข้าระบบ: Yii เก็บ id ไว้ใน $_SESSION['__id'] (idParam ค่าเริ่ม); identity และ auto-login เป็นของชั้น Yii / the signed-in user: Yii keeps the id in $_SESSION['__id'] (the default idParam); identity and auto-login are the Yii layer's"
+    },
+    {
+      "id": "yii_getuser_getIsGuest",
+      "when": "Yii::$app->getUser()->getIsGuest()",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? !isset($_SESSION['__id']) : true",
+      "why": "ผู้ใช้ที่เข้าระบบ: Yii เก็บ id ไว้ใน $_SESSION['__id'] (idParam ค่าเริ่ม); identity และ auto-login เป็นของชั้น Yii / the signed-in user: Yii keeps the id in $_SESSION['__id'] (the default idParam); identity and auto-login are the Yii layer's"
+    },
+    {
+      "id": "yii_getuser_id",
+      "when": "Yii::$app->getUser()->id",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? ($_SESSION['__id'] ?? null) : null",
+      "why": "ผู้ใช้ที่เข้าระบบ: Yii เก็บ id ไว้ใน $_SESSION['__id'] (idParam ค่าเริ่ม); identity และ auto-login เป็นของชั้น Yii / the signed-in user: Yii keeps the id in $_SESSION['__id'] (the default idParam); identity and auto-login are the Yii layer's"
+    },
+    {
+      "id": "yii_getuser_getId",
+      "when": "Yii::$app->getUser()->getId()",
+      "then": "(session_status() === PHP_SESSION_ACTIVE || session_start()) ? ($_SESSION['__id'] ?? null) : null",
+      "why": "ผู้ใช้ที่เข้าระบบ: Yii เก็บ id ไว้ใน $_SESSION['__id'] (idParam ค่าเริ่ม); identity และ auto-login เป็นของชั้น Yii / the signed-in user: Yii keeps the id in $_SESSION['__id'] (the default idParam); identity and auto-login are the Yii layer's"
+    },
+    {
+      "id": "yii_html_encode",
+      "when": "Html::encode($content)",
+      "then": "htmlspecialchars((string) $content, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', true)",
+      "why": "Html::encode ของ Yii / Yii's Html::encode"
+    },
+    {
+      "id": "yii_html_encode_double",
+      "when": "Html::encode($content, $doubleEncode)",
+      "then": "htmlspecialchars((string) $content, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', $doubleEncode)",
+      "why": "Html::encode ของ Yii / Yii's Html::encode"
+    },
+    {
+      "id": "yii_html_decode",
+      "when": "Html::decode($content)",
+      "then": "htmlspecialchars_decode($content, ENT_QUOTES)",
+      "why": "Html::decode ของ Yii / Yii's Html::decode"
+    },
+    {
+      "id": "yii_fq_html_encode",
+      "when": "yii\\helpers\\Html::encode($content)",
+      "then": "htmlspecialchars((string) $content, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', true)",
+      "why": "Html::encode ของ Yii / Yii's Html::encode"
+    },
+    {
+      "id": "yii_fq_html_encode_double",
+      "when": "yii\\helpers\\Html::encode($content, $doubleEncode)",
+      "then": "htmlspecialchars((string) $content, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', $doubleEncode)",
+      "why": "Html::encode ของ Yii / Yii's Html::encode"
+    },
+    {
+      "id": "yii_fq_html_decode",
+      "when": "yii\\helpers\\Html::decode($content)",
+      "then": "htmlspecialchars_decode($content, ENT_QUOTES)",
+      "why": "Html::decode ของ Yii / Yii's Html::decode"
+    },
+    {
+      "id": "yii_json_encode",
+      "when": "Json::encode($value)",
+      "then": "json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)",
+      "why": "Json::encode ของ Yii (ค่าเริ่ม 320) / Yii's Json::encode (its default 320)"
+    },
+    {
+      "id": "yii_json_encode_options",
+      "when": "Json::encode($value, $options)",
+      "then": "json_encode($value, $options)",
+      "why": "Json::encode ของ Yii / Yii's Json::encode"
+    },
+    {
+      "id": "yii_json_htmlEncode",
+      "when": "Json::htmlEncode($value)",
+      "then": "json_encode($value, JSON_UNESCAPED_UNICODE | JSON_HEX_QUOT | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS)",
+      "why": "Json::htmlEncode ของ Yii / Yii's Json::htmlEncode"
+    },
+    {
+      "id": "yii_json_decode",
+      "when": "Json::decode($json)",
+      "then": "json_decode($json, true)",
+      "why": "Json::decode ของ Yii (เป็น array) / Yii's Json::decode (as arrays)"
+    },
+    {
+      "id": "yii_json_decode_as",
+      "when": "Json::decode($json, $asArray)",
+      "then": "json_decode($json, $asArray)",
+      "why": "Json::decode ของ Yii / Yii's Json::decode"
+    },
+    {
+      "id": "yii_fq_json_encode",
+      "when": "yii\\helpers\\Json::encode($value)",
+      "then": "json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)",
+      "why": "Json::encode ของ Yii (ค่าเริ่ม 320) / Yii's Json::encode (its default 320)"
+    },
+    {
+      "id": "yii_fq_json_encode_options",
+      "when": "yii\\helpers\\Json::encode($value, $options)",
+      "then": "json_encode($value, $options)",
+      "why": "Json::encode ของ Yii / Yii's Json::encode"
+    },
+    {
+      "id": "yii_fq_json_htmlEncode",
+      "when": "yii\\helpers\\Json::htmlEncode($value)",
+      "then": "json_encode($value, JSON_UNESCAPED_UNICODE | JSON_HEX_QUOT | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS)",
+      "why": "Json::htmlEncode ของ Yii / Yii's Json::htmlEncode"
+    },
+    {
+      "id": "yii_fq_json_decode",
+      "when": "yii\\helpers\\Json::decode($json)",
+      "then": "json_decode($json, true)",
+      "why": "Json::decode ของ Yii (เป็น array) / Yii's Json::decode (as arrays)"
+    },
+    {
+      "id": "yii_fq_json_decode_as",
+      "when": "yii\\helpers\\Json::decode($json, $asArray)",
+      "then": "json_decode($json, $asArray)",
+      "why": "Json::decode ของ Yii / Yii's Json::decode"
+    },
+    {
+      "id": "yii_security_generateRandomString",
+      "when": "Yii::$app->security->generateRandomString()",
+      "then": "substr(strtr(base64_encode(random_bytes(32)), '+/', '_-'), 0, 32)",
+      "why": "สุ่มข้อความ 32 ตัว อย่าง Yii / a random string of 32, as Yii"
+    },
+    {
+      "id": "yii_security_generateRandomString_length",
+      "when": "Yii::$app->security->generateRandomString($length)",
+      "then": "substr(strtr(base64_encode(random_bytes($length)), '+/', '_-'), 0, $length)",
+      "why": "สุ่มข้อความตามยาว อย่าง Yii / a random string of the length, as Yii"
+    },
+    {
+      "id": "yii_security_generateRandomKey",
+      "when": "Yii::$app->security->generateRandomKey()",
+      "then": "random_bytes(32)",
+      "why": "สุ่ม 32 ไบต์ / 32 random bytes"
+    },
+    {
+      "id": "yii_security_generateRandomKey_length",
+      "when": "Yii::$app->security->generateRandomKey($length)",
+      "then": "random_bytes($length)",
+      "why": "สุ่มไบต์ / random bytes"
+    },
+    {
+      "id": "yii_security_generatePasswordHash",
+      "when": "Yii::$app->security->generatePasswordHash($password)",
+      "then": "password_hash($password, PASSWORD_DEFAULT, ['cost' => 13])",
+      "why": "hash รหัสผ่าน อย่าง Yii (cost 13) / a password hash, as Yii (cost 13)"
+    },
+    {
+      "id": "yii_security_generatePasswordHash_cost",
+      "when": "Yii::$app->security->generatePasswordHash($password, $cost)",
+      "then": "password_hash($password, PASSWORD_DEFAULT, ['cost' => $cost])",
+      "why": "hash รหัสผ่าน / a password hash"
+    },
+    {
+      "id": "yii_security_validatePassword",
+      "when": "Yii::$app->security->validatePassword($password, $hash)",
+      "then": "password_verify($password, $hash)",
+      "why": "ตรวจรหัสผ่าน / check a password"
+    },
+    {
+      "id": "yii_getsecurity_generateRandomString",
+      "when": "Yii::$app->getSecurity()->generateRandomString()",
+      "then": "substr(strtr(base64_encode(random_bytes(32)), '+/', '_-'), 0, 32)",
+      "why": "สุ่มข้อความ 32 ตัว อย่าง Yii / a random string of 32, as Yii"
+    },
+    {
+      "id": "yii_getsecurity_generateRandomString_length",
+      "when": "Yii::$app->getSecurity()->generateRandomString($length)",
+      "then": "substr(strtr(base64_encode(random_bytes($length)), '+/', '_-'), 0, $length)",
+      "why": "สุ่มข้อความตามยาว อย่าง Yii / a random string of the length, as Yii"
+    },
+    {
+      "id": "yii_getsecurity_generateRandomKey",
+      "when": "Yii::$app->getSecurity()->generateRandomKey()",
+      "then": "random_bytes(32)",
+      "why": "สุ่ม 32 ไบต์ / 32 random bytes"
+    },
+    {
+      "id": "yii_getsecurity_generateRandomKey_length",
+      "when": "Yii::$app->getSecurity()->generateRandomKey($length)",
+      "then": "random_bytes($length)",
+      "why": "สุ่มไบต์ / random bytes"
+    },
+    {
+      "id": "yii_getsecurity_generatePasswordHash",
+      "when": "Yii::$app->getSecurity()->generatePasswordHash($password)",
+      "then": "password_hash($password, PASSWORD_DEFAULT, ['cost' => 13])",
+      "why": "hash รหัสผ่าน อย่าง Yii (cost 13) / a password hash, as Yii (cost 13)"
+    },
+    {
+      "id": "yii_getsecurity_generatePasswordHash_cost",
+      "when": "Yii::$app->getSecurity()->generatePasswordHash($password, $cost)",
+      "then": "password_hash($password, PASSWORD_DEFAULT, ['cost' => $cost])",
+      "why": "hash รหัสผ่าน / a password hash"
+    },
+    {
+      "id": "yii_getsecurity_validatePassword",
+      "when": "Yii::$app->getSecurity()->validatePassword($password, $hash)",
+      "then": "password_verify($password, $hash)",
+      "why": "ตรวจรหัสผ่าน / check a password"
+    }
+  ]
+}

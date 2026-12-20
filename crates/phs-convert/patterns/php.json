@@ -503,36 +503,6 @@
       "why": "mbereg_search_setpos ถูกเอาออกใน PHP 8: ชื่อเดิมของ mb_ereg_search_setpos / removed in PHP 8: mb_ereg_search_setpos's old name"
     },
     {
-      "id": "key_exists",
-      "when": "key_exists($key, $array)",
-      "then": "array_key_exists($key, $array)",
-      "why": "ชื่อเดิมของ array_key_exists / array_key_exists's other name"
-    },
-    {
-      "id": "is_long",
-      "when": "is_long($value)",
-      "then": "is_int($value)",
-      "why": "ชื่อเดิมของ is_int / is_int's other name"
-    },
-    {
-      "id": "is_integer",
-      "when": "is_integer($value)",
-      "then": "is_int($value)",
-      "why": "ชื่อเดิมของ is_int / is_int's other name"
-    },
-    {
-      "id": "is_double",
-      "when": "is_double($value)",
-      "then": "is_float($value)",
-      "why": "ชื่อเดิมของ is_float / is_float's other name"
-    },
-    {
-      "id": "doubleval",
-      "when": "doubleval($value)",
-      "then": "floatval($value)",
-      "why": "ชื่อเดิมของ floatval / floatval's other name"
-    },
-    {
       "id": "pos",
       "when": "pos($array)",
       "then": "current($array)",
@@ -573,12 +543,6 @@
       "when": "socket_set_timeout(...$args)",
       "then": "stream_set_timeout(...$args)",
       "why": "ชื่อเดิมของ stream_set_timeout / stream_set_timeout's other name"
-    },
-    {
-      "id": "chop",
-      "when": "chop(...$args)",
-      "then": "rtrim(...$args)",
-      "why": "ชื่อเดิมของ rtrim / rtrim's other name"
     },
     {
       "id": "strchr",

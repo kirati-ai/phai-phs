@@ -19,6 +19,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
+use crate::platform::Platform;
+
 use crate::ast::{Arg, Class, Expr, Func, Item, Member, Part, Stmt, S};
 
 /// The converter's own patterns for PHP.
@@ -26,6 +28,19 @@ pub const PHP_JSON: &str = include_str!("../patterns/php.json");
 
 /// The file a site's own patterns are in, at the top of the site.
 pub const SITE_FILE: &str = "phs-patterns.json";
+
+/// Each framework's patterns: the calls of its API that say what PHP and phs already have. Not
+/// WordPress, Drupal, Joomla: their content is moved, their code is not converted (blueprint 9).
+pub const FRAMEWORK_FILES: &[(Platform, &str, &str)] = &[
+    (Platform::Yii, "patterns/yii.json", include_str!("../patterns/yii.json")),
+    (Platform::Laravel, "patterns/laravel.json", include_str!("../patterns/laravel.json")),
+    (Platform::CodeIgniter, "patterns/codeigniter.json", include_str!("../patterns/codeigniter.json")),
+];
+
+/// The framework's own pattern file, when the converter has one.
+pub fn framework_file(p: Platform) -> Option<(&'static str, &'static str)> {
+    FRAMEWORK_FILES.iter().find(|(q, _, _)| *q == p).map(|(_, n, t)| (*n, *t))
+}
 
 /// PHP's superglobals: `then` may use them as they are (they are never slots).
 const SUPERGLOBALS: &[&str] = &["GLOBALS", "_SERVER", "_GET", "_POST", "_FILES", "_COOKIE", "_SESSION", "_REQUEST", "_ENV"];
@@ -81,13 +96,17 @@ impl Patterns {
         Patterns::new(read("patterns/php.json", PHP_JSON).expect("patterns/php.json is checked by its test"))
     }
 
-    /// For a site: its `phs-patterns.json` when it has one, then the converter's own.
-    pub fn for_site(root: &Path) -> Result<Patterns, String> {
+    /// For a site: its `phs-patterns.json` when it has one, then its framework's
+    /// (`patterns/yii.json`...), then PHP's own.
+    pub fn for_site(root: &Path, platform: Platform) -> Result<Patterns, String> {
         let mut list = Vec::new();
         let file = root.join(SITE_FILE);
         if file.is_file() {
             let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
             list = read(SITE_FILE, &text)?;
+        }
+        if let Some((name, text)) = framework_file(platform) {
+            list.extend(read(name, text).map_err(|e| format!("{e} (the converter's own: report it)"))?);
         }
         list.extend(Patterns::builtin().list);
         Ok(Patterns::new(list))
@@ -163,6 +182,8 @@ fn key_of(e: &Expr) -> Option<String> {
         Expr::New { class, .. } => name(class).map(|n| format!("new {}", short(&n))),
         Expr::StaticCall { class, name: m, .. } => Some(format!("{}::{}", short(&name(class)?), name(m)?)),
         Expr::MethodCall { name: m, .. } => Some(format!("->{}", name(m)?)),
+        // a property read (`Yii::$app->request->isPost`): `.name`, apart from `->name()`
+        Expr::Prop { name: m, .. } => Some(format!(".{}", name(m)?)),
         _ => None,
     }
 }
@@ -523,21 +544,20 @@ pub fn add_drafts(existing: Option<&str>, drafts: &[Draft]) -> Result<(String, u
 /// reads every slot once, in the same order.
 fn check(when: &Expr, then: &Expr) -> Result<bool, String> {
     if key_of(when).is_none() {
-        return Err("when: ต้องเป็นการเรียกฟังก์ชัน, new, Class::method() หรือ ->method() ที่เขียนชื่อไว้ / must be a call by name".into());
+        return Err("when: ต้องเป็นการเรียกฟังก์ชัน, new, Class::method(), ->method() หรือ ->property ที่เขียนชื่อไว้ / must be a call or a property by name".into());
     }
     let mut slots = Vec::new();
     let mut rest = Vec::new();
     slots_of(when, &mut slots, &mut rest)?;
-    for n in slots.iter().chain(&rest) {
-        if n == "this" {
-            return Err("$this เป็นช่องไม่ได้ / $this cannot be a slot".into());
-        }
+    if rest.iter().any(|n| n == "this") {
+        return Err("...$this เป็นช่องไม่ได้ / ...$this cannot be a slot".into());
     }
     let mut used = Vec::new();
     uses_of(then, &rest, &mut used)?;
     // PHP's superglobals are everyone's, never a slot: `then` may keep what it needs in $GLOBALS
     // (mysql_* keeps its connection there) or read $_SESSION.
-    used.retain(|n| !SUPERGLOBALS.contains(&n.as_str()));
+    // `$__name`: then's own (a closure's parameter or local), never the site's
+    used.retain(|n| !SUPERGLOBALS.contains(&n.as_str()) && !n.starts_with("__"));
     for n in &used {
         if !slots.contains(n) && !rest.contains(n) {
             return Err(format!("then: ${n} ไม่มีใน when / ${n} is not in when"));
@@ -545,11 +565,20 @@ fn check(when: &Expr, then: &Expr) -> Result<bool, String> {
     }
     let mut order: Vec<String> = Vec::new();
     collect_order(when, &mut order);
+    // `$this` and a static property's name are as written, not slots
+    order.retain(|n| slots.contains(n) || rest.contains(n));
     Ok(used == order)
 }
 
 /// `$name` slots of `when`, and `...$rest` (the last argument only).
 fn slots_of(e: &Expr, one: &mut Vec<String>, rest: &mut Vec<String>) -> Result<(), String> {
+    // `Yii::$app`: `$app` is the property's name, never a slot
+    let mut names: Vec<*const Expr> = Vec::new();
+    visit(e, &mut |x, _| {
+        if let Expr::StaticProp { name, .. } = x {
+            names.push(&**name as *const Expr);
+        }
+    });
     let mut fault = None;
     let mut f = |e: &Expr, args: Option<&[Arg]>| {
         if let Some(args) = args {
@@ -566,6 +595,10 @@ fn slots_of(e: &Expr, one: &mut Vec<String>, rest: &mut Vec<String>) -> Result<(
             }
         }
         if let Expr::Var(n) = e {
+            // `$this` in when is the site's `$this` as written (`$this->input->post($k)`)
+            if names.contains(&(e as *const Expr)) || n == "this" {
+                return;
+            }
             if !one.contains(n) && !rest.contains(n) {
                 one.push(n.clone());
             }
@@ -767,7 +800,9 @@ fn walk_class(c: &mut Class, f: &mut dyn FnMut(&mut Expr)) {
 fn walk_stmt(s: &mut Stmt, f: &mut dyn FnMut(&mut Expr)) {
     match &mut s.s {
         S::Html(_) | S::Function(_) | S::Class(_) | S::Use { .. } | S::Global(_) | S::Label(_) | S::Goto(_) | S::Halt | S::Nop => {}
-        S::Echo(es) | S::Unset(es) => es.iter_mut().for_each(|e| f(e)),
+        S::Echo(es) => es.iter_mut().for_each(|e| f(e)),
+        // what `unset` takes away is a place: only what is inside it is changed
+        S::Unset(es) => es.iter_mut().for_each(|e| walk_expr(e, f)),
         S::Expr(e) => f(e),
         S::If { cond, then, elifs, els } => {
             f(cond);
@@ -983,11 +1018,43 @@ struct Rewriter<'a> {
 
 impl Rewriter<'_> {
     fn expr(&mut self, e: &mut Expr) {
+        match e {
+            Expr::Assign { target, value, .. } | Expr::AssignRef { target, value } => {
+                self.target(target);
+                self.expr(value);
+                return;
+            }
+            Expr::Isset(list) => {
+                list.iter_mut().for_each(|t| self.target(t));
+                return;
+            }
+            _ => {}
+        }
         if let Some(new) = self.replace(e) {
             *e = new;
             return;
         }
         walk_expr(e, &mut |c| self.expr(c));
+    }
+
+    /// A place written to (`=`, `isset`, `unset`, a list): a property pattern never takes its
+    /// place (a value cannot be written to); what is inside it is changed as anywhere.
+    fn target(&mut self, t: &mut Expr) {
+        if matches!(t, Expr::Prop { .. } | Expr::StaticProp { .. } | Expr::Index { .. } | Expr::Var(_) | Expr::List(_) | Expr::Array { .. }) {
+            walk_expr(t, &mut |c| self.target_part(c));
+        } else {
+            self.expr(t);
+        }
+    }
+
+    /// Inside a place written to: the base of a property or an index stays a place; a key, an
+    /// argument, a method's call are values.
+    fn target_part(&mut self, c: &mut Expr) {
+        if matches!(c, Expr::Prop { .. }) {
+            self.target(c);
+        } else {
+            self.expr(c);
+        }
     }
 
     /// What `e` becomes, when a pattern fits it.
@@ -1042,6 +1109,7 @@ fn names_equal(a: &str, b: &str) -> bool {
 
 fn matches(p: &Expr, e: &Expr, b: &mut Binds) -> bool {
     match (p, e) {
+        (Expr::Var(n), _) if n == "this" => p == e,
         (Expr::Var(n), _) => match b.one.get(n) {
             Some(prev) => prev == e,
             None => {
@@ -1056,6 +1124,7 @@ fn matches(p: &Expr, e: &Expr, b: &mut Binds) -> bool {
         (Expr::MethodCall { obj: po, name: pn, args: pa, nullsafe: ps }, Expr::MethodCall { obj, name, args, nullsafe }) => ps == nullsafe && matches(po, obj, b) && matches(pn, name, b) && args_match(pa, args, b),
         (Expr::Prop { base: pb, name: pn, nullsafe: ps }, Expr::Prop { base, name, nullsafe }) => ps == nullsafe && matches(pb, base, b) && matches(pn, name, b),
         (Expr::ClassConst { class: pc, name: pn }, Expr::ClassConst { class, name }) => pn == name && matches(pc, class, b),
+        (Expr::StaticProp { class: pc, name: pn }, Expr::StaticProp { class, name }) => pn == name && matches(pc, class, b),
         (Expr::Index { base: pb, index: pi }, Expr::Index { base, index }) => {
             matches(pb, base, b)
                 && match (pi, index) {
@@ -1243,12 +1312,12 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("phs-patterns-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(SITE_FILE), r#"{"patterns": [{"id": "mine", "when": "is_real($x)", "then": "is_numeric($x)"}]}"#).unwrap();
-        let p = Patterns::for_site(&dir).unwrap();
+        let p = Patterns::for_site(&dir, Platform::Pure).unwrap();
         let (got, used) = rewrite(&p, "<?php is_real($a);");
         assert_eq!(got, parse("<?php is_numeric($a);").unwrap());
         assert_eq!(used.get("mine"), Some(&1));
         std::fs::write(dir.join(SITE_FILE), "{\n  \"patterns\": [\n    {\"id\": \"x\", \"when\": \"f(\"}\n  ]\n}").unwrap();
-        let e = Patterns::for_site(&dir).unwrap_err();
+        let e = Patterns::for_site(&dir, Platform::Pure).unwrap_err();
         assert!(e.starts_with("phs-patterns.json:3:"), "{e}");
         let _ = std::fs::remove_dir_all(&dir);
     }

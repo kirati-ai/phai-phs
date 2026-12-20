@@ -72,7 +72,7 @@ pub fn convert(src: &Path, platform: Option<&str>, with_vendor: bool, out: Optio
     }
     if let Some(out) = out {
         let zone = phai_sys::tz::local_offset(phs_convert::clock::now_unix());
-        let so = phs_convert::out::write_site(src, out, &crate::phs_crate(), zone)?;
+        let so = phs_convert::out::write_site_on(src, out, &crate::phs_crate(), zone, Some(r.platform))?;
         let looks: usize = so.templates.iter().map(|t| t.written.look.len()).sum();
         println!(
             "\nเขียนที่ / written to {}: หน้าจอ {} จาก {} เป็น .phs (ยังไม่ได้ {}), จุดนี้ต้องดู {looks}, ชื่อของเว็บที่รอ ก4 {} / views written, places to look at, names waiting for ก4: {}",

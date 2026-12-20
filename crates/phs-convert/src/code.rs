@@ -134,6 +134,8 @@ const PHP_BY_REF: &[(&str, &[usize])] = &[
     ("array_walk", &[0]),
     ("array_multisort", &[0]),
     ("preg_match", &[2]),
+    ("mb_ereg", &[2]),
+    ("mb_eregi", &[2]),
     ("proc_open", &[2]),
     ("stream_socket_client", &[1, 2]),
     ("openssl_pkcs12_read", &[1]),

@@ -882,6 +882,8 @@ pub fn own_function(lower: &str) -> Option<fn(&mut [Value]) -> R> {
         "stream_socket_client" => super::net::stream_socket_client,
         "stream_socket_enable_crypto" => super::net::stream_socket_enable_crypto,
         "stream_set_timeout" => super::net::stream_set_timeout,
+        "mb_ereg" => super::mbregex::mb_ereg,
+        "mb_eregi" => super::mbregex::mb_eregi,
         "stream_context_create" => super::net::stream_context_create,
         "stream_context_get_options" => super::net::stream_context_get_options,
         "http_get_last_response_headers" => super::net::http_get_last_response_headers,
