@@ -74,6 +74,7 @@ pub fn write_program(prog: &Program, source: &str, fn_name: &str) -> TsCodeOut {
         indent: 1,
         scopes: Vec::new(),
         in_try: false,
+        loop_depth: 0,
     };
 
     let mut top_locals = BTreeSet::new();
@@ -150,6 +151,7 @@ struct Writer<'a> {
     indent: usize,
     scopes: Vec<Scope>,
     in_try: bool,
+    loop_depth: usize,
 }
 
 impl<'a> Writer<'a> {
@@ -275,14 +277,18 @@ impl<'a> Writer<'a> {
                 self.indent += 1;
                 let t = self.gen_expr(test);
                 self.line(&format!("if !phs_js::to_bool(a, {t}) {{ break; }}"));
+                self.loop_depth += 1;
                 self.gen_stmt(body);
+                self.loop_depth -= 1;
                 self.indent -= 1;
                 self.line("}");
             }
             StmtKind::DoWhile { body, test } => {
                 self.line("loop {");
                 self.indent += 1;
+                self.loop_depth += 1;
                 self.gen_stmt(body);
+                self.loop_depth -= 1;
                 let t = self.gen_expr(test);
                 self.line(&format!("if !phs_js::to_bool(a, {t}) {{ break; }}"));
                 self.indent -= 1;
@@ -310,7 +316,9 @@ impl<'a> Writer<'a> {
                     let t = self.gen_expr(t_expr);
                     self.line(&format!("if !phs_js::to_bool(a, {t}) {{ break; }}"));
                 }
+                self.loop_depth += 1;
                 self.gen_stmt(body);
+                self.loop_depth -= 1;
                 if let Some(u_expr) = update {
                     let u = self.gen_expr(u_expr);
                     self.line(&format!("let _ = {u};"));
@@ -345,7 +353,9 @@ impl<'a> Writer<'a> {
                     "let {item_t} = phs_js::get_idx(a, {arr_t}, Value::Number({idx_t} as f64))?;"
                 ));
                 self.bind_for_head(left, &item_t);
+                self.loop_depth += 1;
                 self.gen_stmt(body);
+                self.loop_depth -= 1;
                 self.indent -= 1;
                 self.line("}");
             }
@@ -361,21 +371,23 @@ impl<'a> Writer<'a> {
                 let kv_t = self.next_tmp();
                 self.line(&format!("let {kv_t} = a.heap.key_to_value({k_t});"));
                 self.bind_for_head(left, &kv_t);
+                self.loop_depth += 1;
                 self.gen_stmt(body);
+                self.loop_depth -= 1;
                 self.indent -= 1;
                 self.line("}");
             }
             StmtKind::Break(_) => {
                 if self.in_try {
                     self.line("return Ok(Flow::Break);");
-                } else {
+                } else if self.loop_depth > 0 {
                     self.line("break;");
                 }
             }
             StmtKind::Continue(_) => {
                 if self.in_try {
                     self.line("return Ok(Flow::Next);");
-                } else {
+                } else if self.loop_depth > 0 {
                     self.line("continue;");
                 }
             }
@@ -390,6 +402,7 @@ impl<'a> Writer<'a> {
                 self.line(&format!("let mut {matched_t} = false;"));
                 self.line("loop {");
                 self.indent += 1;
+                self.loop_depth += 1;
                 for c in cases {
                     match &c.test {
                         Some(ce) => {
@@ -413,6 +426,7 @@ impl<'a> Writer<'a> {
                         }
                     }
                 }
+                self.loop_depth -= 1;
                 self.line("break;");
                 self.indent -= 1;
                 self.line("}");
@@ -471,10 +485,13 @@ impl<'a> Writer<'a> {
                 self.line("Flow::Continue => {}");
                 if self.in_try {
                     self.line("other => return Ok(other),");
-                } else {
+                } else if self.loop_depth > 0 {
                     self.line("Flow::Return(v) => return Ok(v),");
                     self.line("Flow::Break => break,");
                     self.line("Flow::Next => continue,");
+                } else {
+                    self.line("Flow::Return(v) => return Ok(v),");
+                    self.line("Flow::Break | Flow::Next => {}");
                 }
                 self.indent -= 1;
                 self.line("}");
@@ -695,19 +712,19 @@ impl<'a> Writer<'a> {
                 match prop {
                     MemberProp::Ident(id) => {
                         self.line(&format!(
-                            "let _ = phs_js::set_prop(a, {obj}, {}, {val_expr})?;",
+                            "let __ao = {obj}; let _ = phs_js::set_prop(a, __ao, {}, {val_expr})?;",
                             rust_str(&id.name)
                         ));
                     }
                     MemberProp::Computed(k) => {
                         let kv = self.gen_expr(k);
                         self.line(&format!(
-                            "let _ = phs_js::set_idx(a, {obj}, {kv}, {val_expr})?;"
+                            "let __ao = {obj}; let __ak = {kv}; let _ = phs_js::set_idx(a, __ao, __ak, {val_expr})?;"
                         ));
                     }
                     MemberProp::Private(id) => {
                         self.line(&format!(
-                            "let _ = phs_js::set_prop(a, {obj}, {}, {val_expr})?;",
+                            "let __ao = {obj}; let _ = phs_js::set_prop(a, __ao, {}, {val_expr})?;",
                             rust_str(&format!("#{}", id.name))
                         ));
                     }
@@ -1212,7 +1229,9 @@ impl<'a> Writer<'a> {
         let saved_out = std::mem::take(&mut self.out);
         let saved_indent = self.indent;
         let saved_try = self.in_try;
+        let saved_loop = self.loop_depth;
         self.in_try = false;
+        self.loop_depth = 0;
         self.indent = 1;
         self.scopes.push(scope);
 
@@ -1235,6 +1254,7 @@ impl<'a> Writer<'a> {
 
         self.scopes.pop();
         self.in_try = saved_try;
+        self.loop_depth = saved_loop;
         self.indent = saved_indent;
         let body_code = std::mem::replace(&mut self.out, saved_out);
 
@@ -1378,7 +1398,9 @@ impl<'a> Writer<'a> {
         let saved_out = std::mem::take(&mut self.out);
         let saved_indent = self.indent;
         let saved_try = self.in_try;
+        let saved_loop = self.loop_depth;
         self.in_try = false;
+        self.loop_depth = 0;
         self.indent = 1;
         self.scopes.push(scope);
 
@@ -1393,6 +1415,7 @@ impl<'a> Writer<'a> {
 
         self.scopes.pop();
         self.in_try = saved_try;
+        self.loop_depth = saved_loop;
         self.indent = saved_indent;
         let body_code = std::mem::replace(&mut self.out, saved_out);
 
