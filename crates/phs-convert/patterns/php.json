@@ -1,104 +1,590 @@
 {
   "language": "php",
-  "about": "PHP written like this, converted like that (docs/convert-blueprint.md 4). when: the call the site makes, each $name a slot, ...$name the arguments left; then: what it becomes, in PHP that phs runs. example: the statements of a function main() and what the PHP that still had the function printed (PHP 5.6).",
+  "about": "PHP written like this, converted like that (docs/convert-blueprint.md 4). when: the call the site makes, each $name a slot, ...$name the arguments left; then: what it becomes, in PHP that phs runs. example (when it has one): the statements of a function main() and what the PHP that still had the function printed (PHP 5.6).",
   "patterns": [
     {
       "id": "ereg",
       "when": "ereg($pattern, $string)",
       "then": "preg_match(\"\\x01\" . $pattern . \"\\x01\", $string) ? 1 : false",
       "why": "ereg ถูกเอาออกใน PHP 7: preg_match อ่าน POSIX ERE ที่ใช้กันได้ (ตัวคั่นเป็น \\x01 ไม่ชนกับตัวอักษรใน pattern) / removed in PHP 7: preg_match reads the POSIX ERE sites use",
-      "example": { "php": "var_dump(ereg('^[0-9]+$', '2026'), ereg('^[0-9]+$', 'x1'), ereg('a/b', 'xa/b'));", "out": "int(1)\nbool(false)\nint(1)\n" }
+      "example": {
+        "php": "var_dump(ereg('^[0-9]+$', '2026'), ereg('^[0-9]+$', 'x1'), ereg('a/b', 'xa/b'));",
+        "out": "int(1)\nbool(false)\nint(1)\n"
+      }
     },
     {
       "id": "eregi",
       "when": "eregi($pattern, $string)",
       "then": "preg_match(\"\\x01\" . $pattern . \"\\x01i\", $string) ? 1 : false",
       "why": "eregi ถูกเอาออกใน PHP 7: preg_match ไม่สนตัวพิมพ์ (i) / removed in PHP 7: preg_match with i",
-      "example": { "php": "var_dump(eregi('^abc', 'ABCdef'), eregi('z', 'abc'));", "out": "int(1)\nbool(false)\n" }
+      "example": {
+        "php": "var_dump(eregi('^abc', 'ABCdef'), eregi('z', 'abc'));",
+        "out": "int(1)\nbool(false)\n"
+      }
     },
     {
       "id": "ereg_replace",
       "when": "ereg_replace($pattern, $replacement, $string)",
       "then": "preg_replace(\"\\x01\" . $pattern . \"\\x01\", strtr($replacement, ['\\\\\\\\' => '\\\\\\\\\\\\\\\\', '$' => '\\\\$']), $string)",
       "why": "ereg_replace ถูกเอาออกใน PHP 7: preg_replace; $ และ \\\\ ในคำที่แทนเป็นตัวอักษรเหมือน ereg (\\1 ยังเป็นกลุ่ม) / removed in PHP 7: preg_replace, $ and \\\\ kept as text as ereg kept them",
-      "example": { "php": "echo ereg_replace('([0-9]+)', '[\\\\1]', 'a12b3'), \"\\n\", ereg_replace('b', '$0', 'abc'), \"\\n\", ereg_replace('(b)', '\\\\\\\\x\\\\1', 'abc'), \"\\n\";", "out": "a[12]b[3]\na$0c\na\\\\xbc\n" }
+      "example": {
+        "php": "echo ereg_replace('([0-9]+)', '[\\\\1]', 'a12b3'), \"\\n\", ereg_replace('b', '$0', 'abc'), \"\\n\", ereg_replace('(b)', '\\\\\\\\x\\\\1', 'abc'), \"\\n\";",
+        "out": "a[12]b[3]\na$0c\na\\\\xbc\n"
+      }
     },
     {
       "id": "eregi_replace",
       "when": "eregi_replace($pattern, $replacement, $string)",
       "then": "preg_replace(\"\\x01\" . $pattern . \"\\x01i\", strtr($replacement, ['\\\\\\\\' => '\\\\\\\\\\\\\\\\', '$' => '\\\\$']), $string)",
       "why": "eregi_replace ถูกเอาออกใน PHP 7: preg_replace ไม่สนตัวพิมพ์ / removed in PHP 7: preg_replace with i",
-      "example": { "php": "echo eregi_replace('B', 'x', 'abcB'), \"\\n\";", "out": "axcx\n" }
+      "example": {
+        "php": "echo eregi_replace('B', 'x', 'abcB'), \"\\n\";",
+        "out": "axcx\n"
+      }
     },
     {
       "id": "split",
       "when": "split($pattern, $string, ...$limit)",
       "then": "preg_split(\"\\x01\" . $pattern . \"\\x01\", $string, ...$limit)",
       "why": "split ถูกเอาออกใน PHP 7: preg_split / removed in PHP 7: preg_split",
-      "example": { "php": "print_r(split(',', 'a,b,c')); print_r(split('[/.-]', '20/12-2026', 2));", "out": "Array\n(\n    [0] => a\n    [1] => b\n    [2] => c\n)\nArray\n(\n    [0] => 20\n    [1] => 12-2026\n)\n" }
+      "example": {
+        "php": "print_r(split(',', 'a,b,c')); print_r(split('[/.-]', '20/12-2026', 2));",
+        "out": "Array\n(\n    [0] => a\n    [1] => b\n    [2] => c\n)\nArray\n(\n    [0] => 20\n    [1] => 12-2026\n)\n"
+      }
     },
     {
       "id": "spliti",
       "when": "spliti($pattern, $string, ...$limit)",
       "then": "preg_split(\"\\x01\" . $pattern . \"\\x01i\", $string, ...$limit)",
       "why": "spliti ถูกเอาออกใน PHP 7: preg_split ไม่สนตัวพิมพ์ / removed in PHP 7: preg_split with i",
-      "example": { "php": "print_r(spliti('x', 'aXbxc'));", "out": "Array\n(\n    [0] => a\n    [1] => b\n    [2] => c\n)\n" }
+      "example": {
+        "php": "print_r(spliti('x', 'aXbxc'));",
+        "out": "Array\n(\n    [0] => a\n    [1] => b\n    [2] => c\n)\n"
+      }
     },
     {
       "id": "is_real",
       "when": "is_real($value)",
       "then": "is_float($value)",
       "why": "is_real ถูกเอาออกใน PHP 8: ชื่อเดิมของ is_float / removed in PHP 8: is_float's old name",
-      "example": { "php": "var_dump(is_real(1.5), is_real(1));", "out": "bool(true)\nbool(false)\n" }
+      "example": {
+        "php": "var_dump(is_real(1.5), is_real(1));",
+        "out": "bool(true)\nbool(false)\n"
+      }
     },
     {
       "id": "get_magic_quotes_gpc",
       "when": "get_magic_quotes_gpc()",
       "then": "false",
       "why": "magic quotes ไม่มีตั้งแต่ PHP 5.4: ตอบ false เสมอ / gone since PHP 5.4: always false",
-      "example": { "php": "var_dump(get_magic_quotes_gpc());", "out": "bool(false)\n" }
+      "example": {
+        "php": "var_dump(get_magic_quotes_gpc());",
+        "out": "bool(false)\n"
+      }
     },
     {
       "id": "get_magic_quotes_runtime",
       "when": "get_magic_quotes_runtime()",
       "then": "false",
       "why": "magic quotes ไม่มีตั้งแต่ PHP 5.4: ตอบ false เสมอ / gone since PHP 5.4: always false",
-      "example": { "php": "var_dump(get_magic_quotes_runtime());", "out": "bool(false)\n" }
+      "example": {
+        "php": "var_dump(get_magic_quotes_runtime());",
+        "out": "bool(false)\n"
+      }
     },
     {
       "id": "set_magic_quotes_runtime",
       "when": "set_magic_quotes_runtime($on)",
       "then": "false",
       "why": "magic quotes ไม่มีตั้งแต่ PHP 5.4: ตั้งไม่ได้ ตอบ false / gone since PHP 5.4: nothing set, false",
-      "example": { "php": "var_dump(set_magic_quotes_runtime(false));", "out": "bool(false)\n" }
+      "example": {
+        "php": "var_dump(set_magic_quotes_runtime(false));",
+        "out": "bool(false)\n"
+      }
     },
     {
       "id": "magic_quotes_runtime",
       "when": "magic_quotes_runtime($on)",
       "then": "false",
       "why": "ชื่อเดิมของ set_magic_quotes_runtime / set_magic_quotes_runtime's old name",
-      "example": { "php": "var_dump(magic_quotes_runtime(false));", "out": "bool(false)\n" }
+      "example": {
+        "php": "var_dump(magic_quotes_runtime(false));",
+        "out": "bool(false)\n"
+      }
     },
     {
       "id": "mcrypt_create_iv",
       "when": "mcrypt_create_iv($size, ...$source)",
       "then": "random_bytes($size)",
       "why": "mcrypt ถูกเอาออกใน PHP 7.2: random_bytes สุ่มจาก kernel เสมอ (ที่มาที่บอกไว้ไม่ใช้) / removed in PHP 7.2: random_bytes, always the kernel's",
-      "example": { "php": "var_dump(strlen(mcrypt_create_iv(16, MCRYPT_DEV_URANDOM)), strlen(mcrypt_create_iv(8)));", "out": "int(16)\nint(8)\n" }
+      "example": {
+        "php": "var_dump(strlen(mcrypt_create_iv(16, MCRYPT_DEV_URANDOM)), strlen(mcrypt_create_iv(8)));",
+        "out": "int(16)\nint(8)\n"
+      }
     },
     {
       "id": "call_user_method",
       "when": "call_user_method($method, $object, ...$args)",
       "then": "call_user_func([$object, $method], ...$args)",
       "why": "call_user_method ถูกเอาออกใน PHP 7: call_user_func กับ [object, method] / removed in PHP 7: call_user_func",
-      "example": { "php": "$d = new DateTime('2026-12-20'); echo call_user_method('format', $d, 'Y-m-d'), \"\\n\";", "out": "2026-12-20\n" }
+      "example": {
+        "php": "$d = new DateTime('2026-12-20'); echo call_user_method('format', $d, 'Y-m-d'), \"\\n\";",
+        "out": "2026-12-20\n"
+      }
     },
     {
       "id": "call_user_method_array",
       "when": "call_user_method_array($method, $object, $args)",
       "then": "call_user_func_array([$object, $method], $args)",
       "why": "call_user_method_array ถูกเอาออกใน PHP 7: call_user_func_array / removed in PHP 7: call_user_func_array",
-      "example": { "php": "$d = new DateTime('2026-12-20'); echo call_user_method_array('format', $d, array('d/m/Y')), \"\\n\";", "out": "20/12/2026\n" }
+      "example": {
+        "php": "$d = new DateTime('2026-12-20'); echo call_user_method_array('format', $d, array('d/m/Y')), \"\\n\";",
+        "out": "20/12/2026\n"
+      }
+    },
+    {
+      "id": "mysql_connect",
+      "when": "mysql_connect($host, $user, $password, ...$more)",
+      "then": "$GLOBALS['__phs_mysql'] = new PDO('mysql:host=' . str_replace(':', ';port=', $host), $user, $password, [PDO::ATTR_ERRMODE => PDO::ERRMODE_SILENT])",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: PDO ที่ไม่โยน exception (คืน false เหมือนเดิม) เก็บไว้เป็นการเชื่อมต่อหลัก; host:port เป็น port= ของ PDO / removed in PHP 7: a PDO kept as the connection, errors silent as mysql_* had them"
+    },
+    {
+      "id": "mysql_connect_no_password",
+      "when": "mysql_connect($host, $user)",
+      "then": "$GLOBALS['__phs_mysql'] = new PDO('mysql:host=' . str_replace(':', ';port=', $host), $user, '', [PDO::ATTR_ERRMODE => PDO::ERRMODE_SILENT])",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: ไม่มีรหัสผ่าน / removed in PHP 7: no password"
+    },
+    {
+      "id": "mysql_pconnect",
+      "when": "mysql_pconnect($host, $user, $password, ...$more)",
+      "then": "$GLOBALS['__phs_mysql'] = new PDO('mysql:host=' . str_replace(':', ';port=', $host), $user, $password, [PDO::ATTR_ERRMODE => PDO::ERRMODE_SILENT])",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: PDO ที่ไม่โยน exception (คืน false เหมือนเดิม) เก็บไว้เป็นการเชื่อมต่อหลัก; host:port เป็น port= ของ PDO / removed in PHP 7: a PDO kept as the connection, errors silent as mysql_* had them"
+    },
+    {
+      "id": "mysql_pconnect_no_password",
+      "when": "mysql_pconnect($host, $user)",
+      "then": "$GLOBALS['__phs_mysql'] = new PDO('mysql:host=' . str_replace(':', ';port=', $host), $user, '', [PDO::ATTR_ERRMODE => PDO::ERRMODE_SILENT])",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: ไม่มีรหัสผ่าน / removed in PHP 7: no password"
+    },
+    {
+      "id": "mysql_select_db_link",
+      "when": "mysql_select_db($database, $link)",
+      "then": "$link->exec('USE `' . str_replace('`', '``', $database) . '`') !== false",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: USE ฐานข้อมูล / removed in PHP 7: USE the database"
+    },
+    {
+      "id": "mysql_select_db",
+      "when": "mysql_select_db($database)",
+      "then": "$GLOBALS['__phs_mysql']->exec('USE `' . str_replace('`', '``', $database) . '`') !== false",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: USE ฐานข้อมูล บนการเชื่อมต่อหลัก / removed in PHP 7: USE on the connection"
+    },
+    {
+      "id": "mysql_query_link",
+      "when": "mysql_query($sql, $link)",
+      "then": "$GLOBALS['__phs_mysql_last'] = $link->query($sql)",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: PDO::query เก็บผลล่าสุดไว้ให้ mysql_affected_rows / removed in PHP 7: PDO::query, the last kept for mysql_affected_rows"
+    },
+    {
+      "id": "mysql_query",
+      "when": "mysql_query($sql)",
+      "then": "$GLOBALS['__phs_mysql_last'] = $GLOBALS['__phs_mysql']->query($sql)",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: PDO::query บนการเชื่อมต่อหลัก / removed in PHP 7: PDO::query on the connection"
+    },
+    {
+      "id": "mysql_unbuffered_query_link",
+      "when": "mysql_unbuffered_query($sql, $link)",
+      "then": "$GLOBALS['__phs_mysql_last'] = $link->query($sql)",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: PDO::query เก็บผลล่าสุดไว้ให้ mysql_affected_rows / removed in PHP 7: PDO::query, the last kept for mysql_affected_rows"
+    },
+    {
+      "id": "mysql_unbuffered_query",
+      "when": "mysql_unbuffered_query($sql)",
+      "then": "$GLOBALS['__phs_mysql_last'] = $GLOBALS['__phs_mysql']->query($sql)",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: PDO::query บนการเชื่อมต่อหลัก / removed in PHP 7: PDO::query on the connection"
+    },
+    {
+      "id": "mysql_fetch_array_assoc",
+      "when": "mysql_fetch_array($result, MYSQL_ASSOC)",
+      "then": "$result->fetch(PDO::FETCH_ASSOC)",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: fetch แบบ FETCH_ASSOC / removed in PHP 7: fetch FETCH_ASSOC"
+    },
+    {
+      "id": "mysql_fetch_array_num",
+      "when": "mysql_fetch_array($result, MYSQL_NUM)",
+      "then": "$result->fetch(PDO::FETCH_NUM)",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: fetch แบบ FETCH_NUM / removed in PHP 7: fetch FETCH_NUM"
+    },
+    {
+      "id": "mysql_fetch_array_both",
+      "when": "mysql_fetch_array($result, MYSQL_BOTH)",
+      "then": "$result->fetch(PDO::FETCH_BOTH)",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: fetch แบบ FETCH_BOTH / removed in PHP 7: fetch FETCH_BOTH"
+    },
+    {
+      "id": "mysql_fetch_array",
+      "when": "mysql_fetch_array($result)",
+      "then": "$result->fetch(PDO::FETCH_BOTH)",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: fetch ทั้งชื่อและเลข / removed in PHP 7: fetch both"
+    },
+    {
+      "id": "mysql_fetch_assoc",
+      "when": "mysql_fetch_assoc($result)",
+      "then": "$result->fetch(PDO::FETCH_ASSOC)",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: fetch ตามชื่อ / removed in PHP 7: fetch by name"
+    },
+    {
+      "id": "mysql_fetch_row",
+      "when": "mysql_fetch_row($result)",
+      "then": "$result->fetch(PDO::FETCH_NUM)",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: fetch ตามเลข / removed in PHP 7: fetch by number"
+    },
+    {
+      "id": "mysql_fetch_object",
+      "when": "mysql_fetch_object($result)",
+      "then": "$result->fetch(PDO::FETCH_OBJ)",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: fetch เป็น object / removed in PHP 7: fetch as an object"
+    },
+    {
+      "id": "mysql_num_rows",
+      "when": "mysql_num_rows($result)",
+      "then": "$result->rowCount()",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: rowCount / removed in PHP 7: rowCount"
+    },
+    {
+      "id": "mysql_num_fields",
+      "when": "mysql_num_fields($result)",
+      "then": "$result->columnCount()",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: columnCount / removed in PHP 7: columnCount"
+    },
+    {
+      "id": "mysql_field_name",
+      "when": "mysql_field_name($result, $index)",
+      "then": "$result->getColumnMeta($index)['name']",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: ชื่อคอลัมน์จาก getColumnMeta / removed in PHP 7: the column's name from getColumnMeta"
+    },
+    {
+      "id": "mysql_free_result",
+      "when": "mysql_free_result($result)",
+      "then": "$result->closeCursor()",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: closeCursor / removed in PHP 7: closeCursor"
+    },
+    {
+      "id": "mysql_affected_rows",
+      "when": "mysql_affected_rows(...$link)",
+      "then": "$GLOBALS['__phs_mysql_last']->rowCount()",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: rowCount ของคำสั่งล่าสุด / removed in PHP 7: the last statement's rowCount"
+    },
+    {
+      "id": "mysql_insert_id_link",
+      "when": "mysql_insert_id($link)",
+      "then": "(int) $link->lastInsertId()",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: lastInsertId เป็นเลข / removed in PHP 7: lastInsertId as a number"
+    },
+    {
+      "id": "mysql_insert_id",
+      "when": "mysql_insert_id()",
+      "then": "(int) $GLOBALS['__phs_mysql']->lastInsertId()",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: lastInsertId เป็นเลข / removed in PHP 7: lastInsertId as a number"
+    },
+    {
+      "id": "mysql_real_escape_string_link",
+      "when": "mysql_real_escape_string($string, $link)",
+      "then": "substr($link->quote((string) $string), 1, -1)",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: PDO::quote ไม่เอาเครื่องหมายคำพูดหัวท้าย / removed in PHP 7: PDO::quote without its quotes"
+    },
+    {
+      "id": "mysql_real_escape_string",
+      "when": "mysql_real_escape_string($string)",
+      "then": "substr($GLOBALS['__phs_mysql']->quote((string) $string), 1, -1)",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: PDO::quote ไม่เอาเครื่องหมายคำพูดหัวท้าย / removed in PHP 7: PDO::quote without its quotes"
+    },
+    {
+      "id": "mysql_escape_string",
+      "when": "mysql_escape_string($string)",
+      "then": "substr($GLOBALS['__phs_mysql']->quote((string) $string), 1, -1)",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: PDO::quote ไม่เอาเครื่องหมายคำพูดหัวท้าย / removed in PHP 7: PDO::quote without its quotes"
+    },
+    {
+      "id": "mysql_error_link",
+      "when": "mysql_error($link)",
+      "then": "(string) ($link->errorInfo()[2] ?? '')",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: ข้อความจาก errorInfo / removed in PHP 7: errorInfo's message"
+    },
+    {
+      "id": "mysql_error",
+      "when": "mysql_error()",
+      "then": "(string) ($GLOBALS['__phs_mysql']->errorInfo()[2] ?? '')",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: ข้อความจาก errorInfo / removed in PHP 7: errorInfo's message"
+    },
+    {
+      "id": "mysql_errno_link",
+      "when": "mysql_errno($link)",
+      "then": "(int) ($link->errorInfo()[1] ?? 0)",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: เลขจาก errorInfo / removed in PHP 7: errorInfo's number"
+    },
+    {
+      "id": "mysql_errno",
+      "when": "mysql_errno()",
+      "then": "(int) ($GLOBALS['__phs_mysql']->errorInfo()[1] ?? 0)",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: เลขจาก errorInfo / removed in PHP 7: errorInfo's number"
+    },
+    {
+      "id": "mysql_close_link",
+      "when": "mysql_close($link)",
+      "then": "$link !== null",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: PDO ปิดเองเมื่อจบคำขอ / removed in PHP 7: PDO closes at the request's end"
+    },
+    {
+      "id": "mysql_close",
+      "when": "mysql_close()",
+      "then": "is_null($GLOBALS['__phs_mysql'] = null)",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: ทิ้งการเชื่อมต่อหลัก / removed in PHP 7: the connection let go"
+    },
+    {
+      "id": "mysql_set_charset_link",
+      "when": "mysql_set_charset($charset, $link)",
+      "then": "$link->exec('SET NAMES ' . $charset) !== false",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: SET NAMES / removed in PHP 7: SET NAMES"
+    },
+    {
+      "id": "mysql_set_charset",
+      "when": "mysql_set_charset($charset)",
+      "then": "$GLOBALS['__phs_mysql']->exec('SET NAMES ' . $charset) !== false",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: SET NAMES / removed in PHP 7: SET NAMES"
+    },
+    {
+      "id": "mysql_get_server_info",
+      "when": "mysql_get_server_info(...$link)",
+      "then": "$GLOBALS['__phs_mysql']->getAttribute(PDO::ATTR_SERVER_VERSION)",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: รุ่นของเซิร์ฟเวอร์ / removed in PHP 7: the server's version"
+    },
+    {
+      "id": "mysql_ping",
+      "when": "mysql_ping(...$link)",
+      "then": "$GLOBALS['__phs_mysql']->query('SELECT 1') !== false",
+      "why": "mysql_* ถูกเอาออกใน PHP 7: ลองถาม SELECT 1 / removed in PHP 7: SELECT 1 asked"
+    },
+    {
+      "id": "fgetss_tags",
+      "when": "fgetss($handle, $length, $allowed)",
+      "then": "strip_tags(fgets($handle, $length), $allowed)",
+      "why": "fgetss ถูกเอาออกใน PHP 8: fgets แล้ว strip_tags / removed in PHP 8: fgets then strip_tags"
+    },
+    {
+      "id": "fgetss",
+      "when": "fgetss($handle, ...$length)",
+      "then": "strip_tags(fgets($handle, ...$length))",
+      "why": "fgetss ถูกเอาออกใน PHP 8: fgets แล้ว strip_tags / removed in PHP 8: fgets then strip_tags"
+    },
+    {
+      "id": "restore_include_path",
+      "when": "restore_include_path()",
+      "then": "ini_restore('include_path')",
+      "why": "restore_include_path ถูกเอาออกใน PHP 8: ini_restore / removed in PHP 8: ini_restore"
+    },
+    {
+      "id": "read_exif_data",
+      "when": "read_exif_data(...$args)",
+      "then": "exif_read_data(...$args)",
+      "why": "read_exif_data ถูกเอาออกใน PHP 8: ชื่อเดิมของ exif_read_data / removed in PHP 8: exif_read_data's old name"
+    },
+    {
+      "id": "utf8_encode",
+      "when": "utf8_encode($string)",
+      "then": "mb_convert_encoding($string, 'UTF-8', 'ISO-8859-1')",
+      "why": "utf8_encode เลิกใช้ใน PHP 8.2: mb_convert_encoding จาก ISO-8859-1 / deprecated in PHP 8.2: mb_convert_encoding"
+    },
+    {
+      "id": "utf8_decode",
+      "when": "utf8_decode($string)",
+      "then": "mb_convert_encoding($string, 'ISO-8859-1', 'UTF-8')",
+      "why": "utf8_decode เลิกใช้ใน PHP 8.2: mb_convert_encoding เป็น ISO-8859-1 / deprecated in PHP 8.2: mb_convert_encoding"
+    },
+    {
+      "id": "session_is_registered",
+      "when": "session_is_registered($name)",
+      "then": "isset($_SESSION[$name])",
+      "why": "session_is_registered ถูกเอาออกใน PHP 5.4: isset($_SESSION) / removed in PHP 5.4: isset($_SESSION)"
+    },
+    {
+      "id": "set_socket_blocking",
+      "when": "set_socket_blocking($stream, $enable)",
+      "then": "stream_set_blocking($stream, $enable)",
+      "why": "set_socket_blocking ถูกเอาออกใน PHP 7: stream_set_blocking / removed in PHP 7: stream_set_blocking"
+    },
+    {
+      "id": "datefmt_set_timezone_id",
+      "when": "datefmt_set_timezone_id($formatter, $zone)",
+      "then": "datefmt_set_timezone($formatter, $zone)",
+      "why": "datefmt_set_timezone_id ถูกเอาออกใน PHP 7: datefmt_set_timezone / removed in PHP 7: datefmt_set_timezone"
+    },
+    {
+      "id": "mbregex_encoding",
+      "when": "mbregex_encoding(...$args)",
+      "then": "mb_regex_encoding(...$args)",
+      "why": "mbregex_encoding ถูกเอาออกใน PHP 8: ชื่อเดิมของ mb_regex_encoding / removed in PHP 8: mb_regex_encoding's old name"
+    },
+    {
+      "id": "mbereg",
+      "when": "mbereg(...$args)",
+      "then": "mb_ereg(...$args)",
+      "why": "mbereg ถูกเอาออกใน PHP 8: ชื่อเดิมของ mb_ereg / removed in PHP 8: mb_ereg's old name"
+    },
+    {
+      "id": "mberegi",
+      "when": "mberegi(...$args)",
+      "then": "mb_eregi(...$args)",
+      "why": "mberegi ถูกเอาออกใน PHP 8: ชื่อเดิมของ mb_eregi / removed in PHP 8: mb_eregi's old name"
+    },
+    {
+      "id": "mbereg_replace",
+      "when": "mbereg_replace(...$args)",
+      "then": "mb_ereg_replace(...$args)",
+      "why": "mbereg_replace ถูกเอาออกใน PHP 8: ชื่อเดิมของ mb_ereg_replace / removed in PHP 8: mb_ereg_replace's old name"
+    },
+    {
+      "id": "mberegi_replace",
+      "when": "mberegi_replace(...$args)",
+      "then": "mb_eregi_replace(...$args)",
+      "why": "mberegi_replace ถูกเอาออกใน PHP 8: ชื่อเดิมของ mb_eregi_replace / removed in PHP 8: mb_eregi_replace's old name"
+    },
+    {
+      "id": "mbsplit",
+      "when": "mbsplit(...$args)",
+      "then": "mb_split(...$args)",
+      "why": "mbsplit ถูกเอาออกใน PHP 8: ชื่อเดิมของ mb_split / removed in PHP 8: mb_split's old name"
+    },
+    {
+      "id": "mbereg_match",
+      "when": "mbereg_match(...$args)",
+      "then": "mb_ereg_match(...$args)",
+      "why": "mbereg_match ถูกเอาออกใน PHP 8: ชื่อเดิมของ mb_ereg_match / removed in PHP 8: mb_ereg_match's old name"
+    },
+    {
+      "id": "mbereg_search",
+      "when": "mbereg_search(...$args)",
+      "then": "mb_ereg_search(...$args)",
+      "why": "mbereg_search ถูกเอาออกใน PHP 8: ชื่อเดิมของ mb_ereg_search / removed in PHP 8: mb_ereg_search's old name"
+    },
+    {
+      "id": "mbereg_search_pos",
+      "when": "mbereg_search_pos(...$args)",
+      "then": "mb_ereg_search_pos(...$args)",
+      "why": "mbereg_search_pos ถูกเอาออกใน PHP 8: ชื่อเดิมของ mb_ereg_search_pos / removed in PHP 8: mb_ereg_search_pos's old name"
+    },
+    {
+      "id": "mbereg_search_regs",
+      "when": "mbereg_search_regs(...$args)",
+      "then": "mb_ereg_search_regs(...$args)",
+      "why": "mbereg_search_regs ถูกเอาออกใน PHP 8: ชื่อเดิมของ mb_ereg_search_regs / removed in PHP 8: mb_ereg_search_regs's old name"
+    },
+    {
+      "id": "mbereg_search_init",
+      "when": "mbereg_search_init(...$args)",
+      "then": "mb_ereg_search_init(...$args)",
+      "why": "mbereg_search_init ถูกเอาออกใน PHP 8: ชื่อเดิมของ mb_ereg_search_init / removed in PHP 8: mb_ereg_search_init's old name"
+    },
+    {
+      "id": "mbereg_search_getregs",
+      "when": "mbereg_search_getregs(...$args)",
+      "then": "mb_ereg_search_getregs(...$args)",
+      "why": "mbereg_search_getregs ถูกเอาออกใน PHP 8: ชื่อเดิมของ mb_ereg_search_getregs / removed in PHP 8: mb_ereg_search_getregs's old name"
+    },
+    {
+      "id": "mbereg_search_getpos",
+      "when": "mbereg_search_getpos(...$args)",
+      "then": "mb_ereg_search_getpos(...$args)",
+      "why": "mbereg_search_getpos ถูกเอาออกใน PHP 8: ชื่อเดิมของ mb_ereg_search_getpos / removed in PHP 8: mb_ereg_search_getpos's old name"
+    },
+    {
+      "id": "mbereg_search_setpos",
+      "when": "mbereg_search_setpos(...$args)",
+      "then": "mb_ereg_search_setpos(...$args)",
+      "why": "mbereg_search_setpos ถูกเอาออกใน PHP 8: ชื่อเดิมของ mb_ereg_search_setpos / removed in PHP 8: mb_ereg_search_setpos's old name"
+    },
+    {
+      "id": "key_exists",
+      "when": "key_exists($key, $array)",
+      "then": "array_key_exists($key, $array)",
+      "why": "ชื่อเดิมของ array_key_exists / array_key_exists's other name"
+    },
+    {
+      "id": "is_long",
+      "when": "is_long($value)",
+      "then": "is_int($value)",
+      "why": "ชื่อเดิมของ is_int / is_int's other name"
+    },
+    {
+      "id": "is_integer",
+      "when": "is_integer($value)",
+      "then": "is_int($value)",
+      "why": "ชื่อเดิมของ is_int / is_int's other name"
+    },
+    {
+      "id": "is_double",
+      "when": "is_double($value)",
+      "then": "is_float($value)",
+      "why": "ชื่อเดิมของ is_float / is_float's other name"
+    },
+    {
+      "id": "doubleval",
+      "when": "doubleval($value)",
+      "then": "floatval($value)",
+      "why": "ชื่อเดิมของ floatval / floatval's other name"
+    },
+    {
+      "id": "pos",
+      "when": "pos($array)",
+      "then": "current($array)",
+      "why": "ชื่อเดิมของ current / current's other name"
+    },
+    {
+      "id": "show_source",
+      "when": "show_source(...$args)",
+      "then": "highlight_file(...$args)",
+      "why": "ชื่อเดิมของ highlight_file / highlight_file's other name"
+    },
+    {
+      "id": "ini_alter",
+      "when": "ini_alter($option, $value)",
+      "then": "ini_set($option, $value)",
+      "why": "ชื่อเดิมของ ini_set / ini_set's other name"
+    },
+    {
+      "id": "set_file_buffer",
+      "when": "set_file_buffer($stream, $size)",
+      "then": "stream_set_write_buffer($stream, $size)",
+      "why": "ชื่อเดิมของ stream_set_write_buffer / stream_set_write_buffer's other name"
+    },
+    {
+      "id": "socket_set_blocking",
+      "when": "socket_set_blocking($stream, $enable)",
+      "then": "stream_set_blocking($stream, $enable)",
+      "why": "ชื่อเดิมของ stream_set_blocking / stream_set_blocking's other name"
+    },
+    {
+      "id": "socket_get_status",
+      "when": "socket_get_status($stream)",
+      "then": "stream_get_meta_data($stream)",
+      "why": "ชื่อเดิมของ stream_get_meta_data / stream_get_meta_data's other name"
+    },
+    {
+      "id": "socket_set_timeout",
+      "when": "socket_set_timeout(...$args)",
+      "then": "stream_set_timeout(...$args)",
+      "why": "ชื่อเดิมของ stream_set_timeout / stream_set_timeout's other name"
+    },
+    {
+      "id": "chop",
+      "when": "chop(...$args)",
+      "then": "rtrim(...$args)",
+      "why": "ชื่อเดิมของ rtrim / rtrim's other name"
+    },
+    {
+      "id": "strchr",
+      "when": "strchr(...$args)",
+      "then": "strstr(...$args)",
+      "why": "ชื่อเดิมของ strstr / strstr's other name"
     }
   ]
 }

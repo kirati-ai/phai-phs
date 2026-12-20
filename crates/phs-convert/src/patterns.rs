@@ -27,6 +27,9 @@ pub const PHP_JSON: &str = include_str!("../patterns/php.json");
 /// The file a site's own patterns are in, at the top of the site.
 pub const SITE_FILE: &str = "phs-patterns.json";
 
+/// PHP's superglobals: `then` may use them as they are (they are never slots).
+const SUPERGLOBALS: &[&str] = &["GLOBALS", "_SERVER", "_GET", "_POST", "_FILES", "_COOKIE", "_SESSION", "_REQUEST", "_ENV"];
+
 /// How a pattern's example is checked: the statements of a `function main()` and what PHP
 /// printed when they ran (`out`), from the PHP that still had the function.
 #[derive(Clone, Debug, PartialEq)]
@@ -532,6 +535,9 @@ fn check(when: &Expr, then: &Expr) -> Result<bool, String> {
     }
     let mut used = Vec::new();
     uses_of(then, &rest, &mut used)?;
+    // PHP's superglobals are everyone's, never a slot: `then` may keep what it needs in $GLOBALS
+    // (mysql_* keeps its connection there) or read $_SESSION.
+    used.retain(|n| !SUPERGLOBALS.contains(&n.as_str()));
     for n in &used {
         if !slots.contains(n) && !rest.contains(n) {
             return Err(format!("then: ${n} ไม่มีใน when / ${n} is not in when"));

@@ -1,5 +1,26 @@
 # HANDOFF: ภาษาไผ่ · PHS
 
+## 2026-12-20 (ต่อ): ปุ่มเพิ่ม pattern และ pattern ครบชุด ยังไม่เทสต์ (Studio's session; เจ้านาย: "เขียนให้ครบทีเดียว แล้วค่อย test ทีละ pattern ไป")
+
+- **ปุ่ม เพิ่ม pattern** ใน Phai Converter (commit a6058eb): ตัวตรวจเห็นฟังก์ชันที่ phs ไม่มี เป็นแถว "ยังไม่มี pattern"
+  ของไฟล์นั้น (`Hard.missing`, ใช้ `code::lacks` ตัวเดียวกับตัวเขียน), ปุ่มขึ้นเฉพาะไฟล์ที่มี, กดแล้ว `patterns::add_drafts`
+  เขียนร่างลง `src/phs-patterns.json` ของเว็บ (สร้างถ้าไม่มี, id ไม่ซ้ำ, ของเดิมคงไว้) แล้วเปิดไฟล์ให้เติม `then`
+  เทสต์ของ phs-convert --lib และ phai-converter ผ่าน; ยังไม่ได้ลองกดบนจอจริง (ขอสิทธิ์คุมหน้าต่างแล้วไม่ได้)
+- **`patterns/php.json` 88 รายการ** (เดิม 14, เพิ่ม 74): mysql_* ทั้งชุดบน PDO (การเชื่อมต่อหลักเก็บใน
+  `$GLOBALS['__phs_mysql']`, ผลล่าสุดใน `$GLOBALS['__phs_mysql_last']`, PDO แบบไม่โยน exception ให้คืน false อย่างเดิม;
+  แต่ละตัวมีแบบมี `$link` และไม่มี), fgetss restore_include_path read_exif_data utf8_encode/decode session_is_registered
+  set_socket_blocking datefmt_set_timezone_id, mbereg* 14 ชื่อ, และชื่อเดิม 14 ชื่อ (key_exists is_long is_integer
+  is_double doubleval pos show_source ini_alter set_file_buffer socket_set_blocking socket_get_status socket_set_timeout chop strchr)
+  ตัวตรวจของ pattern ยอม superglobal (`$GLOBALS`, `$_SESSION`...) ใน `then` แล้ว (ไม่ใช่ช่อง)
+- **ยังไม่เทสต์ ตามคำเจ้านาย** เทสต์ของ patterns 3 ตัวแดงอยู่จนกว่าจะเทสต์ทีละ pattern:
+  1. 74 ตัวใหม่ยังไม่มี `example` (เอา `out` จาก php56 จริง; mysql_* ต้องมีฐาน MySQL ให้ php56 ต่อ)
+  2. `then` ที่เรียกสิ่งที่ phs ยังไม่มี: ini_restore highlight_file stream_get_meta_data stream_set_blocking
+     stream_set_write_buffer exif_read_data datefmt_set_timezone mb_ereg* mb_split mb_regex_encoding
+     (ต้องเขียนใน phs::php ก่อน หรือเปลี่ยน then)
+  3. เมธอดของ PDO ที่ mysql_* ใช้ (query exec fetch rowCount columnCount getColumnMeta closeCursor lastInsertId quote
+     errorInfo getAttribute) ต้องลองกับ phs-db ว่ามีครบ
+- ทีละ pattern: ใส่ example, รัน `cargo test -p phs-convert --test run_patterns` (เทียบ php56), แก้จนผ่าน
+
 ## 2026-12-20: Pattern JSON ของตัวแปลงทำแล้ว (Studio's session; เจ้านาย: "ทำงาน phs converter เลย")
 
 งานแรกของ docs/convert-blueprint.md ข้อ 8 ตามแบบที่เจ้านายรับ (2026-12-19) แบบอยู่ในข้อ 4 ของ blueprint
