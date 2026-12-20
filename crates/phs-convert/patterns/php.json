@@ -1,0 +1,104 @@
+{
+  "language": "php",
+  "about": "PHP written like this, converted like that (docs/convert-blueprint.md 4). when: the call the site makes, each $name a slot, ...$name the arguments left; then: what it becomes, in PHP that phs runs. example: the statements of a function main() and what the PHP that still had the function printed (PHP 5.6).",
+  "patterns": [
+    {
+      "id": "ereg",
+      "when": "ereg($pattern, $string)",
+      "then": "preg_match(\"\\x01\" . $pattern . \"\\x01\", $string) ? 1 : false",
+      "why": "ereg ถูกเอาออกใน PHP 7: preg_match อ่าน POSIX ERE ที่ใช้กันได้ (ตัวคั่นเป็น \\x01 ไม่ชนกับตัวอักษรใน pattern) / removed in PHP 7: preg_match reads the POSIX ERE sites use",
+      "example": { "php": "var_dump(ereg('^[0-9]+$', '2026'), ereg('^[0-9]+$', 'x1'), ereg('a/b', 'xa/b'));", "out": "int(1)\nbool(false)\nint(1)\n" }
+    },
+    {
+      "id": "eregi",
+      "when": "eregi($pattern, $string)",
+      "then": "preg_match(\"\\x01\" . $pattern . \"\\x01i\", $string) ? 1 : false",
+      "why": "eregi ถูกเอาออกใน PHP 7: preg_match ไม่สนตัวพิมพ์ (i) / removed in PHP 7: preg_match with i",
+      "example": { "php": "var_dump(eregi('^abc', 'ABCdef'), eregi('z', 'abc'));", "out": "int(1)\nbool(false)\n" }
+    },
+    {
+      "id": "ereg_replace",
+      "when": "ereg_replace($pattern, $replacement, $string)",
+      "then": "preg_replace(\"\\x01\" . $pattern . \"\\x01\", strtr($replacement, ['\\\\\\\\' => '\\\\\\\\\\\\\\\\', '$' => '\\\\$']), $string)",
+      "why": "ereg_replace ถูกเอาออกใน PHP 7: preg_replace; $ และ \\\\ ในคำที่แทนเป็นตัวอักษรเหมือน ereg (\\1 ยังเป็นกลุ่ม) / removed in PHP 7: preg_replace, $ and \\\\ kept as text as ereg kept them",
+      "example": { "php": "echo ereg_replace('([0-9]+)', '[\\\\1]', 'a12b3'), \"\\n\", ereg_replace('b', '$0', 'abc'), \"\\n\", ereg_replace('(b)', '\\\\\\\\x\\\\1', 'abc'), \"\\n\";", "out": "a[12]b[3]\na$0c\na\\\\xbc\n" }
+    },
+    {
+      "id": "eregi_replace",
+      "when": "eregi_replace($pattern, $replacement, $string)",
+      "then": "preg_replace(\"\\x01\" . $pattern . \"\\x01i\", strtr($replacement, ['\\\\\\\\' => '\\\\\\\\\\\\\\\\', '$' => '\\\\$']), $string)",
+      "why": "eregi_replace ถูกเอาออกใน PHP 7: preg_replace ไม่สนตัวพิมพ์ / removed in PHP 7: preg_replace with i",
+      "example": { "php": "echo eregi_replace('B', 'x', 'abcB'), \"\\n\";", "out": "axcx\n" }
+    },
+    {
+      "id": "split",
+      "when": "split($pattern, $string, ...$limit)",
+      "then": "preg_split(\"\\x01\" . $pattern . \"\\x01\", $string, ...$limit)",
+      "why": "split ถูกเอาออกใน PHP 7: preg_split / removed in PHP 7: preg_split",
+      "example": { "php": "print_r(split(',', 'a,b,c')); print_r(split('[/.-]', '20/12-2026', 2));", "out": "Array\n(\n    [0] => a\n    [1] => b\n    [2] => c\n)\nArray\n(\n    [0] => 20\n    [1] => 12-2026\n)\n" }
+    },
+    {
+      "id": "spliti",
+      "when": "spliti($pattern, $string, ...$limit)",
+      "then": "preg_split(\"\\x01\" . $pattern . \"\\x01i\", $string, ...$limit)",
+      "why": "spliti ถูกเอาออกใน PHP 7: preg_split ไม่สนตัวพิมพ์ / removed in PHP 7: preg_split with i",
+      "example": { "php": "print_r(spliti('x', 'aXbxc'));", "out": "Array\n(\n    [0] => a\n    [1] => b\n    [2] => c\n)\n" }
+    },
+    {
+      "id": "is_real",
+      "when": "is_real($value)",
+      "then": "is_float($value)",
+      "why": "is_real ถูกเอาออกใน PHP 8: ชื่อเดิมของ is_float / removed in PHP 8: is_float's old name",
+      "example": { "php": "var_dump(is_real(1.5), is_real(1));", "out": "bool(true)\nbool(false)\n" }
+    },
+    {
+      "id": "get_magic_quotes_gpc",
+      "when": "get_magic_quotes_gpc()",
+      "then": "false",
+      "why": "magic quotes ไม่มีตั้งแต่ PHP 5.4: ตอบ false เสมอ / gone since PHP 5.4: always false",
+      "example": { "php": "var_dump(get_magic_quotes_gpc());", "out": "bool(false)\n" }
+    },
+    {
+      "id": "get_magic_quotes_runtime",
+      "when": "get_magic_quotes_runtime()",
+      "then": "false",
+      "why": "magic quotes ไม่มีตั้งแต่ PHP 5.4: ตอบ false เสมอ / gone since PHP 5.4: always false",
+      "example": { "php": "var_dump(get_magic_quotes_runtime());", "out": "bool(false)\n" }
+    },
+    {
+      "id": "set_magic_quotes_runtime",
+      "when": "set_magic_quotes_runtime($on)",
+      "then": "false",
+      "why": "magic quotes ไม่มีตั้งแต่ PHP 5.4: ตั้งไม่ได้ ตอบ false / gone since PHP 5.4: nothing set, false",
+      "example": { "php": "var_dump(set_magic_quotes_runtime(false));", "out": "bool(false)\n" }
+    },
+    {
+      "id": "magic_quotes_runtime",
+      "when": "magic_quotes_runtime($on)",
+      "then": "false",
+      "why": "ชื่อเดิมของ set_magic_quotes_runtime / set_magic_quotes_runtime's old name",
+      "example": { "php": "var_dump(magic_quotes_runtime(false));", "out": "bool(false)\n" }
+    },
+    {
+      "id": "mcrypt_create_iv",
+      "when": "mcrypt_create_iv($size, ...$source)",
+      "then": "random_bytes($size)",
+      "why": "mcrypt ถูกเอาออกใน PHP 7.2: random_bytes สุ่มจาก kernel เสมอ (ที่มาที่บอกไว้ไม่ใช้) / removed in PHP 7.2: random_bytes, always the kernel's",
+      "example": { "php": "var_dump(strlen(mcrypt_create_iv(16, MCRYPT_DEV_URANDOM)), strlen(mcrypt_create_iv(8)));", "out": "int(16)\nint(8)\n" }
+    },
+    {
+      "id": "call_user_method",
+      "when": "call_user_method($method, $object, ...$args)",
+      "then": "call_user_func([$object, $method], ...$args)",
+      "why": "call_user_method ถูกเอาออกใน PHP 7: call_user_func กับ [object, method] / removed in PHP 7: call_user_func",
+      "example": { "php": "$d = new DateTime('2026-12-20'); echo call_user_method('format', $d, 'Y-m-d'), \"\\n\";", "out": "2026-12-20\n" }
+    },
+    {
+      "id": "call_user_method_array",
+      "when": "call_user_method_array($method, $object, $args)",
+      "then": "call_user_func_array([$object, $method], $args)",
+      "why": "call_user_method_array ถูกเอาออกใน PHP 7: call_user_func_array / removed in PHP 7: call_user_func_array",
+      "example": { "php": "$d = new DateTime('2026-12-20'); echo call_user_method_array('format', $d, array('d/m/Y')), \"\\n\";", "out": "20/12/2026\n" }
+    }
+  ]
+}

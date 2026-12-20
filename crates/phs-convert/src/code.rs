@@ -35,6 +35,14 @@ pub struct Spot {
     pub what: String,
 }
 
+/// A call to a function phs::php does not have: the first seen, for a pattern's draft.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FirstCall {
+    pub file: String,
+    pub line: u32,
+    pub args: usize,
+}
+
 /// The site's code as Rust.
 #[derive(Default)]
 pub struct CodeOut {
@@ -43,6 +51,8 @@ pub struct CodeOut {
     pub spots: Vec<Spot>,
     /// PHP's functions the code calls that phs::php does not have yet, and how often (ก4.2).
     pub missing: BTreeMap<String, usize>,
+    /// Where each of those is first called (files in order, then lines).
+    pub missing_at: BTreeMap<String, FirstCall>,
     pub classes: usize,
     pub functions: usize,
     pub methods: usize,
@@ -268,9 +278,12 @@ pub fn write_entry(files: &[(String, Vec<Stmt>)], src: &HashMap<String, String>,
     let counter = Cell::new(0usize);
     let mut registry = Registry::default();
     for (rel, m, st) in &plan {
-        let mut fw = FileWriter { rel: rel.clone(), module: m.clone(), index: &index, names: Names::default(), counter: &counter, out: String::new(), spots: Vec::new(), missing: BTreeMap::new(), src: src.get(rel).map(|s| s.lines().map(String::from).collect()).unwrap_or_default(), reg: Registry::default(), top: Vec::new(), entry: entry == Some(rel.as_str()) };
+        let mut fw = FileWriter { rel: rel.clone(), module: m.clone(), index: &index, names: Names::default(), counter: &counter, out: String::new(), spots: Vec::new(), missing: BTreeMap::new(), missing_at: BTreeMap::new(), src: src.get(rel).map(|s| s.lines().map(String::from).collect()).unwrap_or_default(), reg: Registry::default(), top: Vec::new(), entry: entry == Some(rel.as_str()) };
         fw.file(st);
         out.spots.append(&mut fw.spots);
+        for (k, f) in std::mem::take(&mut fw.missing_at) {
+            out.missing_at.entry(k).or_insert(f);
+        }
         for (k, n) in std::mem::take(&mut fw.missing) {
             *out.missing.entry(k).or_default() += n;
         }
@@ -461,6 +474,7 @@ struct FileWriter<'a> {
     out: String,
     spots: Vec<Spot>,
     missing: BTreeMap<String, usize>,
+    missing_at: BTreeMap<String, FirstCall>,
     src: Vec<String>,
     reg: Registry,
     /// Statements outside functions and classes, with the names where they are: they run when
@@ -2128,6 +2142,8 @@ impl<'w, 'a> Fx<'w, 'a> {
         }
         if !own && !phs::php::f::knows(&bare) {
             *self.fw.missing.entry(bare.clone()).or_default() += 1;
+            let (file, line) = (self.fw.rel.clone(), self.line);
+            self.fw.missing_at.entry(bare.clone()).or_insert(FirstCall { file, line, args: args.len() });
         }
         self.with_args(args, &by_ref, None, |a| format!("rt::fcall({}, {a})", lit(&bare)))
     }

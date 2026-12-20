@@ -215,6 +215,13 @@ pub fn check(src: &Path) -> Checked {
             spots: f.hard.iter().map(|h| (h.line, h.what.clone())).collect(),
         });
     }
+    // the site's own phs-patterns.json is wrong: first, with its line (converting stops on it)
+    if let Some(e) = &r.patterns_error {
+        c.bad += 1;
+        let mut parts = e.splitn(3, ':');
+        let (file, line, what) = (parts.next().unwrap_or_default(), parts.next().and_then(|l| l.trim().parse().ok()).unwrap_or(0), parts.next().unwrap_or(e).trim());
+        c.rows.push(Row { file: file.to_string(), line, what: format!("pattern ผิด: {what}"), code: String::new() });
+    }
     for f in &r.files {
         if let Some(e) = &f.error {
             c.bad += 1;

@@ -1714,6 +1714,84 @@ pub fn var_dump(a: &[Value]) -> Value {
     Value::Null
 }
 
+// ---- print_r ------------------------------------------------------------------------------
+
+/// What print_r writes for a value at `indent` (Zend's `zend_print_zval_r`): an array or an
+/// object over lines, each item 4 further in, a nested one 8; anything else as echo writes it.
+fn print_r_to(v: &Value, indent: usize, seen: &mut Vec<u64>, out: &mut Vec<u8>) {
+    let items = |list: &[(String, Value)], indent: usize, seen: &mut Vec<u64>, out: &mut Vec<u8>| {
+        out.extend_from_slice(" ".repeat(indent).as_bytes());
+        out.extend_from_slice(b"(\n");
+        // as deep as var_dump goes: a deeper one is cut, never the stack run out
+        if indent < 256 * 8 {
+            for (k, x) in list {
+                out.extend_from_slice(" ".repeat(indent + 4).as_bytes());
+                out.push(b'[');
+                out.extend_from_slice(k.as_bytes());
+                out.extend_from_slice(b"] => ");
+                print_r_to(x, indent + 8, seen, out);
+                out.push(b'\n');
+            }
+        }
+        out.extend_from_slice(" ".repeat(indent).as_bytes());
+        out.extend_from_slice(b")\n");
+    };
+    match v {
+        Value::Array(a) => {
+            out.extend_from_slice(b"Array\n");
+            let list: Vec<(String, Value)> = a.iter().map(|(k, x)| (k.to_string(), x.clone())).collect();
+            items(&list, indent, seen, out);
+        }
+        Value::Obj(o) => {
+            out.extend_from_slice(format!("{} Object\n", o.class.name).as_bytes());
+            if seen.contains(&o.id) {
+                out.extend_from_slice(b" *RECURSION*");
+                return;
+            }
+            let mut hidden: Vec<&str> = Vec::new();
+            let mut at = Some(o.class);
+            let mut n = 0;
+            while let Some(c) = at {
+                hidden.extend_from_slice(c.hidden);
+                n += 1;
+                at = if n > 64 { None } else { c.parent.and_then(rt::class) };
+            }
+            // phs's own (`\0...`) are not the program's; "not public" is shown as protected, as var_dump does
+            let list: Vec<(String, Value)> = o
+                .to_array()
+                .iter()
+                .filter(|(k, _)| !k.to_string().starts_with('\0'))
+                .map(|(k, x)| {
+                    let name = k.to_string();
+                    let shown = if hidden.contains(&name.as_str()) { format!("{name}:protected") } else { name };
+                    (shown, x.clone())
+                })
+                .collect();
+            seen.push(o.id);
+            items(&list, indent, seen, out);
+            seen.pop();
+        }
+        Value::Func(_) => {
+            out.extend_from_slice(b"Closure Object\n");
+            items(&[], indent, seen, out);
+        }
+        _ => out.extend_from_slice(&v.bytes()),
+    }
+}
+
+/// `print_r($value, $return = false)`: written out (true), or given back as a string.
+pub fn print_r(a: &[Value]) -> Value {
+    let mut out = Vec::new();
+    print_r_to(&arg(a, 0), 0, &mut Vec::new(), &mut out);
+    let v = Value::from_bytes(out);
+    if arg(a, 1).truthy() {
+        v
+    } else {
+        rt::echo(&v);
+        Value::Bool(true)
+    }
+}
+
 // ---- filter_var ---------------------------------------------------------------------------
 
 /// An e-mail address as PHP's FILTER_VALIDATE_EMAIL takes one (RFC 5321's dot-atom: the local

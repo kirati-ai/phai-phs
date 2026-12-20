@@ -200,37 +200,46 @@ pub fn preg_match_all(a: &mut [Value]) -> R {
     Ok(Value::Int(found.len() as i64))
 }
 
-/// A replacement's `$1`, `\1`, `${1}` filled in.
+/// A replacement's `$1`, `\1`, `${1}` filled in, as PHP's `preg_do_repl` reads it: a `\` or `$`
+/// right after a `\` written as text is that character alone (`\$1` is `$1`, `\\` is `\`).
 fn fill(rep: &str, t: &[u8], caps: &Caps, out: &mut Vec<u8>) {
     let r = rep.as_bytes();
     let mut i = 0;
+    // the last byte written as text was a backslash
+    let mut after_backslash = false;
     while i < r.len() {
         let c = r[i];
-        if (c == b'$' || c == b'\\') && i + 1 < r.len() {
-            let mut j = i + 1;
-            let braced = c == b'$' && r[j] == b'{';
-            if braced {
-                j += 1;
-            }
-            let st = j;
-            while j < r.len() && j - st < 2 && r[j].is_ascii_digit() {
-                j += 1;
-            }
-            if j > st && (!braced || r.get(j) == Some(&b'}')) {
-                let g: usize = std::str::from_utf8(&r[st..j]).ok().and_then(|x| x.parse().ok()).unwrap_or(0);
-                if let (Some(Some(s)), Some(Some(e))) = (caps.get(g * 2), caps.get(g * 2 + 1)) {
-                    out.extend_from_slice(&t[*s..*e]);
+        if c == b'$' || c == b'\\' {
+            if after_backslash {
+                if let Some(last) = out.last_mut() {
+                    *last = c;
                 }
-                i = if braced { j + 1 } else { j };
+                after_backslash = false;
+                i += 1;
                 continue;
             }
-            if c == b'\\' && r[i + 1] == b'\\' {
-                out.push(b'\\');
-                i += 2;
-                continue;
+            if i + 1 < r.len() {
+                let mut j = i + 1;
+                let braced = c == b'$' && r[j] == b'{';
+                if braced {
+                    j += 1;
+                }
+                let st = j;
+                while j < r.len() && j - st < 2 && r[j].is_ascii_digit() {
+                    j += 1;
+                }
+                if j > st && (!braced || r.get(j) == Some(&b'}')) {
+                    let g: usize = std::str::from_utf8(&r[st..j]).ok().and_then(|x| x.parse().ok()).unwrap_or(0);
+                    if let (Some(Some(s)), Some(Some(e))) = (caps.get(g * 2), caps.get(g * 2 + 1)) {
+                        out.extend_from_slice(&t[*s..*e]);
+                    }
+                    i = if braced { j + 1 } else { j };
+                    continue;
+                }
             }
         }
         out.push(c);
+        after_backslash = c == b'\\';
         i += 1;
     }
 }

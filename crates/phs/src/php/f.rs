@@ -1571,6 +1571,7 @@ pub const MORE_V: &[More<Value>] = &[
     ("array_is_list", "text::array_is_list", super::text::array_is_list),
     ("var_export", "text::var_export", super::text::var_export),
     ("var_dump", "text::var_dump", super::text::var_dump),
+    ("print_r", "text::print_r", super::text::print_r),
     ("filter_var", "text::filter_var", super::text::filter_var),
     ("microtime", "text::microtime", super::text::microtime),
     ("hrtime", "text::hrtime", super::text::hrtime),

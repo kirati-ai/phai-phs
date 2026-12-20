@@ -1,5 +1,24 @@
 # HANDOFF: ภาษาไผ่ · PHS
 
+## 2026-12-20: Pattern JSON ของตัวแปลงทำแล้ว (Studio's session; เจ้านาย: "ทำงาน phs converter เลย")
+
+งานแรกของ docs/convert-blueprint.md ข้อ 8 ตามแบบที่เจ้านายรับ (2026-12-19) แบบอยู่ในข้อ 4 ของ blueprint
+- `crates/phs-convert/src/patterns.rs`: ตัวอ่าน JSON ที่บอกบรรทัด, ช่อง `$x` และ `...$rest`, เดินต้นไม้แบบแก้ได้ครั้งเดียว,
+  ไม่แทนฟังก์ชันที่เว็บประกาศเอง, ช่องที่ใช้ซ้ำ/ไม่ใช้/สลับลำดับรับเฉพาะโค้ดไม่มีผลข้างเคียง; ใช้ทั้งใน `read_site` (ตัวตรวจ) และ `write_site` (ตัวเขียน)
+  ก่อน `index.learn`; `phs-patterns.json` ของเว็บมาก่อน ไฟล์ผิดหยุด `phs convert` บอกไฟล์:บรรทัด และเป็นแถวแรกในหน้าต่าง Phai Converter
+- `patterns/php.json` 14 รายการ: ereg eregi ereg_replace eregi_replace split spliti is_real get_magic_quotes_gpc get_magic_quotes_runtime
+  set_magic_quotes_runtime magic_quotes_runtime mcrypt_create_iv call_user_method call_user_method_array; `out` ของทุกตัวอย่างมาจาก php56 จริง
+- CONVERT.md: "pattern ที่ใช้" และ "ร่าง pattern" ของฟังก์ชันที่ phs ยังไม่มี (`CodeOut.missing_at`: ไฟล์ บรรทัด จำนวนอาร์กิวเมนต์ของการเรียกครั้งแรก)
+- **พบและแก้ใน phs:** `print_r` ไม่มีเลย (เว็บ PHP แทบทุกเว็บใช้) เขียนแล้วใน `php/text.rs` ตาม `zend_print_zval_r` (object, protected, *RECURSION*,
+  `$return`) เทสต์ `tests/php/print_r.php` เทียบ php82; `preg_replace` อ่าน `\$` และ `\\` ในคำที่แทนไม่เหมือน PHP (`\$0` ได้ `\` + กลุ่ม แทน `$0`)
+  แก้ `preg.rs` `fill` ตาม `preg_do_repl` เพิ่ม 11 กรณีใน `tests/preg/cases.php`, cases.json ทำใหม่ด้วย php82 (เพิ่มอย่างเดียว ของเดิมไม่เปลี่ยน)
+- ลอง `phs convert` จริง: เว็บเล็กที่มี ereg/split/mysql_query แปลงและร่างถูก, `phs-patterns.json` ผิดหยุดพร้อมบรรทัด; บัญชีไผ่ 600 ไฟล์อ่านครบ
+  2.3 วินาที (debug) ไม่มี pattern ที่ใช้ (โค้ดใหม่) รอบ pattern 0.15 วินาทีจาก parse 2.5
+- เทสต์: phs-convert ทั้งชุดผ่าน (lib 39 รวม patterns 11, run_php, run_site, run_patterns), phs ทั้งชุดผ่าน (116, 45, preg 2...), phs-cli ทั้งชุดผ่าน;
+  phai-converter build ผ่าน
+- **ต่อไป:** ปุ่มเพิ่ม pattern จากแถวในหน้าต่าง (ฟอร์มของ Studio `php_convert.phf`), `then` ที่เป็น Rust, รายการ mysql_* (ต้องคิดแบบก่อน: ทั้งกลุ่ม
+  ไม่ใช่ทีละฟังก์ชัน) แล้วข้อ 8 ข้อ 2 (หน้าจอที่ยังไม่เป็น `.phs`)
+
 ## 2026-12-19: GitHub build ฝั่ง Linux ให้ (session ของ Studio; เจ้านาย: "ทำเลย กับทุก project")
 
 - `.github/workflows/packages.yml` ใหม่: build Linux x86-64 และ ARM64 บนเครื่องของ GitHub แทนเครื่องนี้ (tag `v*` หรือกด Run workflow) ด้วย `tools/installers.sh` เก็บไฟล์ไว้กับ run ไม่ขึ้นเว็บเอง

@@ -104,6 +104,19 @@ $cases = [
     ['all', '/(\d)/', '12', 256],
     // replace
     ['replace', '/(\w+) (\w+)/', '$2 ${1}!', 'hello world'],
+    // the replacement's escapes as PHP's preg_do_repl reads them: a \ or $ after a \ written as
+    // text is that character alone (phs convert's ereg_replace pattern writes $ as \$)
+    ['replace', '/(b)/', '\$0', 'abc'],
+    ['replace', '/(b)/', '$$0', 'abc'],
+    ['replace', '/(b)/', '\\\\1', 'abc'],
+    ['replace', '/(b)/', '\\\\\\1', 'abc'],
+    ['replace', '/(b)/', 'a\\', 'abc'],
+    ['replace', '/(b)/', '\\', 'abc'],
+    ['replace', '/(b)/', '$', 'abc'],
+    ['replace', '/(b)/', '\{1}', 'abc'],
+    ['replace', '/(b)/', '\\$1', 'abc'],
+    ['replace', '/(b)/', '$12', 'abc'],
+    ['replace', '/(b)/', '\x', 'abc'],
     ['replace', '/(\w+) (\w+)/', '\2 \1 \\\\ $3', 'hello world'],
     ['replace', '/a/', 'b', 'aaaa', 2],
     ['replace', '/x*/', '-', 'abc'],

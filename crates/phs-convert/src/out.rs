@@ -52,6 +52,10 @@ pub struct SiteOut {
     /// and what was written.
     pub code_spots: Vec<crate::code::Spot>,
     pub code_missing: BTreeMap<String, usize>,
+    /// Where each missing function is first called, and with how many arguments: a pattern's draft.
+    pub code_missing_at: BTreeMap<String, crate::code::FirstCall>,
+    /// Each pattern used (its id), how often.
+    pub patterns_used: BTreeMap<String, usize>,
     pub code_files: usize,
     pub code_classes: usize,
     pub code_functions: usize,
@@ -125,6 +129,8 @@ pub fn write_site(root: &Path, out: &Path, phs_crate: &str, zone: i32) -> Result
     if real.starts_with(&root) || rest.iter().any(|n| n == "..") {
         return Err(format!("{}: อยู่ในเว็บ PHP ที่อ่าน: เขียนที่อื่น / is inside the PHP site: write elsewhere", out.display()));
     }
+    // a wrong `phs-patterns.json` stops it: said with its line, nothing written
+    let pats = crate::patterns::Patterns::for_site(&root)?;
     // read everything once: the site's names from all of it
     let mut index = SiteIndex::default();
     let mut parsed: Vec<(PathBuf, String, Vec<crate::ast::Stmt>)> = Vec::new();
@@ -137,12 +143,16 @@ pub fn write_site(root: &Path, out: &Path, phs_crate: &str, zone: i32) -> Result
         }
         let (text, _) = crate::text_of(&bytes);
         match crate::parse::parse(&text) {
-            Ok(st) => {
-                index.learn(&st);
-                parsed.push((p, text, st));
-            }
+            Ok(st) => parsed.push((p, text, st)),
             Err(e) => so.unread.push((rel(&root, &p), format!("{}: {}", e.line, e.msg))),
         }
+    }
+    // the patterns (the site's `phs-patterns.json` first) change the code as the checker saw it
+    // changed; a function the site declares itself is never one of theirs
+    let declared = crate::patterns::declared_functions(parsed.iter().map(|(_, _, st)| st.as_slice()));
+    for (_, _, st) in &mut parsed {
+        pats.apply(st, &declared, &mut so.patterns_used);
+        index.learn(st);
     }
     // the site's public folder: its files are the new site's (its PHP is not)
     let public_dir = root.join("public");
@@ -246,6 +256,7 @@ pub fn write_site(root: &Path, out: &Path, phs_crate: &str, zone: i32) -> Result
     let code = crate::code::write_entry(&code_in, &code_src, Some(FRONT));
     so.code_spots = code.spots.clone();
     so.code_missing = code.missing.clone();
+    so.code_missing_at = code.missing_at.clone();
     so.code_files = code.files.len().saturating_sub(1);
     so.code_classes = code.classes;
     so.code_functions = code.functions;
@@ -434,6 +445,33 @@ pub fn report(so: &SiteOut, title: &str) -> String {
         o.push_str(&format!("\n### ฟังก์ชันของ PHP ที่ phs::php ยังไม่มี / PHP's functions phs::php does not have yet ({})\n\nเรียกแล้วเกิด exception บอกชื่อ (ก4.2 เพิ่ม): ชื่อ (จำนวนที่เรียก)\n\n", m.len()));
         let line: Vec<String> = m.iter().map(|(n, c)| format!("`{n}` ({c})")).collect();
         o.push_str(&line.join(", "));
+        o.push('\n');
+        // a draft for each: written into the site's phs-patterns.json, `then` filled in, and the
+        // next conversion uses it (docs/convert-blueprint.md 4)
+        o.push_str(&format!(
+            "\n#### ร่าง pattern / draft patterns\n\nยังไม่มี pattern: ใส่ในไฟล์ `{}` ข้างโค้ด PHP เติม `then` (PHP ที่ phs มี) แล้วแปลงใหม่ / no pattern yet: put in `{}` beside the PHP, fill `then`, convert again\n\n```json\n{{\n  \"patterns\": [\n",
+            crate::patterns::SITE_FILE,
+            crate::patterns::SITE_FILE
+        ));
+        let drafts: Vec<String> = m
+            .iter()
+            .map(|(n, _)| {
+                let (args, at) = match so.code_missing_at.get(*n) {
+                    Some(f) => (f.args, format!("{}:{}", f.file, f.line)),
+                    None => (0, String::new()),
+                };
+                let slots: Vec<String> = (1..=args).map(|i| format!("$a{i}")).collect();
+                let n = n.replace('\\', "\\\\").replace('"', "\\\"");
+                format!("    {{ \"id\": \"{n}\", \"when\": \"{n}({})\", \"then\": \"\", \"why\": \"{at}\" }}", slots.join(", "))
+            })
+            .collect();
+        o.push_str(&drafts.join(",\n"));
+        o.push_str("\n  ]\n}\n```\n");
+    }
+    if !so.patterns_used.is_empty() {
+        o.push_str(&format!("\n### pattern ที่ใช้ / patterns used ({})\n\nแปลงตาม pattern (`{}` ของเว็บก่อน แล้ว patterns/php.json ของตัวแปลง): id (จำนวนที่แทน)\n\n", so.patterns_used.len(), crate::patterns::SITE_FILE));
+        let used: Vec<String> = so.patterns_used.iter().map(|(id, n)| format!("`{id}` ({n})")).collect();
+        o.push_str(&used.join(", "));
         o.push('\n');
     }
     o.push_str(&format!("\n## ชื่อของเว็บที่หน้าเรียก / the site's own names the pages call ({})\n\nอยู่ใน `src/app.rs`: แต่ละชื่อไปที่ code ของเว็บ (`src/code/`)\n\n", so.app.len()));

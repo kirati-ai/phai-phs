@@ -1,0 +1,48 @@
+1
+1.5|1|||ข้อความ
+Array
+(
+)
+Array
+(
+    [0] => 1
+    [two] => Array
+        (
+            [0] => 2
+            [1] => Array
+                (
+                    [0] => 3
+                )
+
+        )
+
+    [4] => 0.3
+    [-1] => 
+)
+Item Object
+(
+    [name] => ไผ่
+    [price:protected] => 12.5
+    [tags] => Array
+        (
+            [0] => a
+            [b] => Array
+                (
+                    [x] => 
+                )
+
+        )
+
+    [self] => Item Object
+ *RECURSION*
+)
+
+Closure Object
+(
+)
+string(23) "Array
+(
+    [k] => v
+)
+"
+xbool(true)

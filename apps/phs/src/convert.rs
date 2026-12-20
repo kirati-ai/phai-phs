@@ -63,6 +63,13 @@ pub fn convert(src: &Path, platform: Option<&str>, with_vendor: bool, out: Optio
             }
         }
     }
+    if !r.patterns_used.is_empty() {
+        let used: Vec<String> = r.patterns_used.iter().map(|(id, n)| format!("{id} ({n})")).collect();
+        println!("\nแปลงตาม pattern / converted by pattern: {}", used.join(", "));
+    }
+    if let Some(e) = &r.patterns_error {
+        return Err(format!("{e}\n  แก้ {} ก่อน แล้วแปลงใหม่ / fix it, then convert again", phs_convert::patterns::SITE_FILE));
+    }
     if let Some(out) = out {
         let zone = phai_sys::tz::local_offset(phs_convert::clock::now_unix());
         let so = phs_convert::out::write_site(src, out, &crate::phs_crate(), zone)?;

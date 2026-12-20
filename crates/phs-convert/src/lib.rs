@@ -16,6 +16,7 @@ pub mod view;
 pub mod out;
 pub mod clock;
 pub mod code;
+pub mod patterns;
 
 use std::path::{Path, PathBuf};
 
@@ -132,6 +133,10 @@ pub struct Report {
     pub platform: platform::Platform,
     pub why: Option<String>,
     pub files: Vec<FileReport>,
+    /// Each pattern used (its id), how often.
+    pub patterns_used: std::collections::BTreeMap<String, usize>,
+    /// The site's `phs-patterns.json` is wrong: where and why (the converter's own were used).
+    pub patterns_error: Option<String>,
 }
 
 impl Report {
@@ -144,56 +149,87 @@ impl Report {
     }
 }
 
-/// Reads one file.
-pub fn read_file(path: &Path) -> FileReport {
+/// One file read and parsed, not looked at yet: its report so far, its text and its code.
+fn parse_file(path: &Path) -> (FileReport, String, Option<Vec<Stmt>>) {
     let mut r = FileReport { path: path.to_path_buf(), lines: 0, tis620: false, error: None, hard: Vec::new(), classes: 0, functions: 0, template: false };
     let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
     if size > MAX_FILE {
         r.error = Some(lex::Error { line: 0, msg: format!("{size} bytes: more than a PHP file holds ({MAX_FILE})") });
-        return r;
+        return (r, String::new(), None);
     }
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
         Err(e) => {
             r.error = Some(lex::Error { line: 0, msg: e.to_string() });
-            return r;
+            return (r, String::new(), None);
         }
     };
     let (text, tis) = text_of(&bytes);
     r.tis620 = tis;
     r.lines = text.lines().count();
     match parse::parse(&text) {
-        Ok(stmts) => {
-            r.template = stmts.iter().any(|s| matches!(&s.s, S::Html(h) if !h.trim().is_empty()));
-            let mut v = Look { hard: Vec::new(), classes: 0, functions: 0 };
-            v.stmts(&stmts);
-            r.hard = v.hard;
-            // the code itself beside each, for the person who looks
-            let lines: Vec<&str> = text.lines().collect();
-            for h in &mut r.hard {
-                let at = lines.get((h.line as usize).saturating_sub(1)).map(|l| l.trim()).unwrap_or("");
-                h.code = match at.char_indices().nth(200) {
-                    Some((cut, _)) => format!("{}…", &at[..cut]),
-                    None => at.to_string(),
-                };
-            }
-            r.classes = v.classes;
-            r.functions = v.functions;
+        Ok(stmts) => (r, text, Some(stmts)),
+        Err(e) => {
+            r.error = Some(e);
+            (r, text, None)
         }
-        Err(e) => r.error = Some(e),
+    }
+}
+
+/// What the converter cannot make in a file's code (after the patterns changed it).
+fn look_file(r: &mut FileReport, text: &str, stmts: &[Stmt]) {
+    r.template = stmts.iter().any(|s| matches!(&s.s, S::Html(h) if !h.trim().is_empty()));
+    let mut v = Look { hard: Vec::new(), classes: 0, functions: 0 };
+    v.stmts(stmts);
+    r.hard = v.hard;
+    // the code itself beside each, for the person who looks
+    let lines: Vec<&str> = text.lines().collect();
+    for h in &mut r.hard {
+        let at = lines.get((h.line as usize).saturating_sub(1)).map(|l| l.trim()).unwrap_or("");
+        h.code = match at.char_indices().nth(200) {
+            Some((cut, _)) => format!("{}…", &at[..cut]),
+            None => at.to_string(),
+        };
+    }
+    r.classes = v.classes;
+    r.functions = v.functions;
+}
+
+/// Reads one file, with the converter's own patterns and the functions the file declares.
+pub fn read_file(path: &Path) -> FileReport {
+    let (mut r, text, stmts) = parse_file(path);
+    if let Some(mut st) = stmts {
+        let declared = patterns::declared_functions([st.as_slice()]);
+        patterns::Patterns::builtin().apply(&mut st, &declared, &mut Default::default());
+        look_file(&mut r, &text, &st);
     }
     r
 }
 
-/// Reads a whole site: its platform (`platform` when given), then every PHP file.
+/// Reads a whole site: its platform (`platform` when given), then every PHP file, each changed
+/// by the patterns (the site's `phs-patterns.json` first) as the writer will change it.
 pub fn read_site(root: &Path, platform: Option<platform::Platform>, with_vendor: bool) -> Report {
     let (detected, why) = platform::detect(root);
     let (platform, why) = match platform {
         Some(p) => (p, Some("--platform".to_string())),
         None => (detected, why),
     };
-    let files = php_files(root, with_vendor).iter().map(|p| read_file(p)).collect();
-    Report { platform, why, files }
+    let (pats, patterns_error) = match patterns::Patterns::for_site(root) {
+        Ok(p) => (p, None),
+        Err(e) => (patterns::Patterns::builtin(), Some(e)),
+    };
+    let mut parsed: Vec<(FileReport, String, Option<Vec<Stmt>>)> = php_files(root, with_vendor).iter().map(|p| parse_file(p)).collect();
+    let declared = patterns::declared_functions(parsed.iter().filter_map(|(_, _, s)| s.as_deref()));
+    let mut patterns_used = std::collections::BTreeMap::new();
+    let mut files = Vec::with_capacity(parsed.len());
+    for (mut r, text, stmts) in parsed.drain(..) {
+        if let Some(mut st) = stmts {
+            pats.apply(&mut st, &declared, &mut patterns_used);
+            look_file(&mut r, &text, &st);
+        }
+        files.push(r);
+    }
+    Report { platform, why, files, patterns_used, patterns_error }
 }
 
 /// Walks what was read for what the converter cannot make by itself.
