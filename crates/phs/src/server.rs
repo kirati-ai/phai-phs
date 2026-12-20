@@ -312,7 +312,7 @@ fn page_fields(dev: bool, nonce: Option<&str>, https: bool) -> Vec<(String, Stri
         f.push((
             "Content-Security-Policy".to_string(),
             format!(
-                "default-src 'self'; script-src 'self' 'nonce-{n}'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; \
+                "default-src 'self'; script-src 'self' 'nonce-{n}' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; \
                  font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self' https:; frame-ancestors 'self'"
             ),
         ));
@@ -346,7 +346,7 @@ fn send_reply(wire: &mut dyn Wire, r: Reply, root: &std::path::Path) -> io::Resu
         if !has(&fields, "content-security-policy") {
             fields.push((
                 "Content-Security-Policy".into(),
-                "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self' https:; frame-ancestors 'self'".into(),
+                "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self' https:; frame-ancestors 'self'".into(),
             ));
         }
     }
@@ -2649,7 +2649,7 @@ mod reply_tests {
         let w = sent(Reply::html("<p>x</p>"), std::path::Path::new("."));
         let field = |n: &str| w.fields.iter().find(|(k, _)| k.eq_ignore_ascii_case(n)).map(|(_, v)| v.clone());
         assert_eq!(field("X-Frame-Options").as_deref(), Some("SAMEORIGIN"));
-        assert!(field("Content-Security-Policy").is_some_and(|v| v.contains("script-src 'self';")));
+        assert!(field("Content-Security-Policy").is_some_and(|v| v.contains("script-src 'self' 'wasm-unsafe-eval';")));
         assert!(field("Referrer-Policy").is_some());
         let w = sent(Reply::text("x"), std::path::Path::new("."));
         assert!(!w.fields.iter().any(|(k, _)| k == "Content-Security-Policy"), "not on plain text");
