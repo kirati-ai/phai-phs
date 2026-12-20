@@ -48,6 +48,8 @@ pub const TEXTS: &[&str] = &[
     "class",
     "function",
     "คล\u{e34}กไฟล\u{e4c}ในตารางเพ\u{e37}\u{e48}อด\u{e39}โค\u{e49}ดและจ\u{e38}ดท\u{e35}\u{e48}ต\u{e49}องด\u{e39}",
+    "เพ\u{e34}\u{e48}ม pattern",
+    "ร\u{e48}าง pattern ของฟ\u{e31}งก\u{e4c}ช\u{e31}นท\u{e35}\u{e48} phs ย\u{e31}งไม\u{e48}ม\u{e35}ในไฟล\u{e4c}น\u{e35}\u{e49} ลงใน phs-patterns.json ของเว\u{e47}บ แล\u{e49}วเป\u{e34}ดไฟล\u{e4c}น\u{e31}\u{e49}นให\u{e49}เต\u{e34}ม then",
     "บ\u{e31}นท\u{e36}ก",
     "‹ กล\u{e31}บ",
     "หย\u{e38}ด",
@@ -65,14 +67,15 @@ const ID_TO_CHANGED: i32 = 1003;
 const ID_TO_BROWSE_CLICKED: i32 = 1004;
 const ID_DB_KIND_CHANGED: i32 = 1005;
 const ID_START_CLICKED: i32 = 1006;
-const ID_SHOW_LOG_CLICKED: i32 = 1007;
-const ID_BACK_CLICKED: i32 = 1008;
-const ID_STOP_CLICKED: i32 = 1009;
-const ID_OPEN_OUT_CLICKED: i32 = 1010;
-const ID_OPEN_REPORT_CLICKED: i32 = 1011;
-const ID_STUDIO_CLICKED: i32 = 1012;
-const ID_GET_STUDIO_CLICKED: i32 = 1013;
-const ID_PUMP_TICKED: i32 = 1014;
+const ID_ADD_PATTERN_CLICKED: i32 = 1007;
+const ID_SHOW_LOG_CLICKED: i32 = 1008;
+const ID_BACK_CLICKED: i32 = 1009;
+const ID_STOP_CLICKED: i32 = 1010;
+const ID_OPEN_OUT_CLICKED: i32 = 1011;
+const ID_OPEN_REPORT_CLICKED: i32 = 1012;
+const ID_STUDIO_CLICKED: i32 = 1013;
+const ID_GET_STUDIO_CLICKED: i32 = 1014;
+const ID_PUMP_TICKED: i32 = 1015;
 const ID_TOOLBAR: i32 = 1999;
 const CONTROL_HEADING: i32 = 2000;
 const CONTROL_SUBHEADING: i32 = 2001;
@@ -108,16 +111,17 @@ const CONTROL_WORK: i32 = 2030;
 const CONTROL_WORK_NOTE: i32 = 2031;
 const CONTROL_FILES: i32 = 2032;
 const CONTROL_DETAIL: i32 = 2033;
-const CONTROL_SHOW_LOG: i32 = 2034;
-const CONTROL_CODE: i32 = 2035;
-const CONTROL_LOG: i32 = 2036;
-const CONTROL_BACK: i32 = 2037;
-const CONTROL_STOP: i32 = 2038;
-const CONTROL_OPEN_OUT: i32 = 2039;
-const CONTROL_OPEN_REPORT: i32 = 2040;
-const CONTROL_STUDIO: i32 = 2041;
-const CONTROL_GET_STUDIO: i32 = 2042;
-const CONTROL_PUMP: i32 = 2043;
+const CONTROL_ADD_PATTERN: i32 = 2034;
+const CONTROL_SHOW_LOG: i32 = 2035;
+const CONTROL_CODE: i32 = 2036;
+const CONTROL_LOG: i32 = 2037;
+const CONTROL_BACK: i32 = 2038;
+const CONTROL_STOP: i32 = 2039;
+const CONTROL_OPEN_OUT: i32 = 2040;
+const CONTROL_OPEN_REPORT: i32 = 2041;
+const CONTROL_STUDIO: i32 = 2042;
+const CONTROL_GET_STUDIO: i32 = 2043;
+const CONTROL_PUMP: i32 = 2044;
 
 /// The window and every control in it, by the ids the form gives them.
 pub struct MainWindowUi {
@@ -225,6 +229,9 @@ pub struct MainWindowUi {
     /// The Label `detail` on this window: `ui.detail.` lists what it can do.
     /// ไทย: Label ชื่อ detail บนหน้าต่างนี้ - พิมพ์ ui.detail. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
     pub detail: phai_ui::ctl::Label,
+    /// The Button `add_pattern` on this window: `ui.add_pattern.` lists what it can do.
+    /// ไทย: Button ชื่อ add_pattern บนหน้าต่างนี้ - พิมพ์ ui.add_pattern. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
+    pub add_pattern: phai_ui::ctl::Button,
     /// The Button `show_log` on this window: `ui.show_log.` lists what it can do.
     /// ไทย: Button ชื่อ show_log บนหน้าต่างนี้ - พิมพ์ ui.show_log. แล้วเลือกได้ว่ามันทำอะไรได้บ้าง
     pub show_log: phai_ui::ctl::Button,
@@ -269,6 +276,7 @@ pub trait MainWindowEvents {
     fn to_browse_clicked(&mut self, ui: &MainWindowUi) {}
     fn db_kind_changed(&mut self, ui: &MainWindowUi) {}
     fn start_clicked(&mut self, ui: &MainWindowUi) {}
+    fn add_pattern_clicked(&mut self, ui: &MainWindowUi) {}
     fn show_log_clicked(&mut self, ui: &MainWindowUi) {}
     fn back_clicked(&mut self, ui: &MainWindowUi) {}
     fn stop_clicked(&mut self, ui: &MainWindowUi) {}
@@ -513,7 +521,13 @@ impl MainWindowUi {
         let detail = win::label(hwnd, t("คล\u{e34}กไฟล\u{e4c}ในตารางเพ\u{e37}\u{e48}อด\u{e39}โค\u{e49}ดและจ\u{e38}ดท\u{e35}\u{e48}ต\u{e49}องด\u{e39}"), CONTROL_DETAIL, font);
         win::set_css(detail, "hint", "detail");
         win::show_on_page(detail, false);
-        layout.add(detail, Item { bounds: Rect::new(24, 404, 600, 22), dock: Dock::None, anchor: Anchor { left: true, top: true, right: true, bottom: false } });
+        layout.add(detail, Item { bounds: Rect::new(24, 404, 480, 22), dock: Dock::None, anchor: Anchor { left: true, top: true, right: true, bottom: false } });
+        let add_pattern = win::button(hwnd, t("เพ\u{e34}\u{e48}ม pattern"), CONTROL_ADD_PATTERN, font, false);
+        win::set_css(add_pattern, "", "add_pattern");
+        phai_ui::props::tooltip(add_pattern, t("ร\u{e48}าง pattern ของฟ\u{e31}งก\u{e4c}ช\u{e31}นท\u{e35}\u{e48} phs ย\u{e31}งไม\u{e48}ม\u{e35}ในไฟล\u{e4c}น\u{e35}\u{e49} ลงใน phs-patterns.json ของเว\u{e47}บ แล\u{e49}วเป\u{e34}ดไฟล\u{e4c}น\u{e31}\u{e49}นให\u{e49}เต\u{e34}ม then"));
+        win::set_held(add_pattern, true);
+        win::show_on_page(add_pattern, false);
+        layout.add(add_pattern, Item { bounds: Rect::new(512, 402, 116, 26), dock: Dock::None, anchor: Anchor { left: false, top: true, right: true, bottom: false } });
         let show_log = win::button(hwnd, t("บ\u{e31}นท\u{e36}ก"), CONTROL_SHOW_LOG, font, false);
         win::set_css(show_log, "", "show_log");
         win::show_on_page(show_log, false);
@@ -595,6 +609,7 @@ impl MainWindowUi {
             work_note: phai_ui::ctl::Label(work_note),
             files: phai_ui::ctl::Grid(files),
             detail: phai_ui::ctl::Label(detail),
+            add_pattern: phai_ui::ctl::Button(add_pattern),
             show_log: phai_ui::ctl::Button(show_log),
             code: phai_ui::ctl::TextBox(code),
             log: phai_ui::ctl::TextBox(log),
@@ -787,6 +802,8 @@ impl MainWindowUi {
         win::set_text(self.hard_caption, t("จ\u{e38}ดน\u{e35}\u{e49}ต\u{e49}องด\u{e39}"));
         win::set_text(self.work_note, t("กำล\u{e31}งเตร\u{e35}ยม..."));
         win::set_text(self.detail, t("คล\u{e34}กไฟล\u{e4c}ในตารางเพ\u{e37}\u{e48}อด\u{e39}โค\u{e49}ดและจ\u{e38}ดท\u{e35}\u{e48}ต\u{e49}องด\u{e39}"));
+        win::set_text(self.add_pattern, t("เพ\u{e34}\u{e48}ม pattern"));
+        phai_ui::props::tooltip(self.add_pattern.hwnd(), t("ร\u{e48}าง pattern ของฟ\u{e31}งก\u{e4c}ช\u{e31}นท\u{e35}\u{e48} phs ย\u{e31}งไม\u{e48}ม\u{e35}ในไฟล\u{e4c}น\u{e35}\u{e49} ลงใน phs-patterns.json ของเว\u{e47}บ แล\u{e49}วเป\u{e34}ดไฟล\u{e4c}น\u{e31}\u{e49}นให\u{e49}เต\u{e34}ม then"));
         win::set_text(self.show_log, t("บ\u{e31}นท\u{e36}ก"));
         win::set_text(self.back, t("‹ กล\u{e31}บ"));
         win::set_text(self.stop, t("หย\u{e38}ด"));
@@ -832,6 +849,7 @@ impl MainWindowUi {
             win::show_on_page(self.work_note, page == 1);
             win::show_on_page(self.files, page == 1);
             win::show_on_page(self.detail, page == 1);
+            win::show_on_page(self.add_pattern, page == 1);
             win::show_on_page(self.show_log, page == 1);
             win::show_on_page(self.code, page == 1);
             win::show_on_page(self.log, page == 1);
@@ -868,6 +886,7 @@ extern "system" fn proc_<E: MainWindowEvents + 'static>(hwnd: HWND, msg: u32, w:
                 CONTROL_TO_BROWSE if code == 0 => events.to_browse_clicked(ui),
                 CONTROL_DB_KIND if code == 1 => events.db_kind_changed(ui), // CBN_SELCHANGE
                 CONTROL_START if code == 0 => events.start_clicked(ui),
+                CONTROL_ADD_PATTERN if code == 0 => events.add_pattern_clicked(ui),
                 CONTROL_SHOW_LOG if code == 0 => events.show_log_clicked(ui),
                 CONTROL_BACK if code == 0 => events.back_clicked(ui),
                 CONTROL_STOP if code == 0 => events.stop_clicked(ui),

@@ -313,8 +313,19 @@ kind = "label"
 id = "detail"
 text = "คลิกไฟล์ในตารางเพื่อดูโค้ดและจุดที่ต้องดู"
 class = "hint"
-bounds = [24, 404, 600, 22]
+bounds = [24, 404, 480, 22]
 anchor = "left top right"
+page = 1
+
+[[control]]
+kind = "button"
+id = "add_pattern"
+text = "เพิ่ม pattern"
+tooltip = "ร่าง pattern ของฟังก์ชันที่ phs ยังไม่มีในไฟล์นี้ ลงใน phs-patterns.json ของเว็บ แล้วเปิดไฟล์นั้นให้เติม then"
+visible = false
+bounds = [512, 402, 116, 26]
+anchor = "top right"
+on_click = "add_pattern_clicked"
 page = 1
 
 [[control]]

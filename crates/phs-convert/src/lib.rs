@@ -110,6 +110,9 @@ pub struct Hard {
     pub what: String,
     /// The PHP on that line, as written (trimmed, at most 200 characters), to show the person.
     pub code: String,
+    /// A function phs::php does not have, and how many arguments the call gives: a pattern can
+    /// be drafted for it (`patterns::add_drafts`).
+    pub missing: Option<(String, usize)>,
 }
 
 /// One file read.
@@ -177,9 +180,9 @@ fn parse_file(path: &Path) -> (FileReport, String, Option<Vec<Stmt>>) {
 }
 
 /// What the converter cannot make in a file's code (after the patterns changed it).
-fn look_file(r: &mut FileReport, text: &str, stmts: &[Stmt]) {
+fn look_file(r: &mut FileReport, text: &str, stmts: &[Stmt], declared: &std::collections::HashSet<String>) {
     r.template = stmts.iter().any(|s| matches!(&s.s, S::Html(h) if !h.trim().is_empty()));
-    let mut v = Look { hard: Vec::new(), classes: 0, functions: 0 };
+    let mut v = Look { declared, hard: Vec::new(), classes: 0, functions: 0 };
     v.stmts(stmts);
     r.hard = v.hard;
     // the code itself beside each, for the person who looks
@@ -201,7 +204,7 @@ pub fn read_file(path: &Path) -> FileReport {
     if let Some(mut st) = stmts {
         let declared = patterns::declared_functions([st.as_slice()]);
         patterns::Patterns::builtin().apply(&mut st, &declared, &mut Default::default());
-        look_file(&mut r, &text, &st);
+        look_file(&mut r, &text, &st, &declared);
     }
     r
 }
@@ -225,7 +228,7 @@ pub fn read_site(root: &Path, platform: Option<platform::Platform>, with_vendor:
     for (mut r, text, stmts) in parsed.drain(..) {
         if let Some(mut st) = stmts {
             pats.apply(&mut st, &declared, &mut patterns_used);
-            look_file(&mut r, &text, &st);
+            look_file(&mut r, &text, &st, &declared);
         }
         files.push(r);
     }
@@ -233,7 +236,9 @@ pub fn read_site(root: &Path, platform: Option<platform::Platform>, with_vendor:
 }
 
 /// Walks what was read for what the converter cannot make by itself.
-struct Look {
+struct Look<'a> {
+    /// The functions the site declares itself (short, lowercase): never missing.
+    declared: &'a std::collections::HashSet<String>,
     hard: Vec<Hard>,
     classes: usize,
     functions: usize,
@@ -252,9 +257,9 @@ const HARD_CALLS: &[(&str, &str)] = &[
     ("assert", "assert กับสตริง: โค้ดอยู่ในสตริง / assert with a string: code in a string"),
 ];
 
-impl Look {
+impl Look<'_> {
     fn say(&mut self, line: u32, what: impl Into<String>) {
-        self.hard.push(Hard { line, what: what.into(), code: String::new() });
+        self.hard.push(Hard { line, what: what.into(), code: String::new(), missing: None });
     }
 
     fn stmts(&mut self, list: &[Stmt]) {
@@ -392,6 +397,16 @@ impl Look {
                 match &**func {
                     E::Name(n) => {
                         let bare = n.rsplit('\\').next().unwrap_or(n).to_ascii_lowercase();
+                        // a function phs does not have yet: it throws when the site runs, until a
+                        // pattern says what it becomes (one at most per line and name)
+                        if !HARD_CALLS.iter().any(|(f, _)| *f == bare) && !self.declared.contains(&bare) && code::lacks(&bare) && !self.hard.iter().any(|h| h.line == l && h.missing.as_ref().is_some_and(|(m, _)| *m == bare)) {
+                            self.hard.push(Hard {
+                                line: l,
+                                what: format!("ยังไม่มี pattern: {bare}() phs ยังไม่มี / no pattern yet: phs has no {bare}()"),
+                                code: String::new(),
+                                missing: Some((bare.clone(), args.len())),
+                            });
+                        }
                         if let Some((_, why)) = HARD_CALLS.iter().find(|(f, _)| *f == bare) {
                             let one_arg_parse_str = bare != "parse_str" || args.len() == 1;
                             let string_assert = bare != "assert" || matches!(args.first().map(|a| &a.value), Some(E::Str(_) | E::Interp(_)));

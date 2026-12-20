@@ -181,6 +181,8 @@ struct JsonReader<'a> {
     i: usize,
     line: u32,
     depth: usize,
+    /// Where the top object's `"patterns": [...]` closes (its `]`), for drafts added to it.
+    patterns_close: Option<usize>,
 }
 
 impl JsonReader<'_> {
@@ -233,6 +235,7 @@ impl JsonReader<'_> {
                 Json::Arr(items)
             }
             Some(b'{') => {
+                let top = self.depth == 0;
                 self.i += 1;
                 self.depth += 1;
                 let mut items: Vec<(String, u32, Json)> = Vec::new();
@@ -256,6 +259,9 @@ impl JsonReader<'_> {
                         }
                         self.i += 1;
                         let (vline, v) = self.value()?;
+                        if top && k == "patterns" && matches!(v, Json::Arr(_)) {
+                            self.patterns_close = Some(self.i - 1);
+                        }
                         items.push((k, vline, v));
                         self.space();
                         match self.b.get(self.i) {
@@ -353,7 +359,7 @@ impl JsonReader<'_> {
 pub fn read(file: &str, text: &str) -> Result<Vec<Pattern>, String> {
     let at = |line: u32, msg: &str| format!("{file}:{line}: {msg}");
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let mut r = JsonReader { b: text.as_bytes(), i: 0, line: 1, depth: 0 };
+    let mut r = JsonReader { b: text.as_bytes(), i: 0, line: 1, depth: 0, patterns_close: None };
     let (_, top) = r.value().map_err(|(l, m)| at(l, &m))?;
     r.space();
     if r.i != r.b.len() {
@@ -415,7 +421,7 @@ pub fn read(file: &str, text: &str) -> Result<Vec<Pattern>, String> {
         let (wline, when) = when.ok_or_else(|| at(line, &format!("{id}: ไม่มี \"when\" / no \"when\"")))?;
         let (tline, then) = then.ok_or_else(|| at(line, &format!("{id}: ไม่มี \"then\" / no \"then\"")))?;
         if then.trim().is_empty() {
-            return Err(at(tline, &format!("{id}: \"then\" ว่าง / \"then\" is empty")));
+            return Err(at(tline, &format!("{id}: \"then\" ว่าง: เติม PHP ที่ phs มีที่จะใช้แทน / \"then\" is empty: fill in what it becomes")));
         }
         let when = crate::parse::parse_expr(&when, 1).map_err(|e| at(wline, &format!("{id}: when: {}", e.msg)))?;
         let then = crate::parse::parse_expr(&then, 1).map_err(|e| at(tline, &format!("{id}: then: {}", e.msg)))?;
@@ -423,6 +429,91 @@ pub fn read(file: &str, text: &str) -> Result<Vec<Pattern>, String> {
         out.push(Pattern { id, when, then, why, example, at: format!("{file}:{line}"), in_order });
     }
     Ok(out)
+}
+
+/// A pattern to be written for a function phs lacks: its name, how many arguments the site's
+/// call gives, and where it is (`index.php:6`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Draft {
+    pub name: String,
+    pub args: usize,
+    pub at: String,
+}
+
+fn json_str(s: &str) -> String {
+    let mut o = String::from('"');
+    for c in s.chars() {
+        match c {
+            '"' => o.push_str("\\\""),
+            '\\' => o.push_str("\\\\"),
+            '\n' => o.push_str("\\n"),
+            c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
+            c => o.push(c),
+        }
+    }
+    o.push('"');
+    o
+}
+
+/// The site's `phs-patterns.json` (`existing`, or none yet) with a pattern added for each draft
+/// whose id is not there: `then` left empty for the person to fill (until then the file says
+/// so with its line, and the converter stops on it). What is in the file stays as written.
+/// Gives the new text and how many were added; a file that is not JSON is not touched.
+pub fn add_drafts(existing: Option<&str>, drafts: &[Draft]) -> Result<(String, usize), String> {
+    let entry = |d: &Draft| {
+        let slots: Vec<String> = (1..=d.args.min(32)).map(|i| format!("$a{i}")).collect();
+        format!(
+            "    {{\n      \"id\": {},\n      \"when\": {},\n      \"then\": \"\",\n      \"why\": {}\n    }}",
+            json_str(&d.name),
+            json_str(&format!("{}({})", d.name, slots.join(", "))),
+            json_str(&d.at)
+        )
+    };
+    let Some(text) = existing.filter(|t| !t.trim().is_empty()) else {
+        let mut seen: Vec<&str> = Vec::new();
+        let list: Vec<String> = drafts.iter().filter(|d| !seen.contains(&d.name.as_str()) && { seen.push(&d.name); true }).map(entry).collect();
+        let n = list.len();
+        return Ok((format!("{{\n  \"language\": \"php\",\n  \"patterns\": [\n{}\n  ]\n}}\n", list.join(",\n")), n));
+    };
+    let body = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let mut r = JsonReader { b: body.as_bytes(), i: 0, line: 1, depth: 0, patterns_close: None };
+    let (_, top) = r.value().map_err(|(l, m)| format!("{SITE_FILE}:{l}: {m}"))?;
+    let (Json::Obj(fields), Some(close)) = (top, r.patterns_close) else {
+        return Err(format!("{SITE_FILE}: ไม่มี \"patterns\": [...] / no \"patterns\": [...]"));
+    };
+    let mut ids: Vec<String> = Vec::new();
+    let mut had = 0;
+    for (k, _, v) in fields {
+        if let (true, Json::Arr(items)) = (k == "patterns", v) {
+            had = items.len();
+            for (_, it) in items {
+                if let Json::Obj(f) = it {
+                    for (k, _, v) in f {
+                        if let (true, Json::Str(id)) = (k == "id", v) {
+                            ids.push(id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut list = Vec::new();
+    for d in drafts {
+        if !ids.contains(&d.name) {
+            ids.push(d.name.clone());
+            list.push(entry(d));
+        }
+    }
+    if list.is_empty() {
+        return Ok((text.to_string(), 0));
+    }
+    let skip = text.len() - body.len();
+    let at = skip + close;
+    // the new ones after the last item, before the `]`
+    let before = text[..at].trim_end();
+    let sep = if had > 0 { "," } else { "" };
+    let out = format!("{before}{sep}\n{}\n  {}", list.join(",\n"), &text[at..]);
+    Ok((out, list.len()))
 }
 
 /// The slots `when` has (one and rest), in order; checks the pattern's shape. Ok(true): `then`
@@ -1177,6 +1268,35 @@ mod tests {
         // deep nesting is refused, not a stack overflow
         let deep = format!("{{\"about\": {}{}}}", "[".repeat(10_000), "]".repeat(10_000));
         assert!(read("t.json", &deep).unwrap_err().contains("ลึกเกิน"));
+    }
+
+    #[test]
+    fn drafts_go_into_the_sites_file() {
+        let d = |n: &str, a: usize, at: &str| Draft { name: n.into(), args: a, at: at.into() };
+        // a new file: each name once; readable, and then says the empty `then` with its line
+        let (t, n) = add_drafts(None, &[d("mysql_query", 2, "index.php:6"), d("mysql_query", 1, "a.php:1"), d("each", 1, "b\\\"x.php:2")]).unwrap();
+        assert_eq!(n, 2);
+        let e = read(SITE_FILE, &t).unwrap_err();
+        assert!(e.starts_with("phs-patterns.json:7: mysql_query: \"then\" ว่าง"), "{e}\n{t}");
+        // filled in, it is used
+        let filled = t.replacen("\"then\": \"\"", "\"then\": \"is_null($a1)\"", 2);
+        let list = read(SITE_FILE, &filled).unwrap();
+        assert_eq!(list.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["mysql_query", "each"]);
+        assert_eq!(list[1].why, "b\\\"x.php:2");
+        // added to it again: only what is not there, what the person wrote kept
+        let (t2, n) = add_drafts(Some(&filled), &[d("mysql_query", 2, "c.php:1"), d("ereg_x", 0, "c.php:2")]).unwrap();
+        assert_eq!(n, 1);
+        assert!(t2.starts_with(&filled[..filled.rfind(']').unwrap() - 4]), "{t2}");
+        assert!(t2.contains("\"when\": \"ereg_x()\"") && t2.contains("is_null($a1)"));
+        let (t3, n) = add_drafts(Some(&t2), &[d("ereg_x", 0, "c.php:2")]).unwrap();
+        assert_eq!((n, t3.as_str()), (0, t2.as_str()));
+        // an empty list, a BOM, other keys kept
+        let (t4, _) = add_drafts(Some("\u{feff}{\"about\": \"x\", \"patterns\": []}"), &[d("f", 1, "a:1")]).unwrap();
+        assert!(t4.starts_with("\u{feff}{\"about\": \"x\", \"patterns\": [\n    {"), "{t4}");
+        assert!(read(SITE_FILE, &t4).unwrap_err().contains("\"then\" ว่าง"));
+        // not JSON, or no list: not touched, said where
+        assert!(add_drafts(Some("{\n\"patterns\": [,]}"), &[d("f", 0, "")]).unwrap_err().starts_with("phs-patterns.json:2:"));
+        assert!(add_drafts(Some("{\"x\": 1}"), &[d("f", 0, "")]).unwrap_err().contains("ไม่มี \"patterns\""));
     }
 
     #[test]

@@ -35,6 +35,15 @@ pub struct Spot {
     pub what: String,
 }
 
+/// PHP's functions this writer writes itself (they need the caller's own variables or class).
+pub const WRITTEN_HERE: &[&str] = &["compact", "extract", "func_get_args", "func_num_args", "get_called_class", "get_class"];
+
+/// Whether PHP's function `bare` (short, lowercase) is one phs::php does not have and this
+/// writer does not write: a call to it throws when the site runs. The checker asks the same.
+pub fn lacks(bare: &str) -> bool {
+    !WRITTEN_HERE.contains(&bare) && phs::php::rt::own_function(bare).is_none() && !phs::php::f::knows(bare)
+}
+
 /// A call to a function phs::php does not have: the first seen, for a pattern's draft.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FirstCall {
@@ -2140,7 +2149,7 @@ impl<'w, 'a> Fx<'w, 'a> {
             let call = format!("{path}(&[{}])", a.join(", "));
             return if phs::php::f::throws(&bare) { self.q(&call) } else { call };
         }
-        if !own && !phs::php::f::knows(&bare) {
+        if lacks(&bare) {
             *self.fw.missing.entry(bare.clone()).or_default() += 1;
             let (file, line) = (self.fw.rel.clone(), self.line);
             self.fw.missing_at.entry(bare.clone()).or_insert(FirstCall { file, line, args: args.len() });

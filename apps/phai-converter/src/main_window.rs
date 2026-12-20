@@ -41,6 +41,8 @@ pub struct MainWindow {
     src: PathBuf,
     /// The step shown last (1 check, 2 convert, 3 database).
     step: u8,
+    /// The file the code view shows (its name in the grid).
+    chosen: Option<String>,
 }
 
 /// Which language the source is in, as the box says.
@@ -262,6 +264,9 @@ impl MainWindow {
         let look = self.files.iter().filter(|f| f.error.is_some() || !f.spots.is_empty()).count();
         ui.hard_stat.set_text(&self.files.iter().map(|f| f.spots.len()).sum::<usize>().to_string());
         ui.detail.set_text(&format!("{} ไฟล์ต้องดู จาก {} · คลิกไฟล์เพื่อดูโค้ดและจุดที่ต้องดู", look, self.files.len()));
+        // the grid filled again: no file chosen until one is clicked
+        self.chosen = None;
+        ui.add_pattern.set_visible(false);
     }
 
     /// The writer's remarks added to their files' places (each once).
@@ -321,6 +326,8 @@ impl MainWindow {
             ui.code.select(at, len);
             ui.code.scroll_to_caret();
         }
+        self.chosen = Some(f.file.clone());
+        ui.add_pattern.set_visible(!f.missing.is_empty());
         let why = match (&f.error, f.spots.len()) {
             (Some((l, w)), _) => format!("{}: อ่านไม่ได้ที่บรรทัด {l}: {w}", f.file),
             (None, 0) => format!("{}: แปลงได้ ไม่มีจุดที่ต้องดู", f.file),
@@ -431,6 +438,46 @@ impl MainWindowEvents for MainWindow {
         let name = ui.files.cell(i, 1);
         let Some(f) = self.files.iter().find(|f| f.file == name).cloned() else { return };
         self.show_file(ui, &f);
+    }
+
+    /// The chosen file's calls to functions phs lacks, drafted into the site's phs-patterns.json
+    /// (made when there is none; what is in it kept, an id already there not added again), then
+    /// the file opened for `then` to be filled. Converting again uses them.
+    fn add_pattern_clicked(&mut self, ui: &MainWindowUi) {
+        let Some(f) = self.chosen.as_ref().and_then(|c| self.files.iter().find(|f| f.file == *c)).cloned() else { return };
+        if self.run.is_some() {
+            ui.detail.set_text("รอให้แปลงเสร็จก่อน แล้วจึงเพิ่ม pattern");
+            return;
+        }
+        let drafts: Vec<phs_convert::patterns::Draft> = f.missing.iter().map(|(name, args, line)| phs_convert::patterns::Draft { name: name.clone(), args: *args, at: format!("{}:{line}", f.file) }).collect();
+        let file = self.src.join(phs_convert::patterns::SITE_FILE);
+        let existing = match std::fs::read(&file) {
+            Ok(b) => match String::from_utf8(b) {
+                Ok(t) => Some(t),
+                Err(_) => {
+                    ui.detail.set_text(&format!("{} ไม่ใช่ UTF-8: ไม่ได้แตะ", phs_convert::patterns::SITE_FILE));
+                    return;
+                }
+            },
+            Err(_) => None,
+        };
+        let said = match phs_convert::patterns::add_drafts(existing.as_deref(), &drafts) {
+            Ok((_, 0)) => format!("pattern ของไฟล์นี้อยู่ใน {} แล้ว: เติม then แล้วแปลงใหม่", phs_convert::patterns::SITE_FILE),
+            Ok((text, n)) => match std::fs::write(&file, text) {
+                Ok(()) => format!("เพิ่ม {n} pattern ใน {}: เติม then แล้วแปลงใหม่", phs_convert::patterns::SITE_FILE),
+                Err(e) => {
+                    ui.detail.set_text(&format!("เขียน {} ไม่ได้: {e}", file.display()));
+                    return;
+                }
+            },
+            Err(e) => {
+                ui.detail.set_text(&format!("ไม่ได้แตะ: {e}"));
+                return;
+            }
+        };
+        ui.detail.set_text(&said);
+        self.say(ui, &format!("{said} ({})", file.display()));
+        phai_ui::app::open_with_windows(&file.to_string_lossy());
     }
 
     fn show_log_clicked(&mut self, ui: &MainWindowUi) {

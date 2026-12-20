@@ -41,6 +41,9 @@ pub struct FileRow {
     pub error: Option<(u32, String)>,
     /// Each place: line, why.
     pub spots: Vec<(u32, String)>,
+    /// PHP's functions it calls that phs does not have and no pattern changes: name, how many
+    /// arguments, line (what `เพิ่ม pattern` drafts).
+    pub missing: Vec<(String, usize, u32)>,
 }
 
 impl FileRow {
@@ -213,6 +216,7 @@ pub fn check(src: &Path) -> Checked {
             tis620: f.tis620,
             error: f.error.as_ref().map(|e| (e.line as u32, e.msg.to_string())),
             spots: f.hard.iter().map(|h| (h.line, h.what.clone())).collect(),
+            missing: f.hard.iter().filter_map(|h| h.missing.as_ref().map(|(n, a)| (n.clone(), *a, h.line))).collect(),
         });
     }
     // the site's own phs-patterns.json is wrong: first, with its line (converting stops on it)
@@ -392,6 +396,28 @@ mod tests {
         std::fs::write(d.join("Cargo.toml"), "").unwrap();
         std::fs::write(d.join("site.phj"), "").unwrap();
         assert_eq!(project_file(&d), d.join("site.phj"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_function_phs_lacks_is_a_row_to_draft_from() {
+        let d = std::env::temp_dir().join(format!("phai-converter-missing-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let php = "<?php\nfunction mine($a) { return $a; }\n$r = mysql_query('SELECT 1', $l);\n$s = mine(ereg('a', 'b'));\n$t = strlen('x');\n";
+        std::fs::write(d.join("index.php"), php).unwrap();
+        let c = check(&d);
+        let f = &c.files_rows[0];
+        // mysql_query has no pattern; ereg has one, mine() is the site's, strlen is phs's
+        assert_eq!(f.missing, [("mysql_query".to_string(), 2, 3)]);
+        assert!(f.spots.iter().any(|(l, w)| *l == 3 && w.contains("ยังไม่มี pattern")), "{:?}", f.spots);
+        // drafted, the site's file says the empty then on the next check, and stops nothing else
+        let (text, n) = phs_convert::patterns::add_drafts(None, &[phs_convert::patterns::Draft { name: "mysql_query".into(), args: 2, at: "index.php:3".into() }]).unwrap();
+        assert_eq!(n, 1);
+        std::fs::write(d.join(phs_convert::patterns::SITE_FILE), text).unwrap();
+        let c = check(&d);
+        assert_eq!(c.rows[0].file, "phs-patterns.json");
+        assert!(c.rows[0].what.contains("then"), "{:?}", c.rows[0]);
         let _ = std::fs::remove_dir_all(&d);
     }
 
