@@ -373,6 +373,16 @@ Rust ไม่มี HTTP หรือ TLS ในไลบรารีมาต�
 - นับจุดที่แปลงไม่ได้และ package ที่ไม่มีของแทน ของเว็บจริงทุกเว็บ
 - ความเร็วและหน่วยความจำเทียบ Node เก็บใน bench.md
 
+### 10.9 แปลงเว็บ 3D (Three.js / WebGL) เป็น `.phs`
+
+- **หน้าเว็บฝั่งเบราว์เซอร์:** ย้ายไฟล์ `.html` ทั้งหมดเข้า `pages/` เป็น `.phs` (เช่น `pages/index.phs` → `/`, `pages/play/index.phs` → `/play`) และไม่เหลือ `.html` ใน `public/`
+- **asset ที่ build แล้ว:** วางไฟล์จริง (`css/`, `js/`, `img/`, `data/`, `play/` ที่ไม่มี `.html`) ใน `public/` เท่านั้น; ห้ามใช้ symlink หรือ NTFS junction เพราะ `phs` ปฏิเสธการเดินตามลิงก์ออกนอก `public/`
+- **เมื่อชื่อหน้าชนกัน:** เช่น `play.html` กับ `play/index.html` ทั้งคู่ได้ที่อยู่ `/play` ให้เก็บหน้าหลักไว้ที่ `pages/play/index.phs` และเปลี่ยนชื่ออีกหน้า (เช่น `pages/play-info.phs`)
+- **ข้อควรระวังเรื่องความเร็ว 3D:**
+  - `phs dev` ไม่ได้ตั้ง cache/compression ระดับ production ทำให้การโหลด bundle ใหญ่ครั้งแรก (เช่น `game.js`, `.wasm`, เสียง, แผนที่ JSON) ช้ากว่าปกติ
+  - ฝั่งเบราว์เซอร์ตรวจ `chrome://gpu` ว่า WebGL เป็น Hardware accelerated และใช้ `F12` → Performance/Console ตรวจจังหวะ compile shader หรือ GC
+  - แกน `phai-3d` ขั้น 3D-1 ยังเป็น CPU rasterizer; การเร่งความเร็วด้วย GPU จะต่อ `scene.wgsl` เข้า `phai-gpu` (`wgpu`) ในขั้น 3D-2
+
 ## 11. ทุกภาษาเข้าโครงเดียว
 
 เป้าคือเว็บที่เขียนกันอยู่ทุกวันนี้ทุกภาษา ฝั่ง server เป็น phs ได้ทั้งหมด. ฝั่งหน้าจอ (HTML, CSS, JavaScript, React, Vue ที่ทำงานใน
