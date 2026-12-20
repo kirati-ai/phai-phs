@@ -13,5 +13,8 @@ phs-compile = { path = "../phs-compile" }
 # PHP's functions phs has and where (phs::php::f::rust_path, rt::own_function): the writer calls
 # only those, so its list and phs's never part
 phs = { path = "../phs" }
+# TypeScript and JavaScript sites (convert-blueprint 10): the JavaScript the eraser (src/ts/strip.rs)
+# makes of each file is read by Phai Studio's ECMAScript parser, as it is
+phai-javascript = { path = "../../../phai-studio/crates/phai-javascript" }
 
 [dev-dependencies]

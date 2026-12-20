@@ -11,6 +11,9 @@ pub fn convert(src: &Path, platform: Option<&str>, with_vendor: bool, out: Optio
     if !src.is_dir() {
         return Err(format!("{}: ไม่มีโฟลเดอร์นี้ / no such folder", src.display()));
     }
+    if platform.is_none() && phs_convert::ts::project::is_node_site(src) {
+        return convert_node(src, out);
+    }
     let chosen = match platform {
         Some(name) => Some(Platform::from_name(name).ok_or_else(|| {
             let names: Vec<&str> = Platform::ALL.iter().map(|p| p.name()).collect();
@@ -111,4 +114,80 @@ pub fn convert_db(args: &[String]) -> Result<(), String> {
         Some(1) => Err("phs convert-db: ไม่ครบ ดูด้านบน / not whole: see above".into()),
         _ => Err(format!("phs convert-db: {status}")),
     }
+}
+
+/// A Node site (TypeScript or JavaScript; convert-blueprint 10): read and reported (PHS-ท1).
+fn convert_node(src: &Path, out: Option<&Path>) -> Result<(), String> {
+    let r = phs_convert::ts::read_site(src).ok_or_else(|| format!("{}: อ่าน package.json ไม่ได้ / package.json not read", src.display()))?;
+    let p = &r.project;
+    let shown = |q: &Path| q.strip_prefix(src).unwrap_or(q).display().to_string().replace('\\', "/");
+    println!("phs convert: {}", src.display());
+    println!(
+        "  เว็บ Node / a Node site: {}{} ({})",
+        if p.name.is_empty() { "" } else { &p.name },
+        if p.tsconfig.found { " · TypeScript" } else { "" },
+        p.framework.title()
+    );
+    if !p.framework.ready() {
+        println!("  {} ยังไม่มีชั้นของมันในตัวแปลง (blueprint 10.7) / no layer for it yet", p.framework.title());
+    }
+    match &p.entry {
+        Some(e) => println!("  ไฟล์แรกที่รัน / entry: {} ({})", shown(e), p.entry_why),
+        None => println!("  ไฟล์แรกที่รัน / entry: หาไม่เจอ / not found"),
+    }
+    for pr in &p.problems {
+        println!("  ! {pr}");
+    }
+    let built = r.files.iter().filter(|f| f.built).count();
+    println!(
+        "  ไฟล์ / files: {} ({} บรรทัด / lines), อ่านได้ / read: {}{}",
+        r.files.len(),
+        r.lines(),
+        r.read_ok(),
+        if built > 0 { format!(", build แล้ว ไม่แปลง / built, not converted: {built}") } else { String::new() }
+    );
+    if src.join("node_modules").is_dir() {
+        println!("  node_modules/ ไม่ได้อ่าน (โค้ดของคนอื่น) / not read");
+    }
+    if src.join(".env").is_file() {
+        println!("  .env ไม่ได้เปิดและไม่คัดลอก (มีรหัสผ่าน) เว็บที่แปลงแล้วอ่านตอนรัน / not opened nor copied: read when the site runs");
+    }
+    let bad: Vec<_> = r.files.iter().filter(|f| f.error.is_some()).collect();
+    if !bad.is_empty() {
+        println!("\nอ่านไม่ได้ / not read ({}):", bad.len());
+        for f in &bad {
+            if let Some((line, msg)) = &f.error {
+                println!("  {}:{}: {}", shown(&f.path), line, msg);
+            }
+        }
+    }
+    let hard: usize = r.files.iter().map(|f| f.hard.len()).sum();
+    if hard > 0 {
+        println!("\nจุดนี้ต้องดู / to look at ({hard}):");
+        for f in r.files.iter().filter(|f| !f.hard.is_empty()) {
+            for h in &f.hard {
+                println!("  {}:{}: {}", shown(&f.path), h.line, h.what);
+                println!("      {}", h.code);
+            }
+        }
+    }
+    let known = phs_convert::ts::known_packages();
+    if !r.packages.is_empty() {
+        println!("\npackage ที่โค้ดเรียก / packages the code uses ({}):", r.packages.len());
+        for (name, places) in &r.packages {
+            match known.iter().find(|k| &k.name == name) {
+                Some(k) => println!("  {name}: มีของแทน / replaced by {} ({})", k.with, k.stage),
+                None => {
+                    println!("  {name}: ยังไม่มีของแทน ทุกที่ที่เรียก / no replacement yet, every place:");
+                    for (f, line) in places {
+                        println!("      {}:{}", shown(f), line);
+                    }
+                }
+            }
+        }
+    }
+    if out.is_some() {
+        println!("\nยังไม่เขียน: ตัวเขียน TypeScript เป็น Rust คือ PHS-ท2 / not written: the TypeScript writer is PHS-ท2");
+    }
+    Ok(())
 }

@@ -34,6 +34,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "phai-javascript"
+version = "0.1.0"
+
+[[package]]
 name = "phai-sys"
 version = "1.0.0"
 
@@ -86,6 +90,7 @@ version = "0.3.2"
 name = "phs-convert"
 version = "0.3.2"
 dependencies = [
+ "phai-javascript",
  "phs",
  "phs-compile",
 ]

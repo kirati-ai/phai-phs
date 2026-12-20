@@ -17,6 +17,7 @@ pub mod out;
 pub mod clock;
 pub mod code;
 pub mod patterns;
+pub mod ts;
 
 use std::path::{Path, PathBuf};
 
