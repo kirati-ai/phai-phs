@@ -245,7 +245,7 @@ Every confirmed vulnerability gets a test that attacks it before it is fixed, th
   Running it again with a newer package upgrades in place and never writes over settings; `sh install.sh --uninstall` takes away only what it put (`--purge` sites and data too).
 - **Windows** x86_64: unzip `phs-0.3.2-windows-x86_64.zip` and put the folder on PATH (keep `src` beside `phs.exe`) (a setup.exe waits on Phai Studio: phai-studio docs/requests.md).
 
-Every page a PHS site serves carries a small signature at its end, "This page was made by PHS in X ms · how it is measured": PHS's default, not a term of the licence (NOTICE).
+Every page a PHS site serves carries a small signature at its end, "This page was made by PHS in X ms · how it is measured": PHS's default, not a term of the licence (NOTICE). A site switches it off in its `Cargo.toml`: `signature = false` under `[package.metadata.phs]`.
 
 ```
 phs new myshop          create a new site

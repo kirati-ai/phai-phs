@@ -226,10 +226,14 @@ pub struct Site {
     /// Which build this is, written as `BUILD` (`phs::Build`): its id and when it was first
     /// built (phs fills it in; `None` writes an empty one).
     pub build: Option<(String, i64)>,
+    /// The site switched PHS's signature off: its `Cargo.toml` says `signature = false` under
+    /// `[package.metadata.phs]` ([`signature_setting`]). Written into `SITE.sign` as `on: false`.
+    pub no_signature: bool,
 }
 
-/// The scheme of PHS's signature this compiler writes: the same as `phs::sign::SCHEME`, or the
-/// runtime refuses the site (apps/phs/tests checks the two agree).
+/// The scheme of what this compiler writes into `SITE.sign`: the same as `phs::sign::SCHEME`, or
+/// the runtime refuses the site, as its code and the runtime would not agree (apps/phs/tests
+/// checks the two agree).
 pub const SIGN_SCHEME: u32 = 1;
 
 fn rel(root: &Path, p: &Path) -> String {
@@ -264,9 +268,45 @@ pub fn is_form_code(path: &Path) -> bool {
     path.with_file_name(format!("{stem}.phf")).is_file()
 }
 
-/// Finds the pages, parts and layouts of the site in `root`.
+/// The site's own setting of PHS's signature, from its `Cargo.toml`'s text: `signature = true`
+/// or `false` under `[package.metadata.phs]`; on when it says nothing (the default for every
+/// site). Any other value is an error, so a typo never switches it the wrong way unseen.
+pub fn signature_setting(cargo_toml: &str) -> std::result::Result<bool, (String, String)> {
+    let mut inside = false;
+    for line in cargo_toml.lines() {
+        let line = line.split('#').next().unwrap_or("").trim();
+        if line.starts_with('[') {
+            inside = line == "[package.metadata.phs]";
+            continue;
+        }
+        if !inside {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else { continue };
+        if key.trim() != "signature" {
+            continue;
+        }
+        return match value.trim() {
+            "true" => Ok(true),
+            "false" => Ok(false),
+            v => Err((
+                format!("Cargo.toml [package.metadata.phs] signature = {v}: ใส่ได้แค่ true (แสดงบรรทัด PHS ท้ายหน้า) หรือ false (ไม่แสดง)"),
+                format!("Cargo.toml [package.metadata.phs] signature = {v}: true (PHS's line at the end of each page) or false (none)"),
+            )),
+        };
+    }
+    Ok(true)
+}
+
+/// Finds the pages, parts and layouts of the site in `root`, and its settings.
 pub fn scan(root: &Path) -> Result<Site> {
     let mut site = Site { root: root.to_path_buf(), ..Site::default() };
+    if let Ok(cargo) = std::fs::read_to_string(root.join("Cargo.toml")) {
+        match signature_setting(&cargo) {
+            Ok(on) => site.no_signature = !on,
+            Err((th, en)) => return Err(Error::new(Pos::new(1, 1), th, en).in_file("Cargo.toml")),
+        }
+    }
     let mut files = Vec::new();
     walk(&root.join("pages"), &mut files);
     let mut by_route: BTreeMap<Vec<String>, PageFile> = BTreeMap::new();
@@ -436,8 +476,9 @@ pub fn build(site: &Site, name: &str, release: bool) -> std::result::Result<Buil
     let mut routes = String::new();
     let mut calls = String::new();
     let mut handlers = String::new();
-    // PHS's signature (LICENSE): the pages that are whole documents, and those that carry it
-    // (`SITE.sign`, checked by phs when the site starts: crates/phs/src/sign.rs)
+    // PHS's signature, on unless the site's Cargo.toml switched it off: the pages that are whole
+    // documents, and those that carry `out.sign()` (`SITE.sign`: crates/phs/src/sign.rs; with it
+    // off, `out.sign()` writes nothing)
     let (mut documents, mut signed) = (0u32, 0u32);
 
     // layouts, checked once
@@ -667,10 +708,11 @@ fn open_db() -> phs::Result<Db> {{\n    {open_db}\n}}\n\n\
 fn call(i: usize, req: &mut phs::Request, db: &Db, ans: &mut phs::Answer) -> phs::Result<()> {{\n    match i {{\n{calls}        _ => Err(phs::not_found()),\n    }}\n}}\n\n\
 {handlers}\n\
 /// The site, for `phs::run(phs_site::SITE)`.\n\
-pub const SITE: phs::Site<Db> = phs::Site {{ name: {}, routes: ROUTES, call, open_db, sign: phs::sign::Seal {{ scheme: {SIGN_SCHEME}, documents: {documents}, signed: {signed} }} }};\n",
+pub const SITE: phs::Site<Db> = phs::Site {{ name: {}, routes: ROUTES, call, open_db, sign: phs::sign::Seal {{ scheme: {SIGN_SCHEME}, documents: {documents}, signed: {signed}, on: {} }} }};\n",
         gen::literal(build_id),
         build_at,
-        gen::literal(name)
+        gen::literal(name),
+        !site.no_signature
     );
     built.files.push(("src/phs_site.rs".into(), code));
     if errors.is_empty() {
@@ -819,7 +861,7 @@ impl X { pub fn inner(&self) {} }
         assert!(site_rs.contains("\"GET\" | \"HEAD\" => { let r = page_"));
         assert!(site_rs.contains("phs::Seg::Lit(\"สินค้า\")"));
         // PHS's signature: one page of the four is a whole document (through its layout), and it is signed
-        assert!(site_rs.contains("sign: phs::sign::Seal { scheme: 1, documents: 1, signed: 1 }"), "{site_rs}");
+        assert!(site_rs.contains("sign: phs::sign::Seal { scheme: 1, documents: 1, signed: 1, on: true }"), "{site_rs}");
         let view = &b.files.iter().find(|(f, _)| f == "pages/product/[id]_page.rs").unwrap().1;
         assert_eq!(view.matches("out.sign()?;").count(), 1, "{view}");
         assert!(view.find("out.sign()?;") < view.find("</body>"), "{view}");
@@ -893,5 +935,37 @@ impl X { pub fn inner(&self) {} }
         let site_rs = &b.files.iter().find(|(f, _)| f == "src/phs_site.rs").unwrap().1;
         assert!(site_rs.contains("#[path = \"../pages/a\\\"b_page.rs\"]"), "{site_rs}");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_signature_is_the_site_s_own_setting() {
+        // on unless the site says false
+        assert_eq!(signature_setting(""), Ok(true));
+        assert_eq!(signature_setting("[package]\nname = \"x\"\n[package.metadata.phs]\ntitle = \"C# ร้าน\"\n"), Ok(true));
+        assert_eq!(signature_setting("[package.metadata.phs]\nsignature = false # no line\n"), Ok(false));
+        assert_eq!(signature_setting("[package.metadata.phs]\n  signature=true\n"), Ok(true));
+        // only under [package.metadata.phs]: another section's `signature` is not this one
+        assert_eq!(signature_setting("[package.metadata.phs.deploy]\nsignature = false\n[dependencies]\nsignature = false\n"), Ok(true));
+        assert_eq!(signature_setting("[package.metadata.phs]\n[package.metadata.phs.deploy]\nsignature = false\n"), Ok(true));
+        // a typo never switches it unseen
+        for bad in ["\"false\"", "no", "0", ""] {
+            let (th, en) = signature_setting(&format!("[package.metadata.phs]\nsignature = {bad}\n")).unwrap_err();
+            assert!(th.contains("true") && en.contains("false"), "{bad}");
+        }
+
+        let page = ("pages/index.phs", "<!doctype html><html lang=th><body><h1>ไผ่</h1></body></html>");
+        let off = site(&[("Cargo.toml", "[package]\nname = \"x\"\n\n[package.metadata.phs]\ntitle = \"x\"\nsignature = false\n"), page]);
+        let s = scan(&off).unwrap();
+        assert!(s.no_signature);
+        let site_rs = build(&s, "x", false).unwrap().files.into_iter().find(|(f, _)| f == "src/phs_site.rs").unwrap().1;
+        assert!(site_rs.contains("sign: phs::sign::Seal { scheme: 1, documents: 1, signed: 1, on: false }"), "{site_rs}");
+        let on = site(&[("Cargo.toml", "[package]\nname = \"x\"\n\n[package.metadata.phs]\ntitle = \"x\"\n"), page]);
+        let site_rs = build(&scan(&on).unwrap(), "x", false).unwrap().files.into_iter().find(|(f, _)| f == "src/phs_site.rs").unwrap().1;
+        assert!(site_rs.contains("signed: 1, on: true }"), "{site_rs}");
+        let bad = site(&[("Cargo.toml", "[package.metadata.phs]\nsignature = maybe\n"), page]);
+        assert!(scan(&bad).unwrap_err().to_string().contains("signature = maybe"));
+        for d in [off, on, bad] {
+            let _ = std::fs::remove_dir_all(d);
+        }
     }
 }

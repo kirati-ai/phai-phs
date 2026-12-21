@@ -1863,3 +1863,21 @@ Studio: phai-3d และ phai-javascript เป็น 1.1 หรือ GPL-2.0-
 tests/sign.rs ยังพูดว่า "Phai License 1.1" ไม่ได้แก้ (สั่งไว้ว่าอย่าแก้โค้ดที่บังคับ) งานต่อ: ค่าตั้งของเว็บที่ปิดได้ ผ่าน Seal และ Out
 (2) ข้อยกเว้นนับ crate ของ phai-os (phai-http, phai-tls...) ที่เป็น GPL-2.0-only เข้าไปด้วย NOTICE ของ phai-os ควรมีบรรทัดชี้มาที่นี่
 (3) CHANGELOG ยังไม่มีบรรทัด รอรุ่นถัดไป
+
+## 2026-12-21: ปิดบรรทัดท้ายหน้าได้ `signature = false` (session ของ phai-os ตามที่เจ้านายอนุมัติ)
+
+ทำข้อค้าง (1) ของหัวข้อก่อน: บรรทัดท้ายหน้าเป็นค่าตั้งต้น เว็บปิดใน `Cargo.toml` `[package.metadata.phs] signature = false` (docs/decisions.md 2026-12-21)
+- phs-compile: `site::signature_setting` อ่านค่า (ค่าอื่นนอกจาก true/false เป็น error ตอน scan), `Site.no_signature`, `SITE.sign` มี `on`
+- phs: `Seal { scheme, documents, signed, on }`, `Seal::OFF` สำหรับเว็บที่เขียนเป็นโค้ด; `Wire::signs()` (HttpWire, FcgiWire `.signing()`) ให้ `Out` และ
+  `send_reply` ไม่ใส่บรรทัดเมื่อปิด (`out.sign()` ไม่เขียน); `Seal::check` ปฏิเสธเฉพาะ scheme อื่น ไม่อ้างใบอนุญาต; ข้อความใน sign.rs, out.rs, server.rs, CSS ไม่พูดถึงใบอนุญาต
+- `src/phs_site.rs` ของ website, website/examples/shop*, bench/phs-mem, examples/raan-phai เขียนใหม่ด้วย `phs build` (`phs check` ผ่านทุกตัว)
+  cargo build ของ website ไม่ผ่านบนเครื่องนี้ตอนนี้เพราะ lockfile เห็น phai-gzip สองที่ (D:\Project.Rust\phai-os\vendor\phai-studio ที่ยังไม่ commit ของ phai-os)
+  ไม่เกี่ยวกับงานนี้
+- เทสต์: tests/sign.rs `a_site_that_switched_it_off_runs_without_it`, `only_another_scheme_is_refused`; sign.rs `the_seal`, `a_whole_body`;
+  fastcgi.rs `a_page_signed_or_not_as_the_site_says`; phs-compile site.rs `the_signature_is_the_site_s_own_setting`
+- เอกสาร: NOTICE, README ทั้งสองภาษา, blueprint, docs/phs.md, คู่มือเว็บ manual/start.phs (หัวข้อ "บรรทัดท้ายหน้า")
+- CHANGELOG ยังไม่มีบรรทัด: ไม่มีหมวดรุ่นที่ยังไม่ออก ใส่ตอนออกรุ่นถัดไป
+- ผลเทสต์ (debug, 2026-12-21): phs lib 117/117, tests/sign 7/7, phs-compile 63/63 ผ่าน. ชุดเต็มของ `cargo test -p phs` (tests/server.rs และอื่น ๆ)
+  รันไม่ได้หลังจากนั้น: ตอน 15:27 session อื่นใน phai-os ย้าย phai-http และ crate อื่นไปอ่าน phai-gzip จาก `phai-os/vendor/phai-studio`
+  (ยังไม่ commit, tools/vendor-sync.sh) PHS อ่าน phai-gzip จาก ../phai-studio และอ่าน phai-http ของ phai-os ด้วย path cargo จึงหยุดที่
+  "package collision in the lockfile" ทั้ง workspace: งานต่อ ให้ PHS อ่าน phai-gzip ที่เดียวกับ phai-os (หรือ phai-os คง path เดิม) แล้วรันชุดเต็มอีกครั้ง

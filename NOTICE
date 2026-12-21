@@ -16,12 +16,11 @@ you make with PHS is yours. Changes to PHS itself stay GPL-2.0-only.
 ลายเซ็นท้ายหน้า / The line at the end of each page
 --------------------------------------------------
 บรรทัด "หน้านี้ PHS สร้างใน X มิลลิวินาที · วัดอย่างไร" (crates/phs/src/sign.rs) เป็นค่าตั้งต้นของ PHS ไม่ใช่เงื่อนไขของ
-ใบอนุญาตอีกต่อไป: GPL-2.0 ไม่บังคับให้คงมันไว้ และเว็บปิดมันได้ (วันนี้ PHS ยังไม่มีสวิตช์ปิด และตัวรันยังไม่รันเว็บที่
-compile โดยไม่มีมัน: นั่นเป็นโค้ดที่ยังต้องแก้ ไม่ใช่ข้อห้ามของใบอนุญาต) เราขอบคุณถ้าคุณคงมันไว้
-The line "This page was made by PHS in X ms · how it is measured" (crates/phs/src/sign.rs) is PHS's default, no longer
-a term of the licence: the GPL-2.0 does not require keeping it, and a site may switch it off. (Today PHS has no switch
-yet and its runtime still refuses a site compiled without the line; that is code still to change, not a licence term.)
-Keeping it is welcome.
+ใบอนุญาต: GPL-2.0 ไม่บังคับให้คงมันไว้ เว็บใหม่มีมันเสมอ และเว็บปิดมันได้ใน Cargo.toml ของเว็บเอง
+`[package.metadata.phs]` `signature = false` แล้ว build ใหม่ เราขอบคุณถ้าคุณคงมันไว้
+The line "This page was made by PHS in X ms · how it is measured" (crates/phs/src/sign.rs) is PHS's default, not a
+term of the licence: the GPL-2.0 does not require keeping it. Every new site has it; a site switches it off in its own
+Cargo.toml, `signature = false` under `[package.metadata.phs]`, then builds again. Keeping it is welcome.
 
 รุ่นที่ออกไปก่อน / Releases made before
 ---------------------------------------

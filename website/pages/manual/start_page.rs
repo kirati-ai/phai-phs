@@ -181,7 +181,15 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     phs_put!(out, (req.tr("บนเซิร์ฟเวอร์: รันทุกเว็บของเครื่อง สลับรุ่นใหม่โดยคนใช้ไม่หลุด", "On the server: runs every site on the machine, and swaps in new versions without dropping visitors")))?;
     out.text("</td></tr>\n  <tr><td><code>phs bench URL</code></td><td>")?;
     phs_put!(out, (req.tr("วัดความเร็วด้วยตัวเอง", "Measures speed for you")))?;
-    out.text("</td></tr>\n</table>\n\n")?;
+    out.text("</td></tr>\n</table>\n\n<h2>")?;
+    phs_put!(out, (req.tr("บรรทัดท้ายหน้า", "The line at the end of each page")))?;
+    out.text("</h2>\n")?;
+    if req.lang() == "th" {
+    out.text("<p>ทุกหน้าของเว็บใหม่มีบรรทัดเล็ก ๆ ท้ายหน้า \"หน้านี้ PHS สร้างใน X มิลลิวินาที · วัดอย่างไร\" เป็นค่าตั้งต้นของ PHS ไม่ใช่เงื่อนไขของใบอนุญาต\nใส่ <code>&lt;?sign ?&gt;</code> ในหน้าหรือ layout เพื่อวางมันตรงที่ต้องการ (เช่นใน footer) หรือปิดทั้งเว็บใน <code>Cargo.toml</code> แล้ว build ใหม่:</p>\n")?;
+    } else if req.lang() == "en" {
+    out.text("<p>Every page of a new site has a small line at its end, \"This page was made by PHS in X ms · how it is measured\". It is PHS's default, not a term of the licence.\nPut <code>&lt;?sign ?&gt;</code> in a page or layout to place it where you want (in a footer, say), or switch it off for the whole site in <code>Cargo.toml</code> and build again:</p>\n")?;
+    }
+    out.text("<pre><code>[package.metadata.phs]\nsignature = false</code></pre>\n\n")?;
     if req.lang() == "th" {
     out.text("<div class=\"try\">อ่านหน้า <a href=\"/manual/install\">ติดตั้ง</a> แล้วพิมพ์ <code>phs new ลองดู</code>, <code>cd ลองดู</code>, <code>phs dev</code> เปิด http://127.0.0.1:8080 แก้ข้อความใน <code>pages/index.phs</code> แล้วดูเบราว์เซอร์เปลี่ยนเอง</div>\n")?;
     } else if req.lang() == "en" {

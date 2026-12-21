@@ -33,9 +33,9 @@ pub enum Node {
     Csrf(bool),
     /// ` nonce="..."` inside a `<script>` start tag.
     Nonce,
-    /// PHS's signature (crates/phs/src/sign.rs, LICENSE): just before the last `</body>` of a
-    /// page or layout that is a whole document, else at its end. Always: there is no way to
-    /// leave it out.
+    /// PHS's signature (crates/phs/src/sign.rs): just before the last `</body>` of a page or
+    /// layout that is a whole document, else at its end. Always written; at run time it is the
+    /// line, or nothing on a site whose `Cargo.toml` says `signature = false`.
     Sign,
     /// `<?sign ?>`: the signature where the site puts it (a part or a layout may hold it).
     SignHere(Pos),
