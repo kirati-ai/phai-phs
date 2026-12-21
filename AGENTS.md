@@ -74,6 +74,15 @@ Rules of this repository:
   `phai_ui::license` (its name, the signature, the whole text), never words of its own. Parts by others keep their
   own licences in NOTICE / LICENSES. Releases made before carry the licence they had (1.0, which let anyone change and share, until 2026-12-18). Never call a Phai project
   "open source" (it is free, not OSI open source). Website copy never names other products to compare.
+  **Except Phai OS** (the owner, 2026-12-21: "Phai OS ใช้ license เหมือนๆ กับ alpine เลย จะดีกว่า แค่ OS", "ทั้ง kernel rust
+  ด้วย ก็ได้นะ เผื่อจะมีคนมาช่วยเขียน"): the whole of phai-os (Server, Desktop and the Rust kernel) is under **GPL-2.0-only**,
+  as the Linux world is, so people can come and help; its `LICENSE` is the GPL-2.0 text (Studio's `LICENSES/GPL-2.0-only.txt`)
+  and its Cargo.toml says `license = "GPL-2.0-only"`. The crates of other Phai repositories that Phai OS compiles in (Studio's
+  phai-ui, phai-surface and the rest, phai-sql, PHS's phs crates; each repository's NOTICE names them) are **the Phai License
+  1.1 or GPL-2.0-only, at your choice** (their Cargo.toml `license = "LicenseRef-Phai-1.1 OR GPL-2.0-only"`); the rest of
+  those repositories stays 1.1. Phai OS's programs show GPL-2.0 in their About through
+  `phai_ui::license::of(env!("CARGO_PKG_LICENSE"))`. The GPL grants the code, not the name: "ไผ่ / Phai" and its marks stay
+  the owner's (phai-os NOTICE). Phai OS may be called open source (โอเพนซอร์ส); the other Phai projects still may not.
 - **Back the owner's vision.** Don't answer each idea with "but". Raise a risk once, briefly, only
   when it changes a decision in front of you.
 - **AI is a tool people choose, never pushed on them.** No Phai program has AI built in: no AI button, no model in

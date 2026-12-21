@@ -1842,3 +1842,10 @@ F5 ใน Studio ยัง build โปรแกรมที่รันพร�
 PHP จริงอยู่ที่ `D:\DesktopServer\php56`, `php74`, `php82`, `php84`: ใช้ตัวเก่าตรวจผลของฟังก์ชันที่ PHP 8 เอาออกแล้ว
 
 **ต่อจากนั้น:** ลำดับใน docs/convert-blueprint.md ข้อ 8
+
+## 2026-12-21: crate ที่ Phai OS ใช้ เป็นใบอนุญาตไผ่ 1.1 หรือ GPL-2.0-only (session ของ phai-os)
+
+เจ้านายให้ Phai OS เป็น GPL-2.0-only (phai-os docs/decisions.md 2026-12-21) หน้าภาพรวมของ Phai Server (server/sites/phai-admin)
+compile phs, phs-db, phs-form, phs-keep และ phai-alloc เข้าไป crate เหล่านี้จึงบอก `license = "LicenseRef-Phai-1.1 OR GPL-2.0-only"`
+NOTICE ให้สิทธิ์ไว้ ข้อความ GPL อยู่ที่ LICENSES/GPL-2.0-only.txt ส่วนอื่นของ PHS ยังเป็น 1.1 AGENTS.md มีข้อยกเว้นเหมือน
+D:\Project.Rust\CLAUDE.md ข้อควรรู้: ภายใต้ GPL ลายเซ็นท้ายหน้า (sign.rs) บังคับผู้รับที่เลือก GPL ไม่ได้ (GPL ห้ามเพิ่มเงื่อนไข) ให้เจ้านายตัดสิน

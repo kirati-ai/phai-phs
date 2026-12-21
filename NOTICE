@@ -14,6 +14,16 @@ page (crates/phs/src/sign.rs) stays; what you make with PHS you may sell freely;
 itself, or renaming it and selling it, needs a written licence signed by Kirati Kittikhun. What came
 out under the Phai License 1.0 (2026-12-17 to 2026-12-18, release 0.3.0 included) keeps 1.0.
 
+ตั้งแต่ 2026-12-21 crate ที่ Phai OS compile เข้าไป (หน้าภาพรวมของ Phai Server, server/sites/phai-admin) - phs, phs-db,
+phs-form, phs-keep และ phai-alloc (crates/) - อยู่ภายใต้ใบอนุญาตไผ่ 1.1 หรือ GPL-2.0-only (LICENSES/GPL-2.0-only.txt)
+แล้วแต่ผู้รับเลือก ใช้ใน Phai OS และที่อื่นได้ ส่วนอื่นของ PHS ยังเป็นใบอนุญาตไผ่ 1.1 GPL ให้สิทธิ์ในโค้ด ไม่ได้ให้ชื่อ
+"ไผ่ / Phai", "ภาษาไผ่ / PHS" ฉบับที่แก้แล้วแจกจ่ายต้องใช้ชื่ออื่น
+From 2026-12-21 the crates Phai OS compiles in (Phai Server's dashboard, server/sites/phai-admin) - phs, phs-db,
+phs-form, phs-keep and phai-alloc (crates/) - are under the Phai License 1.1 or the GNU General Public License
+version 2 only (GPL-2.0-only, LICENSES/GPL-2.0-only.txt), at your choice (for use in Phai OS and anywhere else); the
+owner grants it. The rest of PHS stays under the Phai License 1.1. The GPL grants the code, not the name: "ไผ่ / Phai"
+and "PHS" stay the owner's, and a changed version given out takes another name.
+
 manual/public/help.css และ manual/public/help.js เป็นหน้าตาของคู่มือที่ยกมาจาก Phai Studio (สตูดิโอไผ่)
 ซึ่งใช้ใบอนุญาตไผ่ฉบับเดียวกัน (สำเนาที่ยกมาก่อน 2026-12-17 มาภายใต้ PolyForm Perimeter License 1.0.1
 ไฟล์ LICENSES/PolyForm-Perimeter-1.0.1.md)
