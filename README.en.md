@@ -283,4 +283,4 @@ The whole plan: [docs/blueprint.md](docs/blueprint.md) · where the work stands:
 
 ---
 
-<p align="center">ภาษาไผ่ · PHS, made with Rust · GPL-2.0-only (LICENSE) with the PHS Runtime Exception (LICENSES/PHS-runtime-exception.txt): open source, to use, change and share under the GPL-2.0; the sites and programs you make with PHS are yours, to sell or keep closed; a changed version given out takes another name (NOTICE) · part of <b>Phai</b>: software that runs on our own machines and depends on no one</p>
+<p align="center">ภาษาไผ่ · PHS, made with Rust · GPL-2.0-or-later (LICENSE) with the PHS Runtime Exception (LICENSES/PHS-runtime-exception.txt): open source, to use, change and share under the GPL-2.0; the sites and programs you make with PHS are yours, to sell or keep closed; a changed version given out takes another name (NOTICE) · part of <b>Phai</b>: software that runs on our own machines and depends on no one</p>

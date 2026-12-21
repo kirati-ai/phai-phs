@@ -76,14 +76,14 @@ Rules of this repository:
   "open source" (it is free, not OSI open source). Website copy never names other products to compare.
   **Except Phai OS and PHS** (the owner, 2026-12-21: "Phai OS ใช้ license เหมือนๆ กับ alpine เลย จะดีกว่า แค่ OS", "ทั้ง kernel rust
   ด้วย ก็ได้นะ เผื่อจะมีคนมาช่วยเขียน"; for PHS the same day: "phai-phs ทั้ง repo เปลี่ยนเป็น GPL-2"): the whole of phai-os (Server,
-  Desktop and the Rust kernel) and the whole of phai-phs (ภาษาไผ่ · PHS) are under **GPL-2.0-only**; phai-phs adds the **PHS Runtime
+  Desktop and the Rust kernel) and the whole of phai-phs (ภาษาไผ่ · PHS) are under **GPL-2.0-or-later**; phai-phs adds the **PHS Runtime
   Exception** (phai-phs `LICENSES/PHS-runtime-exception.txt`, NOTICE): the pages people write and the program `phs` makes from them,
   linked with PHS's runtime (phs, phs-db, phs-form, phs-js, phs-keep, phai-alloc and the Phai crates they bring in), are theirs
   under any terms, so what people make with PHS stays theirs; PHS's line under every page is its default, no longer a licence term.
-  Phai OS is GPL-2.0-only as the Linux world is, so people can come and help; its `LICENSE` is the GPL-2.0 text (Studio's `LICENSES/GPL-2.0-only.txt`)
-  and its Cargo.toml says `license = "GPL-2.0-only"`. The crates of other Phai repositories that Phai OS compiles in (Studio's
+  Phai OS is GPL-2.0-or-later as the Linux world is, so people can come and help; its `LICENSE` is the GPL-2.0 text (Studio's `LICENSES/GPL-2.0-only.txt`)
+  and its Cargo.toml says `license = "GPL-2.0-or-later"`. The crates of other Phai repositories that Phai OS compiles in (Studio's
   phai-ui, phai-surface and the rest, phai-sql; each repository's NOTICE names them) are **the Phai License
-  1.1 or GPL-2.0-only, at your choice** (their Cargo.toml `license = "LicenseRef-Phai-1.1 OR GPL-2.0-only"`); the rest of
+  1.1 or GPL-2.0-or-later, at your choice** (their Cargo.toml `license = "LicenseRef-Phai-1.1 OR GPL-2.0-or-later"`); the rest of
   those repositories stays 1.1. Phai OS's programs show GPL-2.0 in their About through
   `phai_ui::license::of(env!("CARGO_PKG_LICENSE"))`. The GPL grants the code, not the name: "ไผ่ / Phai" and its marks stay
   the owner's (phai-os NOTICE, phai-phs NOTICE). Phai OS and PHS may be called open source (โอเพนซอร์ส); the other Phai projects still may not.

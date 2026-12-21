@@ -158,7 +158,7 @@ if [ -n "$SCRATES" ]; then
     done
     cp "$STUDIO/LICENSE" "$WORK/vendor/phai-studio/LICENSE"
     [ -f "$STUDIO/NOTICE" ] && cp "$STUDIO/NOTICE" "$WORK/vendor/phai-studio/NOTICE"
-    # the crates PHS takes are the Phai License 1.1 or GPL-2.0-only (Studio's NOTICE): both texts go with them
+    # the crates PHS takes are the Phai License 1.1 or GPL-2.0-or-later (Studio's NOTICE): both texts go with them
     mkdir -p "$WORK/vendor/phai-studio/LICENSES"
     cp "$STUDIO/LICENSES/GPL-2.0-only.txt" "$WORK/vendor/phai-studio/LICENSES/GPL-2.0-only.txt"
     sws() { sed -n '/^\[workspace.package\]/,/^\[/p' "$STUDIO/Cargo.toml" | grep "^$1 *=" | head -1; }
@@ -220,7 +220,7 @@ done
 cat > "$WORK/vendor/README.md" <<EOF
 # vendor/phai-os
 
-phai-os's crates that PHS builds on, as phai-os's commit $OS_COMMIT has them (GPL-2.0-only,
+phai-os's crates that PHS builds on, as phai-os's commit $OS_COMMIT has them (GPL-2.0-or-later,
 LICENSE beside this file): $(echo $CRATES | sed 's/ /, /g'). In the repository they are read from ../phai-os,
 the family's one copy; this source package (phai-phs $COMMIT) carries them so that
 \`cargo build --offline --release\` works with nothing beside it. Fix them in phai-os, not here.
@@ -231,7 +231,7 @@ if [ -n "$SCRATES" ]; then
 # vendor/phai-studio
 
 Phai Studio's crates that phai-os's crates, phs-db and phs-form read by path, as Studio's commit $STUDIO_COMMIT has them
-(the Phai License 1.1 or GPL-2.0-only, at your choice: NOTICE, LICENSE and LICENSES/ beside this file): $(echo $SCRATES | sed 's/ /, /g'). Fix them in Phai Studio, not here.
+(the Phai License 1.1 or GPL-2.0-or-later, at your choice: NOTICE, LICENSE and LICENSES/ beside this file): $(echo $SCRATES | sed 's/ /, /g'). Fix them in Phai Studio, not here.
 EOF
 fi
 cat >> "$WORK/vendor/README.md" <<EOF
@@ -239,7 +239,7 @@ cat >> "$WORK/vendor/README.md" <<EOF
 # vendor/phai-sql
 
 Phai SQL, the database of a site (phs-db), as phai-sql's commit $SQL_COMMIT has it (the Phai License 1.1
-or GPL-2.0-only, at your choice: NOTICE, LICENSE and LICENSES/ beside this file), without its tests. Fix it in phai-sql, not here.
+or GPL-2.0-or-later, at your choice: NOTICE, LICENSE and LICENSES/ beside this file), without its tests. Fix it in phai-sql, not here.
 EOF
 printf 'phai-phs %s %s\nphai-os %s\n' "$VERSION" "$COMMIT" "$OS_COMMIT" > "$WORK/PACKAGE-VERSION"
 printf 'phai-sql %s\n' "$SQL_COMMIT" >> "$WORK/PACKAGE-VERSION"

@@ -3,7 +3,7 @@ Copyright (c) 2026 Phai Family by Monrak Net (Kirati Kittikhun)
 
 == ภาษาไทย ==
 
-ภาษาไผ่ (PHS) อยู่ภายใต้ GNU General Public License version 2 เท่านั้น (GPL-2.0-only, ไฟล์ LICENSE)
+ภาษาไผ่ (PHS) อยู่ภายใต้ GNU General Public License version 2 หรือรุ่นใหม่กว่า (ผู้รับเลือกได้) (GPL-2.0-or-later, ไฟล์ LICENSE)
 ข้อนี้เป็นสิทธิ์เพิ่มเติม (additional permission) ที่เจ้าของลิขสิทธิ์ให้ไว้นอกเหนือจาก GPL-2.0:
 "ของที่คุณสร้างด้วย PHS เป็นของคุณ"
 
@@ -23,7 +23,7 @@ Copyright (c) 2026 Phai Family by Monrak Net (Kirati Kittikhun)
    และสำหรับตัวรันที่อยู่ในโปรแกรมนั้นตามที่ PHS ใส่ไว้ (ไม่ได้แก้)
 
 3. สิ่งที่ข้อนี้ไม่ครอบคลุม: การเปลี่ยนตัว PHS เอง (ตัว compile phs-compile, เครื่องมือ phs, ตัวแปลง,
-   ซอร์สของตัวรัน) ยังเป็น GPL-2.0-only ถ้าคุณแก้ตัวรันแล้วแจกโปรแกรมของเว็บที่มีตัวรันที่แก้นั้น
+   ซอร์สของตัวรัน) ยังเป็น GPL-2.0-or-later ถ้าคุณแก้ตัวรันแล้วแจกโปรแกรมของเว็บที่มีตัวรันที่แก้นั้น
    ส่วนที่แก้ต้องเป็นไปตาม GPL-2.0 (เปิดซอร์สของตัวรันที่แก้) ส่วนงานของคุณยังเป็นของคุณ
 
 4. ถ้าคุณแก้ PHS และแจกฉบับที่แก้ คุณจะคงข้อยกเว้นนี้ไว้กับฉบับของคุณหรือเอาออกก็ได้
@@ -32,8 +32,8 @@ Copyright (c) 2026 Phai Family by Monrak Net (Kirati Kittikhun)
 
 == English ==
 
-PHS (ภาษาไผ่, Phai Hypertext Server) is under the GNU General Public License version 2 only
-(GPL-2.0-only, the file LICENSE). This is an additional permission the copyright holder grants beyond
+PHS (ภาษาไผ่, Phai Hypertext Server) is under the GNU General Public License version 2 or (at your option) any later version
+(GPL-2.0-or-later, the file LICENSE). This is an additional permission the copyright holder grants beyond
 the GPL-2.0: what you make with PHS is yours.
 
 1. Words used here
@@ -55,7 +55,7 @@ the GPL-2.0: what you make with PHS is yours.
    (unchanged).
 
 3. What this does not cover: changes to PHS itself (the compiler phs-compile, the phs tool, the
-   converters, the Runtime's source) stay GPL-2.0-only. If you change the Runtime and give out a Site
+   converters, the Runtime's source) stay GPL-2.0-or-later. If you change the Runtime and give out a Site
    Program carrying the changed Runtime, the changed Runtime is under the GPL-2.0 (its source given as
    the GPL-2.0 asks); Your Work stays yours.
 

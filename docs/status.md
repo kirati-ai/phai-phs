@@ -141,7 +141,7 @@ blueprint ไม่บอกสถานะ (blueprint-conflicts.md ข้อ 17
 | `extras/ssl` | ตั้งค่าของ OpenSSL | phai-tls และ phai-crypto ของไผ่ | phai-tls ฝั่ง client มีแล้ว |
 | `extras/sbom` | รายการชิ้นส่วน (SBOM) | `phs sbom`: ทุกชิ้นเป็นของไผ่ ไม่มี crate นอก จึงตอบได้ว่าทุกบรรทัดมาจากไหน | ยัง |
 | `lib/enchant` | ตรวจคำสะกด | ตัดคำและตรวจคำไทย ร่วมกับ phai-office | ภายหลัง |
-| `license.txt`, `news.txt`, README | เอกสาร | LICENSE (GPL-2.0-only พร้อมข้อยกเว้นตัวรัน), NOTICE, CHANGELOG, docs/ | มีบางส่วน |
+| `license.txt`, `news.txt`, README | เอกสาร | LICENSE (GPL-2.0-or-later พร้อมข้อยกเว้นตัวรัน), NOTICE, CHANGELOG, docs/ | มีบางส่วน |
 
 **เดิมอยู่ที่ blueprint.md ข้อ 3.3 (ฐานข้อมูล):**
 
