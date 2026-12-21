@@ -271,3 +271,17 @@ Windows, เครื่องมือของระบบ) ตัวแปล
 ## 2026-12-20: ตัวอ่าน TypeScript อยู่ใน `phs-convert` ไม่แก้ `phai-javascript` (convert-blueprint ข้อ 10.2)
 เจ้านาย: `phai-javascript` เป็นของ `phai-browser` ให้ใช้ตามที่เป็น ไม่แก้ ("อาจจะมี bug บ้าง ก็รอให้ phai-browser เขียนต่อ ไม่ต้องไปทำนอก phs convert").
 ตัวแปลง TypeScript และ JSX เป็น JavaScript จึงย้ายจากข้อเสนอโหมด TS ใน `ParseOptions` ของ `phai-javascript` มาอยู่ใน `crates/phs-convert/src/ts/` (`strip.rs`, `jsx.rs`, `lex.rs`) บรรทัดเดิม แล้วส่ง JavaScript ให้ parser ของ `phai-javascript` อ่านเป็น AST เดียวกัน.
+
+## 2026-12-21: PHS ทั้งที่เก็บเป็น GPL-2.0-only พร้อมข้อยกเว้นตัวรัน (blueprint ข้อ "ใบอนุญาตและลายเซ็น", "Rust และการขาย", ตาราง extras, สิ่งที่ต้องมีวันประกาศ ข้อ 3; LICENSE, NOTICE, Cargo.toml, README)
+เจ้านาย: "phai-phs ทั้ง repo เปลี่ยนเป็น GPL-2" ในวันเดียวกับที่ Phai OS เป็น GPL-2.0-only (phai-os docs/decisions.md 2026-12-21) และก่อนหน้านั้น
+"เราเอา lib มาไว้ให้ os ได้ไหม รวมทั้ง phs ด้วย จะทำ license gpl 2", "ทำเลย ให้คนที่ fork ไป compile ผ่าน". ทำไม: PHS อยู่ในโลกเดียวกับ Phai OS
+(หน้าภาพรวมของ Phai Server compile ตัวรันของ PHS) ใบอนุญาตเดียวกันให้คน fork แล้ว build ได้ทั้งชุด และมาช่วยเขียนได้
+ที่คงไว้: หลักของเจ้านาย "ของที่สร้างด้วย Phai เป็นของคนสร้าง" (ใบอนุญาตไผ่ 1.1 ข้อ 3) GPL-2.0 เปล่า ๆ ทำให้เว็บที่ link ตัวรันของ PHS
+เป็นงาน GPL เมื่อแจกไฟล์โปรแกรม จึงเพิ่ม **ข้อยกเว้นตัวรันของ PHS** (LICENSES/PHS-runtime-exception.txt) แบบ GCC Runtime Library Exception:
+หน้าเว็บที่คนเขียนและโปรแกรมที่ phs สร้าง ซึ่ง link กับ phs, phs-db, phs-form, phs-js, phs-keep, phai-alloc และ crate ของไผ่ที่มันดึงมา
+แจกด้วยเงื่อนไขใดก็ได้; การแก้ตัว PHS เองเป็น GPL-2.0-only. Cargo.toml บอก `license = "GPL-2.0-only"` เปล่า (ข้อยกเว้นอยู่ใน NOTICE)
+เพราะ SPDX ไม่มีชื่อของข้อยกเว้นนี้ และการตรวจของ Studio กับ `phai_ui::license::of` อ่านค่านี้ตรง ๆ
+ลายเซ็นท้ายหน้า: GPL ห้ามเพิ่มเงื่อนไข ลายเซ็นจึงเป็นค่าตั้งต้นที่เว็บปิดได้ ไม่ใช่เงื่อนไขของใบอนุญาต (NOTICE) โค้ดวันนี้ยังบังคับอยู่
+(crates/phs/src/sign.rs: Seal::check ไม่รันเว็บที่ไม่มีลายเซ็น และข้อความ error ยังอ้างใบอนุญาตไผ่ 1.1) ไม่ได้แก้ในงานนี้ รอเจ้านายสั่ง
+GPL ให้สิทธิ์ในโค้ด ไม่ได้ให้ชื่อ "ไผ่ / Phai", "ภาษาไผ่ / PHS" รุ่นที่ออกไปก่อน (0.1.0-0.2.0 MIT, 0.3.0 ใบอนุญาตไผ่ 1.0, 0.3.1-0.3.2 1.1)
+คงใบอนุญาตที่มันมาด้วย PHS เรียกว่าโอเพนซอร์สได้

@@ -1,6 +1,6 @@
 /* คู่มือภาษาไผ่ที่ /manual: หน้าตาแบบคู่มือ Phai Studio (ยกมาจาก phai-studio docs/help/help.css) ทุกกฎอยู่ใต้ .doc
    จึงไม่ไปแตะหัวและท้ายของเว็บ สีมาจาก site.css (แดงเขียว) ไม่พึ่งอินเทอร์เน็ต
-   ใบอนุญาต / license: PolyForm Perimeter 1.0.1 ของ Phai Studio (ไม่ใช่ MIT), ดู NOTICE และ LICENSES/ */
+   ใบอนุญาต / license: สำเนานี้ GPL-2.0-only เหมือนส่วนอื่นของ phai-phs / this copy is GPL-2.0-only as the rest of phai-phs (NOTICE) */
 .doc {
   --text: var(--ink, #1f1f1f); --panel: #f7faf8; --accent: var(--green, #2d8a49); --on-accent: #fff;
   --code-bg: #f3f5f4; --note: #eaf5ee; --warn: #fff6e0;

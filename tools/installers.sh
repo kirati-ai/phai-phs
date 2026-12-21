@@ -54,7 +54,8 @@ with tarfile.open(src_pkg, "r:gz") as t:
             continue
         source.append((rel, t.extractfile(m).read(), 0o755 if m.mode & 0o111 else 0o644))
 when = 1797465600  # 2026-12-17 00:00 UTC: one time for every file, the same bytes each build
-docs = ["LICENSE", "NOTICE", "README.md", "README.en.md"]
+# (name in the package, file here): the licence, its runtime exception (what people make with PHS is theirs), README
+docs = [(f, f) for f in ["LICENSE", "NOTICE", "README.md", "README.en.md"]] + [("PHS-runtime-exception.txt", "LICENSES/PHS-runtime-exception.txt")]
 made = []
 
 def add(tar, name, data, mode):
@@ -74,8 +75,8 @@ for t in built:
              ("install.sh", open("packaging/install.sh", "rb").read(), 0o755)]
     for f in ["phs.service", "phs.openrc", "phs.toml", "nginx-phs.conf", "apache-phs.conf", "sites/example.toml"]:
         files.append((f, open(os.path.join("packaging", f), "rb").read(), 0o644))
-    for f in docs:
-        files.append((f, open(f, "rb").read(), 0o644))
+    for name, src in docs:
+        files.append((name, open(src, "rb").read(), 0o644))
     raw = io.BytesIO()
     with tarfile.open(fileobj=raw, mode="w", format=tarfile.USTAR_FORMAT) as tar:
         for d in [top, top + "/sites"]:
@@ -104,7 +105,7 @@ if "x86_64-pc-windows-msvc" in built:
     top = f"phs-{version}-windows-x86_64"
     path = os.path.join(out, top + ".zip")
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
-        for name, src in [("phs.exe", os.path.join(target, "x86_64-pc-windows-msvc", "release", "phs.exe"))] + [(f, f) for f in docs]:
+        for name, src in [("phs.exe", os.path.join(target, "x86_64-pc-windows-msvc", "release", "phs.exe"))] + docs:
             info = zipfile.ZipInfo(f"{top}/{name}", date_time=(2026, 12, 17, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o644 << 16

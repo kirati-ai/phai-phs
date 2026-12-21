@@ -170,7 +170,7 @@ put_conf "$here/phs.toml" "$etc/phs.toml" 0644
 put_conf "$here/sites/example.toml" "$etc/sites/example.toml.off" 0600
 # examples for the web server in front (HTTPS stays with it), and the licence: copied by hand,
 # never enabled here
-for f in nginx-phs.conf apache-phs.conf LICENSE NOTICE; do
+for f in nginx-phs.conf apache-phs.conf LICENSE NOTICE PHS-runtime-exception.txt; do
     if [ -f "$here/$f" ]; then
         cp "$here/$f" "$etc/examples/$f"
         chmod 0644 "$etc/examples/$f"

@@ -1,5 +1,5 @@
 // คู่มือภาษาไผ่ · PHS (ยกมาจากคู่มือ Phai Studio, phai-studio docs/help/help.js)
-// ใบอนุญาต / license: PolyForm Perimeter 1.0.1 of Phai Studio (not MIT), see NOTICE and LICENSES/
+// ใบอนุญาต / license: this copy is GPL-2.0-only as the rest of phai-phs (NOTICE)
 // The sidebar: folding groups (remembered), putting it away and back,
 // and a search box over its links. Works with storage blocked too (a file opened from disk,
 // a private window): it then just forgets between pages.

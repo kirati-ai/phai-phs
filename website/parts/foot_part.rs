@@ -60,9 +60,9 @@ pub fn render(req: &Request, out: &mut Out<'_>) -> ::std::io::Result<()> {
     out.text("      </div>\n      <div>\n        <h4>")?;
     phs_put!(out, (req.tr("สิทธิ์", "Rights")))?;
     out.text("</h4>\n        <span>")?;
-    phs_put!(out, (req.tr("ใบอนุญาตไผ่ 1.1: ใช้ฟรี ของที่สร้างขายได้ ลายเซ็นท้ายหน้าคงอยู่", "Phai License 1.1: free to use, what you make is yours to sell, the signature at the end of each page stays")))?;
+    phs_put!(out, (req.tr("GPL-2.0 พร้อมข้อยกเว้นตัวรัน: เว็บที่คุณสร้างเป็นของคุณ", "GPL-2.0 with a runtime exception: the sites you make are yours")))?;
     out.text("</span>\n        <span>")?;
-    phs_put!(out, (req.tr("ชุดที่ดาวน์โหลดแจกต่อได้โดยไม่แก้ แก้ตัว PHS แล้วแจกต้องได้รับอนุญาต", "The downloads may be passed on unchanged; giving out a changed PHS needs permission")))?;
+    phs_put!(out, (req.tr("แก้และแจกได้ตาม GPL-2.0 ฉบับที่แก้ใช้ชื่ออื่น", "Change and share it under the GPL-2.0; a changed version takes another name")))?;
     out.text("</span>\n        <span>")?;
     phs_put!(out, (req.tr("ชื่อและโลโก้ภาษาไผ่ เป็นของ Monrak Net", "The PHS name and logo belong to Monrak Net")))?;
     out.text("</span>\n      </div>\n    </div>\n    <p class=\"copy\">Copyright © 2026 Phai Family by Monrak Net (")?;

@@ -3,7 +3,7 @@ name = "phs-db"
 version = "0.3.2"
 edition = "2021"
 publish = false
-license = "LicenseRef-Phai-1.1 OR GPL-2.0-only"
+license = "GPL-2.0-only"
 authors = ["Phai Family by Monrak Net (Kirati Kittikhun)"]
 description = "ภาษาไผ่ · PHS: a site's database, one connection kept for each of the server's threads, through phai-data (phai-sql files, MySQL, PostgreSQL, SQL Server, Firebird)"
 

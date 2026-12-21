@@ -1849,3 +1849,17 @@ PHP จริงอยู่ที่ `D:\DesktopServer\php56`, `php74`, `php82`
 compile phs, phs-db, phs-form, phs-keep และ phai-alloc เข้าไป crate เหล่านี้จึงบอก `license = "LicenseRef-Phai-1.1 OR GPL-2.0-only"`
 NOTICE ให้สิทธิ์ไว้ ข้อความ GPL อยู่ที่ LICENSES/GPL-2.0-only.txt ส่วนอื่นของ PHS ยังเป็น 1.1 AGENTS.md มีข้อยกเว้นเหมือน
 D:\Project.Rust\CLAUDE.md ข้อควรรู้: ภายใต้ GPL ลายเซ็นท้ายหน้า (sign.rs) บังคับผู้รับที่เลือก GPL ไม่ได้ (GPL ห้ามเพิ่มเงื่อนไข) ให้เจ้านายตัดสิน
+
+## 2026-12-21: PHS ทั้งที่เก็บเป็น GPL-2.0-only พร้อมข้อยกเว้นตัวรัน (session ของ phai-os ตามคำเจ้านาย)
+
+เจ้านาย: "phai-phs ทั้ง repo เปลี่ยนเป็น GPL-2" (docs/decisions.md 2026-12-21). LICENSE เป็นข้อความ GPL-2.0 ไบต์ต่อไบต์ของ phai-os
+(เท่ากับ LICENSES/GPL-2.0-only.txt); LICENSES/ มี PHS-runtime-exception.txt (ใหม่), Phai-License-1.1.md, Phai-License-1.0.md, MIT.txt
+(ของรุ่นที่ออกไปก่อน); NOTICE เขียนใหม่ (ลายเซ็นเจ้าของ, GPL + ข้อยกเว้น, ลายเซ็นท้ายหน้าเป็นค่าตั้งต้น, ชื่อ, รุ่นก่อน, crate ของครอบครัว);
+ทุก Cargo.toml `license = "GPL-2.0-only"` (workspace ใช้ `license.workspace = true`); README ทั้งสองภาษา, blueprint, status, release,
+เว็บ (parts/foot.phs กับ foot_part.rs เขียนตรงกันมือ, public/help.css/js), tools/package.sh (vendor/phai-studio พา GPL ไปด้วย),
+tools/installers.sh, packaging/install.sh, tools/test-install.sh พา PHS-runtime-exception.txt ไปในชุดติดตั้ง
+Studio: phai-3d และ phai-javascript เป็น 1.1 หรือ GPL-2.0-only (phai-studio e80bdff) ครบทุก crate ของ Studio ที่ PHS ใช้
+**ค้าง:** (1) ลายเซ็นท้ายหน้ายังปิดไม่ได้และ Seal::check ไม่รันเว็บที่ไม่มีมัน ข้อความ error/เทสต์ใน crates/phs/src/sign.rs และ
+tests/sign.rs ยังพูดว่า "Phai License 1.1" ไม่ได้แก้ (สั่งไว้ว่าอย่าแก้โค้ดที่บังคับ) งานต่อ: ค่าตั้งของเว็บที่ปิดได้ ผ่าน Seal และ Out
+(2) ข้อยกเว้นนับ crate ของ phai-os (phai-http, phai-tls...) ที่เป็น GPL-2.0-only เข้าไปด้วย NOTICE ของ phai-os ควรมีบรรทัดชี้มาที่นี่
+(3) CHANGELOG ยังไม่มีบรรทัด รอรุ่นถัดไป

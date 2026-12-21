@@ -14,7 +14,7 @@ fail() { echo "FAIL: $*"; exit 1; }
 for f in install.sh phs.service phs.openrc phs.toml nginx-phs.conf apache-phs.conf sites/example.toml; do
     cp "packaging/$f" "$work/pkg/$f"
 done
-cp LICENSE NOTICE "$work/pkg/"
+cp LICENSE NOTICE LICENSES/PHS-runtime-exception.txt "$work/pkg/"
 printf '#!/bin/sh\necho "phs 9.9.1"\n' > "$work/pkg/phs"
 chmod 0755 "$work/pkg/phs"
 # the source new sites build on (a stand-in)
