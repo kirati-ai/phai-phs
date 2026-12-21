@@ -1881,3 +1881,11 @@ tests/sign.rs ยังพูดว่า "Phai License 1.1" ไม่ได้�
   รันไม่ได้หลังจากนั้น: ตอน 15:27 session อื่นใน phai-os ย้าย phai-http และ crate อื่นไปอ่าน phai-gzip จาก `phai-os/vendor/phai-studio`
   (ยังไม่ commit, tools/vendor-sync.sh) PHS อ่าน phai-gzip จาก ../phai-studio และอ่าน phai-http ของ phai-os ด้วย path cargo จึงหยุดที่
   "package collision in the lockfile" ทั้ง workspace: งานต่อ ให้ PHS อ่าน phai-gzip ที่เดียวกับ phai-os (หรือ phai-os คง path เดิม) แล้วรันชุดเต็มอีกครั้ง
+
+## 2026-12-21: GPL-2.0-or-later (phai-os's session, vendor agent)
+
+dd87105: the whole of PHS is GPL-2.0-or-later (was GPL-2.0-only), the PHS Runtime Exception kept, its words changed to match;
+every Cargo.toml, NOTICE (with the earlier GPL-2.0-only stretch written as history), READMEs, sign.rs's comment, tools/package.sh,
+the website's help files, the blueprint and status lines, AGENTS.md; docs/decisions.md says why (Phai OS's gpu build under GPLv3).
+`cargo build --offline --locked`: done; `cargo test -p phs --test server`: 45 passed (before the change, same manifests' paths).
+phai-os keeps a copy of phs, phs-db, phs-form, phs-keep, phai-alloc and LICENSES/PHS-runtime-exception.txt in its vendor/.
