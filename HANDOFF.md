@@ -1,5 +1,11 @@
 # HANDOFF: ภาษาไผ่ · PHS
 
+## 2026-12-27: เอาที่อยู่ ชื่อผู้ใช้ และชื่อกุญแจของ VPS ออกจาก repository (session ของ phai-studio ตามคำสั่งเจ้าของ)
+
+- `website/Cargo.toml` ใช้ `to = "phai-vps"` แล้ว: เป็น Host ใน `~/.ssh/config` ของเครื่องที่ deploy (HostName, User, IdentityFile) เครื่องใหม่ต้องตั้งก่อน `phs deploy`
+- HANDOFF และ docs/review-fable-2026-12-13.md ไม่มีที่อยู่เครื่องและโฟลเดอร์ผู้ใช้แล้ว อย่าเขียนกลับเข้ามา
+- ยังเหลือ: ประวัติ git เดิมบน GitHub ยังมีข้อมูลนี้ และ commit นี้ยังไม่ push
+
 ## 2026-12-20 (ต่อ 9): `strip.rs` อ่าน TypeScript ของ `phaicity-1.0` ผ่าน 100% (`1,295 / 1,295` ไฟล์, error TS เหลือ `0`)
 
 แก้ edge cases 4 แบบใน `crates/phs-convert/src/ts/strip.rs`:
@@ -748,11 +754,11 @@ Commit 59eaf59 (F-13 ถึง F-19) และ commit นี้ (F-20 ถึง 
 
 ## 2026-12-13 (ต่อ): เว็บรันด้วย phs ทั้งในเครื่องและบน VPS (เจ้านาย: "ทั้ง local และ vps เลย และเปลี่ยนเป็น .phs เลย")
 
-**VPS (118.27.149.7, Ubuntu 24.04, aaPanel, key `~/.ssh/phaicity_vps`, ผู้ใช้ ubuntu มี sudo):**
+**VPS (`ssh phai-vps`: ที่อยู่ ผู้ใช้ และกุญแจอยู่ใน `~/.ssh/config` ของเครื่องเจ้าของ, Ubuntu 24.04, aaPanel):**
 - ติดตั้ง phs ด้วย `packaging/install.sh` (systemd `phs.service`, ผู้ใช้ phs) เว็บ: `/etc/phs/sites/phai-phs-website.toml`
   (`listen = "127.0.0.1:9101"`, `fastcgi = false`, `package = "phai-phs-website"`), `.phsa` ที่ `/var/lib/phs/sites/`,
   กุญแจสาธารณะ `/etc/phs/keys/phai-phs-website.pub` (เครื่องนี้รับเฉพาะที่ลงนาม)
-- กุญแจลับสำหรับลงนามอยู่ที่ `C:\Users\defah\.phs\phai-phs-website.key` (เจ้าของคนเดียว นอก repository ห้าม commit)
+- กุญแจลับสำหรับลงนามอยู่ที่ `~\.phs\phai-phs-website.key` (เจ้าของคนเดียว นอก repository ห้าม commit)
 - ส่งรุ่นใหม่: `cd website && phs pack --target x86_64-unknown-linux-musl --sign ~/.phs/phai-phs-website.key`
   แล้ว `scp` ไป `/tmp` และ `sudo install -o phs -g phs -m 0644 ... /var/lib/phs/sites/` phs serve ลองรุ่นใหม่แล้วสลับเอง
 - บั๊กที่เจอบนเครื่องจริง: `UMask=0077` ของ service ทำให้ `run/<site>` เป็น 0700 ของ root เว็บ (ผู้ใช้ phs) เปิดโปรแกรมตัวเองไม่ได้

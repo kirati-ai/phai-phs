@@ -11,10 +11,9 @@ license = "GPL-2.0-or-later"
 [package.metadata.phs]
 title = "ภาษาไผ่ · PHS"
 
-# `phs deploy`: phai-phs.monrak.net (the keys stay in the home folder, never in the repository)
+# `phs deploy`: phai-phs.monrak.net (phai-vps is a Host in ~/.ssh/config: address, user and keys stay in the home folder, never in the repository)
 [package.metadata.phs.deploy]
-to = "ubuntu@118.27.149.7"
-identity = "~/.ssh/phaicity_vps"
+to = "phai-vps"
 sign = "~/.phs/phai-phs-website.key"
 site = "phai-phs-website"
 

@@ -4,7 +4,7 @@
 
 เรียนเจ้านาย
 
-ตรวจแบบอ่านอย่างเดียวครบตามใบสั่ง ไม่ได้แก้ เพิ่ม ลบ หรือย้ายไฟล์ใดใน repository (`git status` ก่อนและหลังเหมือนกัน: `M crates/phai-fw/src/tests.rs`, `?? docs/review-fable.md`, `?? phs-logos.zip`) ไม่ได้ดาวน์โหลดอะไร การทดลองทั้งหมดอยู่ใน `C:\Users\defah\AppData\Local\Temp\claude\s\014852855960\scratchpad\fable`
+ตรวจแบบอ่านอย่างเดียวครบตามใบสั่ง ไม่ได้แก้ เพิ่ม ลบ หรือย้ายไฟล์ใดใน repository (`git status` ก่อนและหลังเหมือนกัน: `M crates/phai-fw/src/tests.rs`, `?? docs/review-fable.md`, `?? phs-logos.zip`) ไม่ได้ดาวน์โหลดอะไร การทดลองทั้งหมดอยู่ใน `~\AppData\Local\Temp\claude\s\014852855960\scratchpad\fable`
 
 **ผลเทสต์จริง:** `cargo test --offline --locked --workspace` บน Windows: 25 ชุด, 314 ผ่าน, 0 ล้ม, 1 ข้าม (ชุดของ Linux เช่น `tests/wall.rs` ไม่ได้รัน)
 
@@ -259,5 +259,5 @@
 - **การแข่งสลับ junction บน Windows ใน phai-beneath:** อ่านแล้วแต่ไม่ได้ทดสอบแข่ง
 
 **ไฟล์ทดลอง (นอก repository ทั้งหมด):**
-- `C:\Users\defah\AppData\Local\Temp\claude\s\014852855960\scratchpad\fable\srv\src\main.rs` (การวัดของ F-02 และ F-12)
-- `C:\Users\defah\AppData\Local\Temp\claude\s\014852855960\scratchpad\fable\test2.log` (ผลเทสต์ 25 ชุด)
+- `~\AppData\Local\Temp\claude\s\014852855960\scratchpad\fable\srv\src\main.rs` (การวัดของ F-02 และ F-12)
+- `~\AppData\Local\Temp\claude\s\014852855960\scratchpad\fable\test2.log` (ผลเทสต์ 25 ชุด)
